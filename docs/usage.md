@@ -8,7 +8,7 @@ start: [`../README.md`](../README.md).
 Examples use the CLI. In Pi, the same actions are `/aw <action> …` (and the `aw_list`, `aw_run`,
 `aw_dynamic`, `aw_wait` tools).
 
-**Contents:** [Workflows and specs](#workflows-and-specs) · [Bundled workflows](#bundled-workflows) · [Running](#running) · [Waiting, inspecting, resuming, stopping](#waiting-inspecting-resuming-stopping) · [Executors](#executors) · [Blocked actions](#blocked-actions) · [Permission modes](#permission-modes) · [Preflight: capability, tools, models and effort](#preflight-capability-tools-models-and-effort) · [Stage model](#stage-model) · [Artifacts and required reads](#artifacts-and-required-reads) · [Run records](#run-records) · [Support matrix](#support-matrix) · [Troubleshooting](#troubleshooting) · [Environment variables](#environment-variables)
+**Contents:** [Workflows and specs](#workflows-and-specs) · [Bundled workflows](#bundled-workflows) · [Running](#running) · [Inspecting, resuming, and stopping](#inspecting-resuming-and-stopping) · [Executors](#executors) · [Blocked actions](#blocked-actions) · [Permission modes](#permission-modes) · [Preflight: capability, tools, models and effort](#preflight-capability-tools-models-and-effort) · [Stage model](#stage-model) · [Artifacts and required reads](#artifacts-and-required-reads) · [Run records](#run-records) · [Support matrix](#support-matrix) · [Troubleshooting](#troubleshooting) · [Environment variables](#environment-variables)
 
 ## Workflows and specs
 
@@ -352,12 +352,11 @@ and [CLI `auto`](cli.md#auto) for selection, launch metadata and JSON outcomes.
 
 The `execution-router` skill stays recommendation-only: it may suggest `auto`, but never runs it.
 
-## Waiting, inspecting, resuming, stopping
+## Inspecting, resuming, and stopping
 
 ```sh
 agent-workflow status                         # top-level runs, newest first
 agent-workflow status <run>                   # one run and its tasks
-agent-workflow wait <run> --timeout 30m       # drive and wait (exit 1 if still running at the timeout)
 agent-workflow inspect <run> --failures --results
 agent-workflow show <run> --raw               # the run record
 agent-workflow resume <run> [--detach]        # reset failed/interrupted/resumable blocked tasks, continue
@@ -368,10 +367,10 @@ agent-workflow notify-check                   # runs that finished since the las
 agent-workflow prune --keep 20 --yes          # delete old terminal runs (dry run without --yes)
 ```
 
-A run argument accepts the id or an unambiguous prefix. Any process can wait for, inspect or stop a
-run, including one started elsewhere with `--detach`. `wait` drives scheduling in bounded steps
-(45 s per call over MCP and in the host API; the CLI loops; the Pi tools and `/aw wait` wait until
-the run settles or their timeout passes, up to 4 h).
+A run argument accepts the id or an unambiguous prefix. Any process can inspect or stop a run,
+including a detached run. Use `watch` to observe, or `supervise` to drive a run that has no live
+driver. Foreground CLI launches still wait for their result; agents can wait through `workflow_wait`
+(MCP) or `aw_wait` (Pi).
 
 Run states: `running`, `completed`, `failed`, `interrupted` (stopped, or a worker was revoked) and
 `blocked` (needs a person: an unprovable executor state, an exhausted required-read or output repair,
@@ -415,7 +414,7 @@ When a provider is overloaded (rate limit, an HTTP 429/502/503/524/529 status, "
 provider launches for 5 minutes, then 10, 20, 40 and at most 60 on each repeat. After the wait one task
 probes the provider; the others keep waiting until it succeeds (the pause closes) or hits the overload
 again (the wait doubles). Overload failures that open the pause or happen during it do not use a task's
-retry budget. `status`, `show` and `wait` show `provider <name> overloaded: paused until HH:MMZ (pause n, m
+retry budget. `status` and `show` report `provider <name> overloaded: paused until HH:MMZ (pause n, m
 of 120 min)` while it lasts, and the run record keeps a `providerPause` summary per provider. A run pauses
 for at most 120 minutes in total (`AGENT_WORKFLOW_PROVIDER_PAUSE_MAX_MINUTES`; time a run spends stopped does not count); after that its failures
 are counted as usual and tasks fail as before. `AGENT_WORKFLOW_PROVIDER_PAUSE_MAX_MINUTES=0` turns the pause off.
@@ -1547,7 +1546,7 @@ Full adapter limits: [Pi](executors.md#known-limits), [Codex](executors.md#known
 | The run is `failed` but the report looks fine | A final render declares failure (`support_declared_failed`) when the review could not be completed — deep-review `PARTIAL_REVIEW` without confirmed findings, spec-review `INCONCLUSIVE`; the report says what is missing. Verdicts about the target (`NEEDS_WORK`, `GAPS_FOUND`, impact-review `BLOCKED`, or `UNKNOWN` when the evidence is insufficient) finish the run normally. Read `final-report.md`. |
 | A task failed with `required_reads_missing_exhausted` | The worker did not read every required artifact (or only part of a paged one). `inspect <run> --failures --results` shows which; `resume` retries. |
 | A task is `blocked` with `executor_needs_decision` | After a crash the executor could not prove whether the attempt ran. Nothing retries automatically. Check the CLI's own state, then `resume` (new attempt) or `stop`. |
-| `wait` returns `stillRunning` | The bounded wait ended; call `wait` again, or use `--detach` and check later. |
+| A foreground run times out | The call ended before the run settled. Check progress with `status` or `watch`. If no live driver remains, use `agent-workflow supervise <run>` to continue the run. |
 | `stop` says pending (exit 1) | Another supervisor owns the run and did not confirm within 15 s; it applies the durable stop intent. Check with `agent-workflow status <run>`. |
 | The CLI prints a test-executor warning or exits 2 on every command | `AGENT_WORKFLOW_TEST_EXECUTOR_MODULE` is set; unset it (test-only hook). |
 | Changed a bundled workflow but the run still uses the old one | Runs execute their copied `bundle/`; start a new run. |
@@ -1582,7 +1581,7 @@ otherwise.
 | `AGENT_WORKFLOW_LOGIN_SHELL_PATH` | `0` disables importing missing absolute PATH entries from the user's login shell for the MCP server. Existing PATH entries keep priority. On non-Windows systems, tries login and interactive-login shells, each with a 10 s timeout; unavailable output leaves PATH unchanged. | on |
 | `AGENT_WORKFLOW_EVIDENCE_REFETCH` | `0` disables the engine-side web quote check for new runs. The run records the setting for later supervisors and resumes. See [support helpers](usage.md#support-helpers). | on |
 | `AGENT_WORKFLOW_HOME` | Per-user directory: user workflows (`workflows/`), user agents (`agents/`), saved user profiles (`user-profiles/v1/profiles.json`), per-workflow profile preferences, executor state (`executors/<id>/`), [project run state](#where-run-state-lives) (`projects/<project-id>/`). | `~/.agent-workflow` |
-| `AGENT_WORKFLOW_RUN_INDEX_DIR` | Directory of the runtime's run locator index (lets `status`/`wait` find a run by id from another process). | `~/.agent-workflow/run-index` |
+| `AGENT_WORKFLOW_RUN_INDEX_DIR` | Directory of the runtime's run locator index (lets `status` and agent wait tools find a run by id from another process). | `~/.agent-workflow/run-index` |
 | `AGENT_WORKFLOW_RUN_LOCATOR_PRUNE_AFTER_MS` | Age after which stale run locators are pruned from the index. | 30 days |
 | `AGENT_WORKFLOW_STRICT_PROMPT_SCHEMA` | `1`: reject a named workflow before launch when its prompt/schema diagnostics are strict-blocking (direct dynamic runs are excluded). Ordinary validation applies either way. | off |
 | `AGENT_WORKFLOW_DYNAMIC_TOOL_RESULT_BUDGET_CHARS` | Tool-result budget for dynamic generated tasks (static stages keep their spec budgets). `0` or a negative value disables it. | `320000` |

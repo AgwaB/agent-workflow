@@ -335,7 +335,7 @@
   },
   "wait": {
    "code": 2,
-   "error": "Usage: wait <run-id-or-prefix> [--timeout <duration>]"
+   "error": "Unknown command \"wait\". Run agent-workflow help."
   },
   "approve": {
    "code": 2,

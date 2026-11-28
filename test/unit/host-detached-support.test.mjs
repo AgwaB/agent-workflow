@@ -179,7 +179,7 @@ if (process.env.AW_DIRECT_HOST === "1") {
 	await registerTestExecutorFromEnv(process.env);
 	const env = { ...process.env };
 	if (env.AW_HOST_HOME) env.AGENT_WORKFLOW_HOME = env.AW_HOST_HOME;
-	const result = await runWorkflowAction({ cwd: process.cwd(), host: "generic", env }, {
+	const result = await runWorkflowAction({ cwd: process.cwd(), host: process.env.AW_HOST_ID ?? "generic", env }, {
 		workflow: "spec.json", task: "probe", executor: "test-fixture", detach: true,
 		...(abortAtPublication || abortAtRelease ? { signal: abort.signal } : {}),
 	});
@@ -360,7 +360,7 @@ for (const command of [
 	"resume",
 	"blocked with pending",
 ]) {
-	test(`${command}: wait recovers a publication whose launcher dies before spawn`, async (t) => {
+	test(`${command}: supervise recovers a publication whose launcher dies before spawn`, async (t) => {
 		const blocked = command === "blocked with pending";
 		const f = await fixture(
 			t,
@@ -422,14 +422,20 @@ for (const command of [
 			}).result;
 			assert.match(list.stdout, /no live driver/);
 		}
-		const waiter = f.launch(["wait", runId, "--json"]);
-		assert.equal(await f.helperPid(), waiter.pid);
+		const supervisor = f.launch(["supervise", runId]);
+		assert.equal(await f.helperPid(), supervisor.pid);
 		await f.release();
-		const result = await waiter.result;
+		const result = await supervisor.result;
 		assert.equal(result.code, blocked ? 1 : 0, result.stderr + result.stdout);
-		const { data } = JSON.parse(result.stdout);
-		assert.equal(data.runId, runId);
-		assert.equal(data.status, blocked ? "blocked" : "completed");
+		assert.match(
+			result.stdout,
+			new RegExp(`done: ${runId} ${blocked ? "blocked" : "completed"}`),
+		);
+		const final = await f.launch(["status", runId, "--json"]).result;
+		assert.equal(final.code, 0, final.stderr);
+		const { run } = JSON.parse(final.stdout).data;
+		assert.equal(run.runId, runId);
+		assert.equal(run.status, blocked ? "blocked" : "completed");
 		if (blocked) {
 			const run = JSON.parse(await readFile(join(dir, "run.json"), "utf8"));
 			assert.deepEqual(
@@ -447,21 +453,33 @@ for (const command of [
 	});
 }
 
-test("a spawn failure reports a wait hint for the published run", async (t) => {
-	const f = await fixture(t, {
-		stages: [model("collect", { readOnly: true })],
+for (const host of ["cli", "pi"]) {
+	test(`${host}: a spawn failure reports a working supervise hint for the published run`, async (t) => {
+		const f = await fixture(t, {
+			stages: [model("collect", { readOnly: true })],
+		});
+		const { code, stdout } = await f.launch([...f.runArgs, "--detach"], {
+			AW_PUBLICATION_HOOK: "break-log",
+			...(host === "pi" ? { AW_DIRECT_HOST: "1", AW_HOST_ID: "pi" } : {}),
+		}).result;
+		assert.equal(code, 1);
+		const { data } = JSON.parse(stdout);
+		assert.match(data.detachError, /Could not start detached supervisor/);
+		assert.ok(
+			data.detachError.includes(`agent-workflow supervise ${data.runId}`),
+			data.detachError,
+		);
+		assert.doesNotMatch(
+			data.detachError,
+			/agent-workflow wait\b|\/aw (?:wait|supervise)\b/,
+		);
+		assert.equal(data.detached, undefined);
+		const supervised = await f.launch(["supervise", data.runId]).result;
+		assert.equal(supervised.code, 0, supervised.stderr);
+		const final = await f.launch(["status", data.runId, "--json"]).result;
+		assert.equal(JSON.parse(final.stdout).data.run.status, "completed");
 	});
-	const { code, stdout } = await f.launch([...f.runArgs, "--detach"], {
-		AW_PUBLICATION_HOOK: "break-log",
-	}).result;
-	assert.equal(code, 1);
-	const { data } = JSON.parse(stdout);
-	assert.match(data.detachError, /Could not start detached supervisor/);
-	assert.match(data.detachError, new RegExp(`Wait.*wait ${data.runId}`));
-	assert.equal(data.detached, undefined);
-	const waited = await f.launch(["wait", data.runId, "--json"]).result;
-	assert.equal(waited.code, 0, waited.stderr);
-});
+}
 
 for (const [name, layout, env] of [
 	[

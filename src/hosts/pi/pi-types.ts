@@ -29,7 +29,7 @@ export interface PiUiContext {
 	): void;
 	/**
 	 * WP33: Pi 1.1 `ctx.ui.custom`: one component takes the editor area until it calls `done`
-	 * (TUI; the foreground loader of `/aw wait`).
+	 * (TUI; the foreground loader of `/aw auto`).
 	 */
 	custom?<T>(
 		factory: (

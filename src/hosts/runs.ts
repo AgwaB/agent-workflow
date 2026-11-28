@@ -68,7 +68,11 @@ import {
 	formatExecutorStatePrune,
 	pruneExecutorAdapterState,
 } from "./adapter-state.js";
-import { hostCommandHints, type WorkflowCommandHints } from "./hints.js";
+import {
+	hostCommandHints,
+	resultFollowup,
+	type WorkflowCommandHints,
+} from "./hints.js";
 import {
 	detachedSupervisorFailure,
 	spawnDetachedSupervisor,
@@ -1173,14 +1177,14 @@ export async function superviseDetachedAction(
 				started: false,
 				reason: "live-supervisor",
 			},
-			`A live supervisor already drives ${run.runId}; no second one was started. Wait for the result: ${hints.wait(run.runId)}`,
+			`A live supervisor already drives ${run.runId}; no second one was started. ${resultFollowup(hints, run.runId)}`,
 		);
 	const detached = spawnDetachedSupervisor(ctx.cwd, run.runId, hostEnv(ctx));
 	return result(
 		"supervise",
 		"running",
 		{ runId: run.runId, status: run.status, started: true, detached },
-		`Detached supervisor started for ${run.runId}: pid ${detached.pid ?? "unknown"}, log ${toDisplayPath(detached.logPath, ctx.cwd)}\nWait for the result: ${hints.wait(run.runId)}`,
+		`Detached supervisor started for ${run.runId}: pid ${detached.pid ?? "unknown"}, log ${toDisplayPath(detached.logPath, ctx.cwd)}\n${resultFollowup(hints, run.runId)}`,
 	);
 }
 

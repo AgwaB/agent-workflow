@@ -23,6 +23,7 @@ import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const cli = await import("../../dist/hosts/cli/index.js");
+const api = await import("../../dist/hosts/api.js");
 const statusline = await import("../../dist/hosts/cli/statusline.js");
 const progress = await import("../../dist/hosts/run-progress.js");
 const watch = await import("../../dist/hosts/watch.js");
@@ -655,10 +656,10 @@ test("progress helpers: elapsed formatting and name cutting", () => {
 	);
 });
 
-// WP39b O5: in a fresh project (no `.agent-workflow/notify-check/` yet) a settled state that `wait`
-// returned was announced again by the first notify-check (the hook). `wait` now creates the
+// WP39b O5: in a fresh project (no `.agent-workflow/notify-check/` yet) a settled state that `waitAction`
+// returned was announced again by the first notify-check (the hook). `waitAction` now creates the
 // receipts directory and baseline itself.
-test("wait marks a returned settled state seen in a fresh project; notify-check does not repeat it", async () => {
+test("waitAction marks a returned settled state seen in a fresh project; notify-check does not repeat it", async () => {
 	const cwd = await project();
 	await writeRun(cwd, {
 		runId: "workflow_fresh",
@@ -679,14 +680,11 @@ test("wait marks a returned settled state seen in a fresh project; notify-check 
 		existsSync(join(stateDir(cwd), ".agent-workflow", "notify-check")),
 		false,
 	);
-	const waited = await runCli(cwd, ["wait", "workflow_fresh", "--json"], {
-		now: undefined,
-	});
-	assert.equal(
-		JSON.parse(waited.out).data?.terminal,
-		true,
-		waited.out + waited.err,
+	const waited = await api.waitAction(
+		{ cwd, host: "cli" },
+		{ runId: "workflow_fresh" },
 	);
+	assert.equal(waited.data.terminal, true, waited.text);
 	const receipts = await readdir(
 		join(stateDir(cwd), ".agent-workflow", "notify-check"),
 	);

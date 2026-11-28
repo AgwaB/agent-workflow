@@ -157,11 +157,6 @@ Bounded tail of task output, stderr and executor events (the latest attempt's ex
 Without --task: every started task (at most 6, most recent). --lines: lines per stream (1-400,
 default 20). Lines are cut at 400 characters and the text at 48 000; credentials, bearer tokens,
 URL secrets, home paths and values of sensitive environment variables are redacted.`,
-	wait: `Usage: agent-workflow wait <run-id-or-prefix> [--timeout <duration>] [--json]
-
-Drive and wait for a run until it is terminal or needs action. Without --timeout it waits until
-then; each underlying wait call is bounded to 45 s. Exit 0 when the run completed, 1 when it
-failed, was interrupted, is blocked, or is still running at --timeout.`,
 	resume: `Usage: agent-workflow resume <run-id-or-prefix> [--detach] [--timeout <duration>] [--json]
 
 Reset failed, interrupted and resumable blocked tasks and continue the run (in the foreground,
@@ -228,8 +223,8 @@ Blocked runs show for a day as "needs action".`,
 Print one line per run of this project that finished (or now needs the user) since the last check,
 for example "workflow \"deep-review\" (run …) finished — verdict NEEDS_WORK, report …"; nothing
 otherwise. Each settled state is printed once (receipts in .agent-workflow/notify-check/; the first
-check also reports runs that settled in the hour before; a state that \`wait\` already returned
-is not repeated). --host picks the follow-up hints (MCP tool calls for claude-code/codex/generic).
+check also reports runs that settled in the hour before; a state already returned by a foreground
+CLI run or an agent wait tool is not repeated). --host picks the follow-up hints (MCP tool calls for claude-code/codex/generic).
 Meant for host hooks that add their output to the conversation (Claude Code plugin: a
 UserPromptSubmit hook); no model call. Exit 0. --follow keeps checking every 5 s (--interval 1-60)
 and prints each new line as it appears, for a long-lived feed such as a Claude Code plugin monitor.
@@ -265,7 +260,6 @@ Runs:
   show <run>                 show run details
   inspect <run>              reliability summary and task results
   logs <run>                 bounded, redacted tail of task output, stderr and events
-  wait <run>                 wait until a run is terminal or needs action
   resume <run>               resume a failed, interrupted or blocked run
   stop <run>                 stop a run
   prune                      delete old terminal runs (dry run without --yes)

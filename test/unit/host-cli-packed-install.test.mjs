@@ -2,7 +2,7 @@
 import { stateDir } from "../helpers/state-dir.mjs";
 // New in agent-workflow (WP11a acceptance): the packed tarball installs into a project with no Pi
 // packages and its `agent-workflow` bin works: --help, list, validate of a bundled workflow, and a
-// foreground run plus a detached run + wait of a one-stage workflow against a test executor
+// foreground run plus a detached run + watch of a one-stage workflow against a test executor
 // registered through the guarded hook (AGENT_WORKFLOW_TEST_EXECUTOR_MODULE +
 // AGENT_WORKFLOW_TEST_EXECUTOR_ACK=test-only). The test executor wraps the installed SDK fake
 // executor: no model or agent-CLI calls. Skips with a reason only when npm is unavailable or the
@@ -86,7 +86,7 @@ function run(command, args, options = {}) {
 	});
 }
 
-test("packed install: agent-workflow bin runs Pi-free (help, list, validate, run, run --detach + wait)", async (t) => {
+test("packed install: agent-workflow bin runs Pi-free (help, list, validate, run, run --detach + watch)", async (t) => {
 	if (!existsSync(join(root, "dist", "hosts", "cli", "index.js")))
 		assert.fail("dist/hosts/cli is missing; run `npm run build` first");
 	const work = await mkdtemp(join(tmpdir(), "aw-cli-packed-"));
@@ -270,11 +270,12 @@ test("packed install: agent-workflow bin runs Pi-free (help, list, validate, run
 		assert.equal(detached.code, 0, detached.stdout + detached.stderr);
 		const launched = JSON.parse(detached.stdout).data;
 		assert.equal(launched.status, "running");
-		const waited = await aw(["wait", launched.runId, "--json"]);
-		assert.equal(waited.code, 0, waited.stdout + waited.stderr);
-		const result = JSON.parse(waited.stdout);
-		assert.equal(result.outcome, "completed");
-		assert.equal(result.data.terminal, true);
+		const watched = await aw(["watch", launched.runId, "--interval", "1"]);
+		assert.equal(watched.code, 0, watched.stdout + watched.stderr);
+		assert.match(watched.stdout, /Finished: completed/);
+		const final = await aw(["status", launched.runId, "--json"]);
+		assert.equal(final.code, 0, final.stdout + final.stderr);
+		assert.equal(JSON.parse(final.stdout).data.run.status, "completed");
 		const deadline = Date.now() + 20_000;
 		while (
 			!(

@@ -3,7 +3,7 @@
 // loads the extension entry (jiti with aliases). A computed `import()` made later from a nested
 // module resolves natively and fails when the extension's directory has no copy of the Pi package
 // (`pi -e <checkout>/dist/hosts/pi/index.js`; `pi install` does not install the optional peer
-// either). Live, that silently disabled the `/aw wait` and `/aw auto` loaders (no Escape) and made
+// either). Live, that silently disabled the `/aw auto` loader (no Escape) and made
 // the board's `c` report "Launch command copy failed". index.ts loads Pi's module once and
 // registers it here; the late users read it from here and import only as a fallback.
 

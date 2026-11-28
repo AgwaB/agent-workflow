@@ -205,7 +205,7 @@ export function formatRunStallWarning(
 			heartbeatMs === undefined
 				? ""
 				: ` (last supervisor heartbeat ${formatStallAge(Math.max(0, nowMs - heartbeatMs))} ago)`;
-		return `⚠ stalled — no live driver${last}; the run is not progressing. Continue it: ${hints.wait(run.runId)}`;
+		return `⚠ stalled — no live driver${last}; the run is not progressing. Continue it: ${hints.recover(run.runId)}`;
 	}
 	const stall = detectRunStall(run, supervisor, nowMs);
 	if (!stall) return undefined;

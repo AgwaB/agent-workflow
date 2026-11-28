@@ -176,8 +176,22 @@ test("a run whose driver died is presented as stalled by status, show, raw and t
 	);
 	assert.match(snapshot.text, /⚠ stalled — no live driver/);
 	assert.ok(
-		snapshot.text.includes(`agent-workflow wait ${runId}`),
+		snapshot.text.includes(`agent-workflow supervise ${runId}`),
 		snapshot.text,
+	);
+
+	// Pi cannot supervise through /aw; recovery still names the real shell command.
+	const piSnapshot = await api.statusAction(
+		{ ...ctx, host: "pi" },
+		{ runId, snapshot: true },
+	);
+	assert.ok(
+		piSnapshot.text.includes(`agent-workflow supervise ${runId}`),
+		piSnapshot.text,
+	);
+	assert.doesNotMatch(
+		piSnapshot.text,
+		/\/aw (?:wait|supervise)\b|agent-workflow wait\b/,
 	);
 
 	// Refreshing read: must not read as driven because it refreshed the run itself.

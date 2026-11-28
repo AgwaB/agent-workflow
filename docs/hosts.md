@@ -316,7 +316,7 @@ For interactive Codex launches driven by a detached supervisor, turn metadata (`
 
 This works with the plugin or `codex mcp add … --host codex`. `codex exec` still waits; servers registered with another `--host` do not wake Codex. A state already returned by `workflow_wait` is not queued again. The supervisor finds `codex` on PATH; the queue call is killed with SIGKILL after 30 s. Set `AGENT_WORKFLOW_HOST_WAKE=0` in the server environment to disable it.
 
-A CLI `agent-workflow wait` that returns the settled result claims the same global receipt, so it can suppress the Codex queue even when run from an unrelated terminal.
+A foreground CLI run that returns the settled result also claims the global receipt. Read-only `status` and `watch` do not claim it.
 
 ### The client's roots
 
@@ -497,7 +497,6 @@ A Pi session started in the home directory uses `~/.agent-workflow/home-runs` fo
 | `show <workflow>` / `show <run> [--raw]` | Workflow or run details |
 | `inspect <run> [--failures] [--results]` | Reliability and results |
 | `logs <run> [--task <id>] [--lines N] [--stream output\|stderr\|events\|all]` | Bounded, redacted log tails |
-| `wait <run> [timeout \| --timeout D]` | Wait until settled/action required or timeout; default 60 s, max 4 h; bare number means milliseconds |
 | `resume <run> [--detach]` | Continue a run |
 | `stop <run>` | Stop a run |
 | `prune [--keep N] [--older-than DAYS] [--yes]` | Prune stored runs |
@@ -511,7 +510,7 @@ Run options may lead or trail the task; quoted text is literal:
 --input <key=value> (repeatable) --detach --force-new
 ```
 
-`/aw run` returns after launch; the in-process watcher drives the run while Pi lives. Use `/aw wait`, `/aw status` or `aw_wait` for progress. `--detach` starts a standalone supervisor that outlives the session. `supervise` itself is CLI-only (MCP: `workflow_supervise`).
+`/aw run` returns after launch; the in-process watcher drives the run while Pi lives. Use `/aw status` or `/aw dashboard` to check progress. Agents can still use `aw_wait`. `--detach` starts a standalone supervisor that outlives the session. `supervise` itself is CLI-only (MCP: `workflow_supervise`).
 
 Run output names `/aw` follow-up commands. Logs are contained to the [state directory](usage.md#where-run-state-lives)'s `.agent-workflow/` and redact credentials; completion messages use the same redaction.
 
@@ -632,13 +631,13 @@ Another live process's unconfirmed delivery is deferred for at most 10 min while
 
 `aw_wait` refuses runs owned by another Pi session. Unowned CLI/MCP/print-mode runs may be waited on without recording ownership. Contexts without session ids own nothing and receive no footer/completion delivery.
 
-While the owning session waits through `aw_wait` or an awaited launch, completion messages are held back. A settled tool result is the presentation; its `details.feedbackEpoch` lets session history confirm it. Timeout/cancel releases the hold for later completion delivery. If a completion already arrived, the tool reports `details.completionAlreadyDelivered`. User-command `/aw wait` does not suppress the completion message.
+While the owning session waits through `aw_wait` or an awaited launch, completion messages are held back. A settled tool result is the presentation; its `details.feedbackEpoch` lets session history confirm it. Timeout/cancel releases the hold for later completion delivery. If a completion already arrived, the tool reports `details.completionAlreadyDelivered`.
 
 ### Active workflows widget and foreground loader
 
 With UI, the `agent-workflow-active` widget below the editor lists active runs tracked by this session, newest first, at most 5 plus an overflow count. It clears when no tracked run is active and at shutdown.
 
-In TUI, `/aw wait` uses a cancellable loader: `Waiting for <run> (Esc stops waiting; the run continues)…`. Escape cancels only the wait. RPC waits without a custom loader; agent tools use Pi's normal tool progress and turn cancellation. Launch/resume commands return after startup and need no loader.
+In TUI, `/aw auto` uses a cancellable comparison loader; Escape during comparison cancels the launch. Agent tools use Pi's normal tool progress and turn cancellation. Launch/resume commands return after startup.
 
 ### Parent-session usage
 

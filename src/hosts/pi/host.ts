@@ -51,7 +51,7 @@ export interface PiHostOptions {
 	now?: () => number;
 	/** Status-line/delivery poll interval (tests; capped at 1 s). */
 	feedbackPollMs?: number;
-	/** WP33: the `/aw wait` loader component (tests; default Pi's BorderedLoader). */
+	/** WP33: the `/aw auto` comparison loader (tests; default Pi's BorderedLoader). */
 	foregroundLoader?: () => Promise<ForegroundLoaderFactory | undefined>;
 }
 
@@ -64,7 +64,7 @@ export interface PiHostDeps {
 	pi: PiExtensionApi;
 	/** WP16: status line and completion delivery of runs this session launched. */
 	feedback: PiRunFeedback;
-	/** WP33: provider of the foreground loader component (`/aw wait`). */
+	/** WP33: provider of the foreground loader component (`/aw auto`). */
 	foregroundLoader: () => Promise<ForegroundLoaderFactory | undefined>;
 	/** Aborted when the current Pi session ends (`session_shutdown`): cancels a pending `/aw auto`. */
 	sessionSignal: () => AbortSignal;

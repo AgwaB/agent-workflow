@@ -486,7 +486,11 @@ async function finishedRun(command, cwd, env, executor) {
 			ctx,
 		);
 		const runId = (await realApi.statusAction({ cwd, env })).data.runs[0].runId;
-		await command.handler(`wait ${runId} 60s`, ctx);
+		const waited = await realApi.waitAction(
+			{ cwd, env, host: "pi" },
+			{ runId, timeoutMs: 10_000 },
+		);
+		assert.equal(waited.data.terminal, true, waited.text);
 		return runId;
 	} finally {
 		process.stdout.write = write;

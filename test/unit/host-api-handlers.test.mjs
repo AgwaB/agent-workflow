@@ -601,7 +601,8 @@ test("prune, notices, supervise and help: data, text and usage errors", async ()
 	);
 
 	assert.match(api.helpAction().text, /^agent-workflow — /);
-	assert.match(api.helpAction("wait").text, /bounded to 45 s/);
+	assert.throws(() => api.helpAction("wait"), api.HostUsageError);
+	assert.doesNotMatch(api.helpAction().text, /agent-workflow wait\b/);
 	assert.throws(() => api.helpAction("nope"), api.HostUsageError);
 });
 

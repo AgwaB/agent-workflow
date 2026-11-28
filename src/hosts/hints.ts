@@ -24,6 +24,7 @@ function toolCall(tool: string, args: Record<string, unknown>): string {
 export const MCP_COMMAND_HINTS: WorkflowCommandHints = {
 	status: (runId) => toolCall("workflow_status", { runId }),
 	wait: (runId) => toolCall("workflow_wait", { runId }),
+	recover: (runId) => toolCall("workflow_wait", { runId }),
 	resume: (runId) => toolCall("workflow_resume", { runId }),
 	logs: (runId, task) =>
 		toolCall("workflow_logs", task ? { runId, task } : { runId }),
@@ -32,6 +33,16 @@ export const MCP_COMMAND_HINTS: WorkflowCommandHints = {
 		toolCall("workflow_inspect", { runId, failures: true }),
 	stop: (runId) => toolCall("workflow_stop", { runId }),
 };
+
+/** Agent tools can wait for a result; interactive commands point to status instead. */
+export function resultFollowup(
+	hints: WorkflowCommandHints,
+	runId: string,
+): string {
+	return hints.wait
+		? `Wait for the result: ${hints.wait(runId)}`
+		: `Check progress: ${hints.status(runId)}`;
+}
 
 /** The command hints of one host (`ctx.host`); absent → the CLI form. */
 export function hostCommandHints(

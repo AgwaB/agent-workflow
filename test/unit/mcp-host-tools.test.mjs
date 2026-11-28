@@ -280,7 +280,7 @@ test("WP18b: --host claude-code gets the text content only (no structuredContent
 	);
 });
 
-test("every tool through the fake client equals the host API and CLI --json results", async () => {
+test("every tool through the fake client equals the host API and remaining CLI --json results", async () => {
 	const { cwd, env, ctx } = await project();
 	const executor = fixture();
 	const client = await connect({ root: cwd, env, host: "codex" });
@@ -364,8 +364,6 @@ test("every tool through the fake client equals the host API and CLI --json resu
 	const apiWait = await api.waitAction(ctx, { runId });
 	assert.deepEqual(final.data, apiWait.data);
 	assert.equal(final.text, apiWait.text);
-	const cliWait = await cliJson(cwd, env, ["wait", runId]);
-	assert.deepEqual(final.data, cliWait.json.data);
 
 	// status (one run, every run)
 	const status = await client.call("workflow_status", { runId });

@@ -7,8 +7,10 @@
 export interface WorkflowCommandHints {
 	/** Show one run (status card). */
 	status(runId: string): string;
-	/** Wait for / keep driving a run. */
-	wait(runId: string): string;
+	/** Recover a run that has no live driver. */
+	recover(runId: string): string;
+	/** Agent-facing wait, when this host exposes a wait tool. */
+	wait?(runId: string): string;
 	/** Resume a failed, blocked or interrupted run. */
 	resume(runId: string): string;
 	/** Task logs; `task` may be a placeholder such as `<task-or-spec-id>`. */
@@ -25,7 +27,7 @@ export interface WorkflowCommandHints {
 export function commandLineHints(prefix: string): WorkflowCommandHints {
 	return {
 		status: (runId) => `${prefix} status ${runId}`,
-		wait: (runId) => `${prefix} wait ${runId}`,
+		recover: (runId) => `agent-workflow supervise ${runId}`,
 		resume: (runId) => `${prefix} resume ${runId}`,
 		logs: (runId, task) =>
 			`${prefix} logs ${runId}${task ? ` --task ${task}` : ""}`,

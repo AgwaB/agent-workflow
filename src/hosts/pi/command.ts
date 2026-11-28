@@ -2,16 +2,12 @@ import { projectId } from "../../core/state-location.js";
 // The /aw command parses each action and calls one host API handler.
 // Track launches and resumes for status and completion delivery into this session.
 // Without dialog UI, show profile choices as text. The TUI opens the board for /aw
-// and /aw <run>; other modes keep text behavior. Waits default to 60 seconds, up to
-// four hours. Auto classifies once and starts the top recommendation;
-// print and JSON modes transmit nothing.
+// and /aw <run>; other modes keep text behavior.
 import {
 	COMMAND_HELP,
-	HOST_LONG_WAIT_MAX_TIMEOUT_MS,
 	type HostResult,
 	HostUsageError,
 	formatHostError,
-	parseDuration,
 	parseEffortLevel,
 	parseWorkflowAutoArgs,
 	parseWorkflowDynamicArgs,
@@ -72,16 +68,12 @@ export const AW_ACTIONS = [
 	"show",
 	"inspect",
 	"logs",
-	"wait",
 	"resume",
 	"stop",
 	"prune",
 	"notices",
 	"dashboard",
 ] as const;
-
-/** /aw wait defaults to the engine wait of 60 seconds. */
-export const AW_WAIT_COMMAND_DEFAULT_TIMEOUT_MS = 60_000;
 
 const RUN_OPTIONS =
 	"--executor <id> --profile <name> --permission-mode free|safe --allow-unverified <a,b> --model <id> --effort <level> --input <key=value> --detach --force-new";
@@ -108,7 +100,6 @@ Runs:
   /aw show <run> [--raw]                show run details
   /aw inspect <run> [--failures] [--results]
   /aw logs <run> [--task <id>] [--lines N] [--stream output|stderr|events|all]
-  /aw wait <run> [timeout]             wait until finished or the timeout (default 60s, max 4h)
   /aw resume <run> [--detach]           resume a failed, interrupted or blocked run
   /aw stop <run>                        stop a run
   /aw prune [--keep N] [--older-than DAYS] [--yes]
@@ -142,7 +133,7 @@ function helpText(deps: PiHostDeps, topic: string | undefined): string {
 		throw new HostUsageError(
 			`Unknown /${AW_COMMAND} action "${topic}". Try /${AW_COMMAND} help.`,
 		);
-	return `${deps.api.helpAction(topic).text.replaceAll("agent-workflow ", `/${AW_COMMAND} `)}\n\nIn Pi: --json and --timeout on run/resume are CLI-only; /${AW_COMMAND} run returns once the run is launched and /${AW_COMMAND} wait <run> [timeout] waits until the run finishes or the timeout passes (default 60s, max 4h).`;
+	return `${deps.api.helpAction(topic).text.replaceAll("agent-workflow ", `/${AW_COMMAND} `)}\n\nIn Pi: --json and --timeout on run/resume are CLI-only; /${AW_COMMAND} run returns once the run is launched; /${AW_COMMAND} status <run> checks progress.`;
 }
 
 type Dispatched =
@@ -349,46 +340,6 @@ async function dispatch(
 		case "logs": {
 			const request = logsCommandRequest(rest, PI_SYNTAX);
 			return api.logsAction(host(), request);
-		}
-		case "wait": {
-			const parsed = parseCommandArgs(rest, { values: ["--timeout"] });
-			const usage = "wait <run-id-or-prefix> [timeout | --timeout <duration>]";
-			if (parsed.positionals.length < 1 || parsed.positionals.length > 2)
-				throw new HostUsageError(`Usage: /${AW_COMMAND} ${usage}`);
-			const [runId, positional] = parsed.positionals;
-			const option = parsed.values.get("--timeout");
-			if (positional !== undefined && option !== undefined)
-				throw new HostUsageError(
-					`Usage: /${AW_COMMAND} ${usage} (one timeout, not both)`,
-				);
-			const timeout = positional ?? option;
-			const timeoutMs =
-				timeout === undefined
-					? AW_WAIT_COMMAND_DEFAULT_TIMEOUT_MS
-					: parseDuration(timeout, "timeout");
-			if (timeoutMs > HOST_LONG_WAIT_MAX_TIMEOUT_MS)
-				throw new HostUsageError(
-					`timeout must be at most ${HOST_LONG_WAIT_MAX_TIMEOUT_MS}ms (4h)`,
-				);
-			// WP33: the wait blocks the session: a cancellable loader in the TUI (Escape cancels
-			// only the wait; the run continues).
-			const waited = await withForegroundLoader(
-				ctx,
-				`Waiting for ${runId} (Esc stops waiting; the run continues)…`,
-				(signal) =>
-					api.waitAction(host(), {
-						runId: runId!,
-						longWait: true,
-						timeoutMs,
-						...(signal ? { signal } : {}),
-					}),
-				deps.foregroundLoader,
-			);
-			if (waited === FOREGROUND_CANCELLED)
-				return {
-					text: `Stopped waiting for ${runId}; the run continues. Check it with /${AW_COMMAND} status ${runId} or wait again with /${AW_COMMAND} wait ${runId}.`,
-				};
-			return waited;
 		}
 		case "resume": {
 			const parsed = parseCommandArgs(rest, { flags: ["--detach"] });

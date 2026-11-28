@@ -43,8 +43,7 @@ workflow name that only an enclosing project has then fails with "not found in <
 | `auto <task…>` | Classify the task once and start the top recommendation without asking; same options as `run`. Below. |
 | `status [run]` | All top-level runs, or one run. |
 | `inspect <run> [--failures] [--results]` | Reliability summary and task listing. `--failures` lists failed/blocked/interrupted tasks; `--results` prints task results (with `--failures` on a clean run: every result). |
-| `logs <run> [--task <id>] [--lines N] [--stream output\|stderr\|events\|all]` | Bounded tail of task output, stderr and executor events (the latest attempt's `exec-events.jsonl`); every started task by default (at most 6). Lines per stream 1-400 (default 20), lines cut at 400 characters, the text at 48 000. Credentials (including quoted structured fields such as `"Authorization":"Basic …"` and `"refresh_token":"…"`), bearer tokens, URL secrets, macOS/Linux/Windows home paths (except managed worktree paths under your own home, shown as `~/…`) and values of sensitive environment variables are redacted, here and in `status`/`show`/`inspect`/`wait` text. Only files inside the [state directory](usage.md#where-run-state-lives)'s `.agent-workflow/` are read; a tampered absolute, `..` or symlink-escaping path is refused and the reason shown. |
-| `wait <run> [--timeout D]` | Drive and wait until the run is terminal or needs action. |
+| `logs <run> [--task <id>] [--lines N] [--stream output\|stderr\|events\|all]` | Bounded tail of task output, stderr and executor events (the latest attempt's `exec-events.jsonl`); every started task by default (at most 6). Lines per stream 1-400 (default 20), lines cut at 400 characters, the text at 48 000. Credentials (including quoted structured fields such as `"Authorization":"Basic …"` and `"refresh_token":"…"`), bearer tokens, URL secrets, macOS/Linux/Windows home paths (except managed worktree paths under your own home, shown as `~/…`) and values of sensitive environment variables are redacted, here and in `status`/`show`/`inspect` text. Only files inside the [state directory](usage.md#where-run-state-lives)'s `.agent-workflow/` are read; a tampered absolute, `..` or symlink-escaping path is refused and the reason shown. |
 | `resume <run> [--detach] [--timeout D]` | Reset failed, interrupted and resumable blocked tasks, then continue in the foreground or detached. |
 | `stop <run>` | Stop a non-terminal run (durable stop intent; workers are cancelled). Waits up to 15 s for confirmation (below). |
 | `prune --run <run-id>… [--yes]` | Delete exactly the named terminal runs (exact ids, repeatable; not combinable with `--keep`/`--older-than`). Any id that is not a terminal run in the project fails the call and deletes nothing; the run protections (live lease, retained children, worktree rules, owned sessions) apply as below; the age-based sweeps (executor attempt records, host launch claims, `auto` requests) are skipped. A dry run without `--yes`. |
@@ -326,20 +325,17 @@ are refused before anything starts; model and effort names are rewritten to the 
 
 Degradations are always recorded and shown, never confirmed. Refusals still start nothing.
 
-### Foreground, detach, wait
+### Foreground and background runs
 
 `run` without `--detach` waits in the foreground: it drives the run in bounded 45 s waits and prints
 progress to stderr. Ctrl-C exits the foreground driver. Durable workers can continue, but an
 in-process helper running in the CLI dies with it. The next scheduler fails that helper closed
-without replaying its side effects. Use `status <id>` to inspect the run, `wait <id>` or
-`supervise <id>` to drive unfinished work, or `resume <id>` to explicitly retry a failed stage.
-Use `--detach` to keep the driver and in-process helpers alive after the CLI exits. Any later
-process can `status`, `wait` or `stop` the run. Publishing the run and spawning its supervisor
-are separate steps. If the launcher dies before printing the supervisor PID, run
-`agent-workflow wait <id>` promptly to drive the published run.
-
-`wait` without `--timeout` loops until the run is terminal or blocked. With `--timeout` it returns
-when the time is up; a run still running then exits 1 with `data.stillRunning: true`.
+without replaying its side effects. Use `status <id>` to inspect the run, `supervise <id>` to
+drive unfinished work without a live supervisor, or `resume <id>` to explicitly retry a failed stage.
+Use `--detach` to keep the driver and in-process helpers alive after the CLI exits. Check with
+`status <id>` or observe live with `watch <id>`. Publishing the run and spawning its supervisor
+are separate steps. If publication succeeds but the supervisor fails to start, use
+`agent-workflow supervise <id>` to continue the published run.
 
 ### `auto`
 
@@ -572,10 +568,10 @@ the run has settled (after printing its line, or at once when that state was alr
 its monitor stamp fresh: the Claude Code plugin's completion monitor ([host-mcp.md](hosts.md#claude-code-and-codex)). Blocked runs name the
 inspect/resume commands; `--host claude-code|codex|generic` words the follow-ups as MCP tool calls.
 Receipts: `.agent-workflow/notify-check/` in the [state directory](usage.md#where-run-state-lives) (created by the first check in a project that has runs,
-or by the first `wait` that returns a settled state)
+or by the first foreground CLI run or agent wait that returns a settled state)
 holds `baseline.json` (the first check also reports runs that settled in the hour before it) and one
 marker per reported state, created exclusively so concurrent checks print a state once. A resumed
-run that settles again is reported again. `wait` (CLI, MCP `workflow_wait`, Pi) marks the state it
+run that settles again is reported again. A foreground CLI run or agent wait (MCP `workflow_wait`, Pi `aw_wait`) marks the state it
 returned, creating the directory and baseline if needed, so a result the host already showed is
 not repeated. At most 5 runs per check (the rest
 next time); markers of pruned runs are removed. `--json` prints `{action, ok, outcome, data:
@@ -590,7 +586,7 @@ setup: [plugins.md](hosts.md#completion-check-hook).
 
 | Code | Meaning |
 |---|---|
-| 0 | Success; a completed run (`run`, `wait`, `resume`, `supervise`); a launched detached run |
+| 0 | Success; a completed run (`run`, `resume`, `supervise`); a launched detached run |
 | 1 | A failed, interrupted or blocked run; a refused launch; a run still running at `--timeout`; a stop not confirmed in 15 s; any other error |
 | 2 | Usage error: unknown command or option, missing or invalid argument, misconfigured test-executor hook |
 
@@ -599,7 +595,7 @@ result say `blocked`.
 
 **Non-passing domain verdicts exit 1 (CI semantics).** A workflow whose final step reports a
 non-passing verdict as `failed` (for example deep-review's `PARTIAL_REVIEW`, statusDetail
-`support_declared_failed`) leaves the run `failed`, so `run`/`wait` exit 1 and a CI job fails. The
+`support_declared_failed`) leaves the run `failed`, so foreground `run` exits 1 and a CI job fails. The
 text still presents it as a finished run, not as a crash: `Workflow finished — verdict: PARTIAL_REVIEW
 (report ready)`, the run status on its own line, the result preview and the report path; `--json`
 has `data.verdict` and `data.verdictGate: true`. This applies only when the output task declared a
@@ -637,7 +633,7 @@ agent-workflow run deep-review "review src/hosts for error handling" --executor 
 agent-workflow run spec-review "check docs/spec.md" --executor codex --permission-mode safe
 agent-workflow run deep-research "state of X" --input depth=quick
 id=$(agent-workflow run deep-research "state of X" --detach --json | jq -r .data.runId)
-agent-workflow wait "$id" --timeout 30m
+agent-workflow watch "$id"
 agent-workflow inspect "$id" --failures --results
 agent-workflow stop "$id" && agent-workflow resume "$id" --detach
 agent-workflow prune --keep 20 --yes
