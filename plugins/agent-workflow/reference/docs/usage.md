@@ -1546,7 +1546,7 @@ Full adapter limits: [Pi](https://github.com/AgwaB/agent-workflow/blob/main/docs
 | The run is `failed` but the report looks fine | A final render declares failure (`support_declared_failed`) when the review could not be completed — deep-review `PARTIAL_REVIEW` without confirmed findings, spec-review `INCONCLUSIVE`; the report says what is missing. Verdicts about the target (`NEEDS_WORK`, `GAPS_FOUND`, impact-review `BLOCKED`, or `UNKNOWN` when the evidence is insufficient) finish the run normally. Read `final-report.md`. |
 | A task failed with `required_reads_missing_exhausted` | The worker did not read every required artifact (or only part of a paged one). `inspect <run> --failures --results` shows which; `resume` retries. |
 | A task is `blocked` with `executor_needs_decision` | After a crash the executor could not prove whether the attempt ran. Nothing retries automatically. Check the CLI's own state, then `resume` (new attempt) or `stop`. |
-| A foreground run times out | The call ended before the run settled. Check progress with `status` or `watch`. |
+| A foreground run times out | The call ended before the run settled. Check progress with `status` or `watch`. If no live driver remains, use `agent-workflow supervise <run>` to continue the run. |
 | `stop` says pending (exit 1) | Another supervisor owns the run and did not confirm within 15 s; it applies the durable stop intent. Check with `agent-workflow status <run>`. |
 | The CLI prints a test-executor warning or exits 2 on every command | `AGENT_WORKFLOW_TEST_EXECUTOR_MODULE` is set; unset it (test-only hook). |
 | Changed a bundled workflow but the run still uses the old one | Runs execute their copied `bundle/`; start a new run. |

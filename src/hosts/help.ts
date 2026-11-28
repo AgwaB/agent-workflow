@@ -223,8 +223,8 @@ Blocked runs show for a day as "needs action".`,
 Print one line per run of this project that finished (or now needs the user) since the last check,
 for example "workflow \"deep-review\" (run …) finished — verdict NEEDS_WORK, report …"; nothing
 otherwise. Each settled state is printed once (receipts in .agent-workflow/notify-check/; the first
-check also reports runs that settled in the hour before; a state that \`wait\` already returned
-is not repeated). --host picks the follow-up hints (MCP tool calls for claude-code/codex/generic).
+check also reports runs that settled in the hour before; a state already returned by a foreground
+CLI run or an agent wait tool is not repeated). --host picks the follow-up hints (MCP tool calls for claude-code/codex/generic).
 Meant for host hooks that add their output to the conversation (Claude Code plugin: a
 UserPromptSubmit hook); no model call. Exit 0. --follow keeps checking every 5 s (--interval 1-60)
 and prints each new line as it appears, for a long-lived feed such as a Claude Code plugin monitor.
