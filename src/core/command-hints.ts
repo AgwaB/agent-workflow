@@ -14,9 +14,9 @@ export interface WorkflowCommandHints {
 	/** Resume a failed, blocked or interrupted run. */
 	resume(runId: string): string;
 	/** Task logs; `task` may be a placeholder such as `<task-or-spec-id>`. */
-	logs(runId: string, task?: string): string;
+	logs?(runId: string, task?: string): string;
 	/** The full record view. */
-	raw(runId: string): string;
+	raw?(runId: string): string;
 	/** Failed/blocked/interrupted task listing. */
 	inspectFailures(runId: string): string;
 	/** Stop (interrupt) a run. */
@@ -27,12 +27,9 @@ export interface WorkflowCommandHints {
 export function commandLineHints(prefix: string): WorkflowCommandHints {
 	return {
 		status: (runId) => `${prefix} status ${runId}`,
-		recover: (runId) => `agent-workflow supervise ${runId}`,
+		recover: (runId) => `${prefix} resume ${runId}`,
 		resume: (runId) => `${prefix} resume ${runId}`,
-		logs: (runId, task) =>
-			`${prefix} logs ${runId}${task ? ` --task ${task}` : ""}`,
-		raw: (runId) => `${prefix} show ${runId} --raw`,
-		inspectFailures: (runId) => `${prefix} inspect ${runId} --failures`,
+		inspectFailures: (runId) => `${prefix} status ${runId}`,
 		stop: (runId) => `${prefix} stop ${runId}`,
 	};
 }

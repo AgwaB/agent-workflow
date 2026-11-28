@@ -600,7 +600,7 @@ function builtInExecutorProfile(
 	defaultName: string | undefined,
 ): HostResult<ProfileData> {
 	const preset = executorPolicy(id).defaultPreset;
-	const edit = `Change it with: agent-workflow profile set ${id} [--model <model>] [--effort <level>] [--role <role>=${id}:<model>:<effort>]${preset === undefined ? "" : " (your changes apply on top of this one)"}; profile delete ${id} goes back.`;
+	const edit = `Change it through the host profile API${preset === undefined ? "" : " (your changes apply on top of this one)"}; removing the saved profile restores the built-in settings.`;
 	const data: ProfileData = {
 		op: "show",
 		path,
@@ -661,7 +661,7 @@ export async function profileAction(
 			},
 			[
 				profiles.length === 0
-					? "No saved profiles. Create one with: agent-workflow profile set <name> --executor <id>"
+					? "No saved profiles."
 					: profiles
 							.map((profile) =>
 								formatUserProfile(profile, profile.name === file.default),
@@ -750,7 +750,7 @@ export async function profileAction(
 						...formatRoleMapLines(preset.roles).map((line) => `  ${line}`),
 					].join("\n"),
 				),
-				"Save one with: agent-workflow profile set <name> --preset <id> [--default]; or run with --profile <id>.",
+				"Use a preset with run --profile <id>.",
 			].join("\n\n"),
 		);
 	}
@@ -855,7 +855,7 @@ export async function workflowPreferenceAction(
 			"success",
 			{ op: "list", path, preferences },
 			preferences.length === 0
-				? "No saved workflow preferences. Create one with: agent-workflow profile workflow set <workflow> --profile <name> [--role <role>=<executor>[:<model>[:<effort>]]]"
+				? "No saved workflow preferences."
 				: preferences.map(formatWorkflowPreference).join("\n\n"),
 		);
 	}

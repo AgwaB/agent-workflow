@@ -150,7 +150,15 @@ export function devLaunch(checkoutRoot, host) {
 export function npxCliLaunch(version) {
 	return {
 		command: "npx",
-		args: ["-y", `--package=${PACKAGE_NAME}@${version}`, "agent-workflow"],
+		args: [
+			"-y",
+			`--package=${PACKAGE_NAME}@${version}`,
+			"--",
+			"sh",
+			"-c",
+			'bin=$(command -v agent-workflow) || exit 1; exec node -e \'const bin=require("node:fs").realpathSync(process.argv[1]); process.argv.splice(1,1,require("node:path").join(require("node:path").dirname(bin),"service.mjs")); import(require("node:url").pathToFileURL(process.argv[1]).href)\' "$bin" "$@"',
+			"aw-service",
+		],
 	};
 }
 
@@ -158,7 +166,7 @@ export function npxCliLaunch(version) {
 export function devCliLaunch(checkoutRoot) {
 	return {
 		command: process.execPath,
-		args: [join(resolve(checkoutRoot), "src/hosts/cli/cli.mjs")],
+		args: [join(resolve(checkoutRoot), "src/hosts/cli/service.mjs")],
 	};
 }
 
@@ -578,20 +586,8 @@ export function adaptWorkflowGuide(text, version) {
 		["`../../workflows/", "`../../reference/workflows/"],
 		["`../../dist/core/helper-library/", "`../../reference/helpers/"],
 		[
-			"check the result with `agent-workflow roles <workflow>` (Pi: `/aw roles <workflow>`).",
-			"check the result with `agent-workflow roles <workflow>`.",
-		],
-		[
 			"prefer the host's workflow list/run tools (in Pi: `aw_list`, `aw_run`, then `aw_wait`) when they are available; use the `agent-workflow` CLI (or `/aw ...` in Pi) as the deterministic manual fallback.",
 			"prefer the agent-workflow MCP tools (`workflow_list`, `workflow_run`, then `workflow_wait`; see the `agent-workflow` skill) when they are available; use the `agent-workflow` CLI as the deterministic manual fallback.",
-		],
-		[
-			"Always validate the workflow (`agent-workflow validate <workflow-or-file>`, or `/aw validate <workflow-or-file>` in Pi) before handing off or running a reusable workflow. There is no validate tool, so from an agent/tool context run the CLI non-interactively from the project directory; it prints the summary and `Warnings:` list and exits non-zero on an invalid spec.",
-			"Always validate the workflow (the `workflow_validate` tool with the workflow name or spec path, or `agent-workflow validate <workflow-or-file>` run non-interactively from the project directory) before handing off or running a reusable workflow. Both report the summary and `Warnings:` list; an invalid spec is a tool error or a non-zero CLI exit.",
-		],
-		[
-			"Run the launch preflight first (`agent-workflow check <workflow> --executor <id> --model <id>`, `/aw check` in Pi; no run, no model call).",
-			"Run the launch preflight first (the `workflow_check` tool, or `agent-workflow check <workflow> --executor <id> --model <id>`; no run, no model call).",
 		],
 		[
 			"(for example Pi's `question` tool)",
@@ -600,23 +596,6 @@ export function adaptWorkflowGuide(text, version) {
 		[
 			"Example `question` tool shape:",
 			"Example option set (written as a Pi `question` tool call; map it onto your host's question tool):",
-		],
-		[
-			"(or `/aw validate <workflow-or-file>` in Pi), run from the project directory.",
-			"(or the `workflow_validate` tool), run from the project directory.",
-		],
-		[
-			"Use `agent-workflow inspect <run-id> --results` (Pi: `/aw inspect <run-id> --results`)",
-			"Use `workflow_inspect {runId, results: true}` or `agent-workflow inspect <run-id> --results`",
-		],
-	]);
-}
-
-export function adaptScaffoldReadme(text) {
-	return replaceAll(text, "skills/workflow-guide/scaffolds/README.md", [
-		[
-			"Then run `agent-workflow validate` (or `/aw validate` in Pi) before use.",
-			"Then run `agent-workflow validate` (or the `workflow_validate` tool) before use.",
 		],
 	]);
 }
@@ -741,10 +720,7 @@ export async function renderPluginFiles({
 	for (const rel of await listFiles(join(root, scaffolds))) {
 		const path = `${scaffolds}/${rel}`;
 		const bytes = await readFile(join(root, path));
-		files.set(
-			path,
-			rel === "README.md" ? adaptScaffoldReadme(bytes.toString("utf8")) : bytes,
-		);
+		files.set(path, bytes);
 	}
 	// 2026-11-05: the copy's relative links point at docs that are not in the plugin; send them to
 	// the repository (the README and docs on GitHub).

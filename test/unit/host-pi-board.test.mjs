@@ -266,7 +266,7 @@ test("board lists runs and drills runs → stages → tasks → task detail and 
 	assert.match(text, /run verdict: NEEDS_WORK/);
 	assert.match(text, /\[output\]/);
 	assert.match(text, /out line 2/);
-	assert.match(text, /\/aw logs workflow_mixed_1 --task worker-2/);
+	assert.doesNotMatch(text, /\/aw (?:logs|inspect|show) /);
 	assert.deepEqual(b.source.calls.at(-1), [
 		"taskLogs",
 		"workflow_mixed_1",
@@ -555,8 +555,8 @@ test("/aw <run prefix> opens the run's stages; an unknown token stays an unknown
 	assert.equal(ctx.customs.length, 1, "no board for an unknown token");
 	assert.match(ctx.notes.at(-1).message, /Unknown \/aw action "nonsense"/);
 	// An action name is the action, not a run.
-	await command.handler("help", ctx);
-	assert.match(ctx.notes.at(-1).message, /^\/aw — agent-workflow in Pi/);
+	await command.handler("status", ctx);
+	assert.equal(ctx.notes.at(-1).type, "info");
 	assert.equal(ctx.customs.length, 1);
 });
 
@@ -635,11 +635,8 @@ test("RPC and print/JSON modes keep the text behavior of /aw and /aw <run>", asy
 	const rpc = fakeCtx(cwd, { mode: "rpc", custom: true });
 	await command.handler("", rpc);
 	assert.equal(rpc.customs.length, 0);
-	assert.match(rpc.notes.at(-1).message, /^\/aw — agent-workflow in Pi/);
-	assert.match(
-		rpc.notes.at(-1).message,
-		/\/aw \[<run>\]\s+open the run board \(TUI only/,
-	);
+	assert.match(rpc.notes.at(-1).message, /^\/aw \[run\]/);
+	assert.match(rpc.notes.at(-1).message, /\/aw \[run\].*open the run board/);
 	await command.handler(runId, rpc);
 	assert.equal(rpc.customs.length, 0);
 	assert.equal(rpc.notes.at(-1).type, "error");
@@ -657,5 +654,5 @@ test("RPC and print/JSON modes keep the text behavior of /aw and /aw <run>", asy
 		process.stdout.write = write;
 	}
 	assert.equal(json.customs.length, 0);
-	assert.match(out.join(""), /^\/aw — agent-workflow in Pi/);
+	assert.match(out.join(""), /^\/aw \[run\]/);
 });

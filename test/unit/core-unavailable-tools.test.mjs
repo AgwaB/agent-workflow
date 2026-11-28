@@ -124,8 +124,9 @@ test("a stage needing a tool the probe reports unavailable refuses the run befor
 			);
 			assert.match(
 				error.message,
-				/✗ verify\.main: executor pi cannot provide fetch_content here: pi-web-access is installed but does not register fetch_content: its configuration turns it off \(`tools\.fetchContent\.enabled` in \/home\/u\/\.pi\/agent\/web-search\.json\)\. Turn it on with `agent-workflow doctor --fix`/,
+				/✗ verify\.main: executor pi cannot provide fetch_content here: pi-web-access is installed but does not register fetch_content: its configuration turns it off \(`tools\.fetchContent\.enabled` in \/home\/u\/\.pi\/agent\/web-search\.json\)/,
 			);
+			assert.doesNotMatch(error.message, /agent-workflow doctor/);
 			// The stage that only searches is not named.
 			assert.doesNotMatch(error.message, /search\.main/);
 			return true;
@@ -141,7 +142,7 @@ test("a stage needing a tool the probe reports unavailable refuses the run befor
 	await negotiate(searchOnly, { fetch_content: reason });
 });
 
-test("doctor --fix: only a Pi web tool turned off in pi-web-access's config is fixable; the fix flips that key", async () => {
+test("internal web-tool fix: only a Pi web tool turned off in pi-web-access's config is fixable; the fix flips that key", async () => {
 	const dir = await temp();
 	const env = { PI_CODING_AGENT_DIR: dir };
 	const path = piWebAccessConfigPath(env);

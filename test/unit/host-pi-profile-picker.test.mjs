@@ -448,10 +448,7 @@ test("saving under an executor's name says it is that executor's default profile
 	const first = await picker.runProfilePicker(declined.ui, api, ctx);
 	assert.equal(first.status, "cancelled");
 	assert.equal(warned.title, '"codex" is the default profile of codex stages');
-	assert.match(
-		warned.message,
-		/profile delete codex restores the built-in one/,
-	);
+	assert.match(warned.message, /(?:dashboard|settings)/i);
 	assert.equal(
 		(await realApi.profileAction(ctx, { op: "show", name: "codex" })).data
 			.builtIn,
@@ -655,59 +652,6 @@ function install(env) {
 	instances.push({ pi });
 	return { pi, calls, command: pi.commands.get("aw") };
 }
-
-test("/aw profile opens the picker in the TUI (colour preview component); RPC keeps the list", async () => {
-	const { cwd, env } = await project();
-	const { command } = install(env);
-	const colors = [];
-	const ctx = fakeCtx(cwd, {
-		mode: "tui",
-		custom: true,
-		theme: {
-			bold: (text) => text,
-			fg: (color, text) => {
-				colors.push(color);
-				return text;
-			},
-		},
-		select: (options, title) => {
-			if (/^Configure execution profiles/.test(title)) return picker.SCOPE_USER;
-			if (/^Execution profile for every workflow/.test(title))
-				return options.find((option) => option.startsWith("Codex —"));
-			if (/^Save the profile as/.test(title)) return picker.NEW_PROFILE;
-			return undefined;
-		},
-		input: () => "cx",
-		confirm: () => false,
-	});
-	const running = command.handler("profile", ctx);
-	await eventually(() => ctx.customs.length === 1, "the preview");
-	const preview = ctx.customs[0];
-	assert.ok(preview instanceof tui.ProfilePreviewComponent);
-	const text = preview.render(100).join("\n");
-	assert.match(text, /Codex {2}role preview · user profile/);
-	assert.match(text, /ROLE\s+EXECUTOR\s+MODEL\s+EFFORT/);
-	assert.match(text, /→ Save/);
-	assert.ok(colors.includes("mdLink"), "codex colour");
-	preview.handleInput(DOWN);
-	assert.equal(preview.selected, 1);
-	preview.handleInput("k");
-	preview.handleInput(ENTER);
-	await running;
-	assert.match(ctx.notes.at(-1).message, /Saved profile:/);
-	assert.equal(ctx.inputs.length, 1);
-	const saved = await realApi.profileAction(
-		{ cwd, env },
-		{ op: "show", name: "cx" },
-	);
-	assert.equal(saved.data.profile.executor, "codex");
-
-	const rpc = fakeCtx(cwd, { mode: "rpc", custom: true });
-	await command.handler("profile", rpc);
-	assert.equal(rpc.customs.length, 0);
-	assert.equal(rpc.selects.length, 0);
-	assert.match(rpc.notes.at(-1).message, /^cx\b/);
-});
 
 test("launch chooser: Custom… opens the picker, saves the workflow preference and launches with it", async () => {
 	const {

@@ -26,134 +26,6 @@
    "error": "Unknown option --json",
    "hostRead": false
   },
-  "validate wf.json": {
-   "name": "validateWorkflowAction",
-   "request": {
-    "workflow": "wf.json"
-   },
-   "hostRead": true
-  },
-  "roles wf.json": {
-   "name": "workflowRolesAction",
-   "request": {
-    "workflow": "wf.json"
-   },
-   "hostRead": true
-  },
-  "validate": {
-   "error": "Usage: /aw validate <workflow-name-or-path>",
-   "hostRead": false
-  },
-  "agents": {
-   "name": "listAgentsAction",
-   "request": null,
-   "hostRead": true
-  },
-  "agents extra": {
-   "error": "Usage: /aw agents",
-   "hostRead": false
-  },
-  "profile list": {
-   "name": "profileAction",
-   "request": {
-    "op": "list"
-   },
-   "hostRead": true
-  },
-  "profile show": {
-   "name": "profileAction",
-   "request": {
-    "op": "show"
-   },
-   "hostRead": true
-  },
-  "profile show p1": {
-   "name": "profileAction",
-   "request": {
-    "op": "show",
-    "name": "p1"
-   },
-   "hostRead": true
-  },
-  "profile show a b": {
-   "error": "Usage: /aw profile show [<name>]",
-   "hostRead": false
-  },
-  "profile set p1 --executor codex --model gpt-x --effort high --permission-mode safe --strict-capabilities toolAllowlist.fine --role verification=claude:haiku:low --unset model --default": {
-   "name": "profileAction",
-   "request": {
-    "op": "set",
-    "name": "p1",
-    "values": {
-     "executor": "codex",
-     "model": "gpt-x",
-     "effort": "high",
-     "permissionMode": "safe",
-     "strictCapabilities": [
-      "toolAllowlist.fine"
-     ],
-     "roles": {
-      "verification": {
-       "executor": "claude",
-       "model": "haiku",
-       "effort": "low"
-      }
-     }
-    },
-    "unset": [
-     "model"
-    ],
-    "makeDefault": true
-   },
-   "hostRead": true
-  },
-  "profile set": {
-   "error": "Usage: /aw profile set <name> [options]",
-   "hostRead": false
-  },
-  "profile presets": {
-   "name": "profileAction",
-   "request": {
-    "op": "presets"
-   },
-   "hostRead": true
-  },
-  "profile delete p1": {
-   "name": "profileAction",
-   "request": {
-    "op": "delete",
-    "name": "p1"
-   },
-   "hostRead": true
-  },
-  "profile delete": {
-   "error": "Usage: /aw profile delete <name>",
-   "hostRead": false
-  },
-  "profile default p1": {
-   "name": "profileAction",
-   "request": {
-    "op": "default",
-    "name": "p1"
-   },
-   "hostRead": true
-  },
-  "profile default --clear": {
-   "name": "profileAction",
-   "request": {
-    "op": "default",
-    "name": null
-   },
-   "hostRead": true
-  },
-  "profile default": {
-   "error": "Usage: /aw profile default <name> | --clear",
-   "hostRead": false
-  },
-  "profile bogus": {
-   "error": "Unknown profile operation \"bogus\". Usage: /aw profile list|show|set|delete|default|presets|workflow",
-   "hostRead": false
-  },
   "status": {
    "name": "statusAction",
    "request": {},
@@ -168,49 +40,6 @@
   },
   "status a b": {
    "error": "Usage: /aw status [<run-id-or-prefix>]",
-   "hostRead": false
-  },
-  "show r1 --raw": {
-   "name": "showAction",
-   "request": {
-    "ref": "r1",
-    "raw": true
-   },
-   "hostRead": true
-  },
-  "show": {
-   "error": "Usage: /aw show <run-id-or-workflow> [--raw]",
-   "hostRead": false
-  },
-  "inspect r1 --failures --results": {
-   "name": "inspectAction",
-   "request": {
-    "runId": "r1",
-    "failures": true,
-    "results": true
-   },
-   "hostRead": true
-  },
-  "inspect": {
-   "error": "Usage: /aw inspect <run-id-or-prefix>",
-   "hostRead": false
-  },
-  "logs r1 --task t1 --lines 5 --stream stderr": {
-   "name": "logsAction",
-   "request": {
-    "runId": "r1",
-    "task": "t1",
-    "lines": 5,
-    "stream": "stderr"
-   },
-   "hostRead": true
-  },
-  "logs r1 --lines -1": {
-   "error": "--lines requires a non-negative integer",
-   "hostRead": false
-  },
-  "logs": {
-   "error": "Usage: /aw logs <run-id-or-prefix> [--task <id>] [--lines N] [--stream output|stderr|events|all]",
    "hostRead": false
   },
   "stop r1": {
@@ -228,6 +57,7 @@
    "name": "resumeAction",
    "request": {
     "runId": "r1",
+    "recoverRunning": true,
     "detach": true
    },
    "hostRead": true
@@ -236,31 +66,180 @@
    "error": "Usage: /aw resume <run-id-or-prefix> [--detach]",
    "hostRead": false
   },
-  "approve r1 --request req-1 --reject --yes": {
-   "error": "Unknown /aw action \"approve\". Try /aw help.",
+  "bogus": {
+   "error": "Unknown /aw action \"bogus\". Use /aw --help.",
    "hostRead": false
   },
-  "prune --keep 3": {
-   "name": "pruneAction",
-   "request": {
-    "argv": [
-     "--keep",
-     "3"
-    ]
-   },
-   "hostRead": true
+  "help": {
+   "error": "Unknown /aw action \"help\". Use /aw --help.",
+   "hostRead": false
   },
-  "notices list": {
-   "name": "noticesAction",
-   "request": {
-    "argv": [
-     "list"
-    ]
-   },
-   "hostRead": true
+  "help --help": {
+   "error": "Unknown /aw action \"help\". Use /aw --help.",
+   "hostRead": false
   },
-  "bogus": {
-   "error": "Unknown /aw action \"bogus\". Try /aw help.",
+  "validate": {
+   "error": "Unknown /aw action \"validate\". Use /aw --help.",
+   "hostRead": false
+  },
+  "validate --help": {
+   "error": "Unknown /aw action \"validate\". Use /aw --help.",
+   "hostRead": false
+  },
+  "check": {
+   "error": "Unknown /aw action \"check\". Use /aw --help.",
+   "hostRead": false
+  },
+  "check --help": {
+   "error": "Unknown /aw action \"check\". Use /aw --help.",
+   "hostRead": false
+  },
+  "rehearse": {
+   "error": "Unknown /aw action \"rehearse\". Use /aw --help.",
+   "hostRead": false
+  },
+  "rehearse --help": {
+   "error": "Unknown /aw action \"rehearse\". Use /aw --help.",
+   "hostRead": false
+  },
+  "new": {
+   "error": "Unknown /aw action \"new\". Use /aw --help.",
+   "hostRead": false
+  },
+  "new --help": {
+   "error": "Unknown /aw action \"new\". Use /aw --help.",
+   "hostRead": false
+  },
+  "roles": {
+   "error": "Unknown /aw action \"roles\". Use /aw --help.",
+   "hostRead": false
+  },
+  "roles --help": {
+   "error": "Unknown /aw action \"roles\". Use /aw --help.",
+   "hostRead": false
+  },
+  "agents": {
+   "error": "Unknown /aw action \"agents\". Use /aw --help.",
+   "hostRead": false
+  },
+  "agents --help": {
+   "error": "Unknown /aw action \"agents\". Use /aw --help.",
+   "hostRead": false
+  },
+  "profile": {
+   "error": "Unknown /aw action \"profile\". Use /aw --help.",
+   "hostRead": false
+  },
+  "profile --help": {
+   "error": "Unknown /aw action \"profile\". Use /aw --help.",
+   "hostRead": false
+  },
+  "show": {
+   "error": "Unknown /aw action \"show\". Use /aw --help.",
+   "hostRead": false
+  },
+  "show --help": {
+   "error": "Unknown /aw action \"show\". Use /aw --help.",
+   "hostRead": false
+  },
+  "inspect": {
+   "error": "Unknown /aw action \"inspect\". Use /aw --help.",
+   "hostRead": false
+  },
+  "inspect --help": {
+   "error": "Unknown /aw action \"inspect\". Use /aw --help.",
+   "hostRead": false
+  },
+  "logs": {
+   "error": "Unknown /aw action \"logs\". Use /aw --help.",
+   "hostRead": false
+  },
+  "logs --help": {
+   "error": "Unknown /aw action \"logs\". Use /aw --help.",
+   "hostRead": false
+  },
+  "approve": {
+   "error": "Unknown /aw action \"approve\". Use /aw --help.",
+   "hostRead": false
+  },
+  "approve --help": {
+   "error": "Unknown /aw action \"approve\". Use /aw --help.",
+   "hostRead": false
+  },
+  "prune": {
+   "error": "Unknown /aw action \"prune\". Use /aw --help.",
+   "hostRead": false
+  },
+  "prune --help": {
+   "error": "Unknown /aw action \"prune\". Use /aw --help.",
+   "hostRead": false
+  },
+  "notices": {
+   "error": "Unknown /aw action \"notices\". Use /aw --help.",
+   "hostRead": false
+  },
+  "notices --help": {
+   "error": "Unknown /aw action \"notices\". Use /aw --help.",
+   "hostRead": false
+  },
+  "supervise": {
+   "error": "Unknown /aw action \"supervise\". Use /aw --help.",
+   "hostRead": false
+  },
+  "supervise --help": {
+   "error": "Unknown /aw action \"supervise\". Use /aw --help.",
+   "hostRead": false
+  },
+  "wait": {
+   "error": "Unknown /aw action \"wait\". Use /aw --help.",
+   "hostRead": false
+  },
+  "wait --help": {
+   "error": "Unknown /aw action \"wait\". Use /aw --help.",
+   "hostRead": false
+  },
+  "watch": {
+   "error": "Unknown /aw action \"watch\". Use /aw --help.",
+   "hostRead": false
+  },
+  "watch --help": {
+   "error": "Unknown /aw action \"watch\". Use /aw --help.",
+   "hostRead": false
+  },
+  "statusline": {
+   "error": "Unknown /aw action \"statusline\". Use /aw --help.",
+   "hostRead": false
+  },
+  "statusline --help": {
+   "error": "Unknown /aw action \"statusline\". Use /aw --help.",
+   "hostRead": false
+  },
+  "notify-check": {
+   "error": "Unknown /aw action \"notify-check\". Use /aw --help.",
+   "hostRead": false
+  },
+  "notify-check --help": {
+   "error": "Unknown /aw action \"notify-check\". Use /aw --help.",
+   "hostRead": false
+  },
+  "doctor": {
+   "error": "Unknown /aw action \"doctor\". Use /aw --help.",
+   "hostRead": false
+  },
+  "doctor --help": {
+   "error": "Unknown /aw action \"doctor\". Use /aw --help.",
+   "hostRead": false
+  },
+  "project-settings": {
+   "error": "Unknown /aw action \"project-settings\". Use /aw --help.",
+   "hostRead": false
+  },
+  "project-settings --help": {
+   "error": "Unknown /aw action \"project-settings\". Use /aw --help.",
+   "hostRead": false
+  },
+  "help run": {
+   "error": "Unknown /aw action \"help\". Use /aw --help.",
    "hostRead": false
   }
  },
@@ -273,53 +252,9 @@
    "code": 2,
    "error": "--limit requires a non-negative integer"
   },
-  "validate": {
-   "code": 2,
-   "error": "Usage: validate <workflow-name-or-path>"
-  },
-  "agents extra": {
-   "code": 2,
-   "error": "Usage: agents"
-  },
-  "profile show a b": {
-   "code": 2,
-   "error": "Usage: profile show [<name>]"
-  },
-  "profile set": {
-   "code": 2,
-   "error": "Usage: profile set <name> [options]"
-  },
-  "profile delete": {
-   "code": 2,
-   "error": "Usage: profile delete <name>"
-  },
-  "profile default": {
-   "code": 2,
-   "error": "Usage: profile default <name> | --clear"
-  },
-  "profile bogus": {
-   "code": 2,
-   "error": "Unknown profile operation \"bogus\". Usage: profile list|show|set|delete|default|presets|workflow"
-  },
   "status a b": {
    "code": 2,
    "error": "Usage: status [<run-id-or-prefix>]"
-  },
-  "show": {
-   "code": 2,
-   "error": "Usage: show <run-id-or-workflow> [--raw]"
-  },
-  "inspect": {
-   "code": 2,
-   "error": "Usage: inspect <run-id-or-prefix>"
-  },
-  "logs": {
-   "code": 2,
-   "error": "Usage: logs <run-id-or-prefix> [--task <id>] [--lines N] [--stream output|stderr|events|all]"
-  },
-  "logs r1 --lines -1": {
-   "code": 2,
-   "error": "--lines requires a non-negative integer"
   },
   "stop": {
    "code": 2,
@@ -333,17 +268,9 @@
    "code": 2,
    "error": "--timeout cannot be combined with --detach"
   },
-  "wait": {
-   "code": 2,
-   "error": "Unknown command \"wait\". Run agent-workflow help."
-  },
-  "approve": {
-   "code": 2,
-   "error": "Unknown command \"approve\". Run agent-workflow help."
-  },
   "bogus": {
    "code": 2,
-   "error": "Unknown command \"bogus\". Run agent-workflow help."
+   "error": "Unknown command \"bogus\". Run agent-workflow --help."
   },
   "list --bogus": {
    "code": 2,
@@ -352,6 +279,262 @@
   "status --json --json": {
    "code": 2,
    "error": "Duplicate option --json"
+  },
+  "help": {
+   "code": 2,
+   "error": "Unknown command \"help\". Run agent-workflow --help."
+  },
+  "help --help": {
+   "code": 2,
+   "error": "Unknown command \"help\". Run agent-workflow --help."
+  },
+  "help -h": {
+   "code": 2,
+   "error": "Unknown command \"help\". Run agent-workflow --help."
+  },
+  "validate": {
+   "code": 2,
+   "error": "Unknown command \"validate\". Run agent-workflow --help."
+  },
+  "validate --help": {
+   "code": 2,
+   "error": "Unknown command \"validate\". Run agent-workflow --help."
+  },
+  "validate -h": {
+   "code": 2,
+   "error": "Unknown command \"validate\". Run agent-workflow --help."
+  },
+  "check": {
+   "code": 2,
+   "error": "Unknown command \"check\". Run agent-workflow --help."
+  },
+  "check --help": {
+   "code": 2,
+   "error": "Unknown command \"check\". Run agent-workflow --help."
+  },
+  "check -h": {
+   "code": 2,
+   "error": "Unknown command \"check\". Run agent-workflow --help."
+  },
+  "rehearse": {
+   "code": 2,
+   "error": "Unknown command \"rehearse\". Run agent-workflow --help."
+  },
+  "rehearse --help": {
+   "code": 2,
+   "error": "Unknown command \"rehearse\". Run agent-workflow --help."
+  },
+  "rehearse -h": {
+   "code": 2,
+   "error": "Unknown command \"rehearse\". Run agent-workflow --help."
+  },
+  "new": {
+   "code": 2,
+   "error": "Unknown command \"new\". Run agent-workflow --help."
+  },
+  "new --help": {
+   "code": 2,
+   "error": "Unknown command \"new\". Run agent-workflow --help."
+  },
+  "new -h": {
+   "code": 2,
+   "error": "Unknown command \"new\". Run agent-workflow --help."
+  },
+  "roles": {
+   "code": 2,
+   "error": "Unknown command \"roles\". Run agent-workflow --help."
+  },
+  "roles --help": {
+   "code": 2,
+   "error": "Unknown command \"roles\". Run agent-workflow --help."
+  },
+  "roles -h": {
+   "code": 2,
+   "error": "Unknown command \"roles\". Run agent-workflow --help."
+  },
+  "agents": {
+   "code": 2,
+   "error": "Unknown command \"agents\". Run agent-workflow --help."
+  },
+  "agents --help": {
+   "code": 2,
+   "error": "Unknown command \"agents\". Run agent-workflow --help."
+  },
+  "agents -h": {
+   "code": 2,
+   "error": "Unknown command \"agents\". Run agent-workflow --help."
+  },
+  "profile": {
+   "code": 2,
+   "error": "Unknown command \"profile\". Run agent-workflow --help."
+  },
+  "profile --help": {
+   "code": 2,
+   "error": "Unknown command \"profile\". Run agent-workflow --help."
+  },
+  "profile -h": {
+   "code": 2,
+   "error": "Unknown command \"profile\". Run agent-workflow --help."
+  },
+  "show": {
+   "code": 2,
+   "error": "Unknown command \"show\". Run agent-workflow --help."
+  },
+  "show --help": {
+   "code": 2,
+   "error": "Unknown command \"show\". Run agent-workflow --help."
+  },
+  "show -h": {
+   "code": 2,
+   "error": "Unknown command \"show\". Run agent-workflow --help."
+  },
+  "inspect": {
+   "code": 2,
+   "error": "Unknown command \"inspect\". Run agent-workflow --help."
+  },
+  "inspect --help": {
+   "code": 2,
+   "error": "Unknown command \"inspect\". Run agent-workflow --help."
+  },
+  "inspect -h": {
+   "code": 2,
+   "error": "Unknown command \"inspect\". Run agent-workflow --help."
+  },
+  "logs": {
+   "code": 2,
+   "error": "Unknown command \"logs\". Run agent-workflow --help."
+  },
+  "logs --help": {
+   "code": 2,
+   "error": "Unknown command \"logs\". Run agent-workflow --help."
+  },
+  "logs -h": {
+   "code": 2,
+   "error": "Unknown command \"logs\". Run agent-workflow --help."
+  },
+  "approve": {
+   "code": 2,
+   "error": "Unknown command \"approve\". Run agent-workflow --help."
+  },
+  "approve --help": {
+   "code": 2,
+   "error": "Unknown command \"approve\". Run agent-workflow --help."
+  },
+  "approve -h": {
+   "code": 2,
+   "error": "Unknown command \"approve\". Run agent-workflow --help."
+  },
+  "prune": {
+   "code": 2,
+   "error": "Unknown command \"prune\". Run agent-workflow --help."
+  },
+  "prune --help": {
+   "code": 2,
+   "error": "Unknown command \"prune\". Run agent-workflow --help."
+  },
+  "prune -h": {
+   "code": 2,
+   "error": "Unknown command \"prune\". Run agent-workflow --help."
+  },
+  "notices": {
+   "code": 2,
+   "error": "Unknown command \"notices\". Run agent-workflow --help."
+  },
+  "notices --help": {
+   "code": 2,
+   "error": "Unknown command \"notices\". Run agent-workflow --help."
+  },
+  "notices -h": {
+   "code": 2,
+   "error": "Unknown command \"notices\". Run agent-workflow --help."
+  },
+  "supervise": {
+   "code": 2,
+   "error": "Unknown command \"supervise\". Run agent-workflow --help."
+  },
+  "supervise --help": {
+   "code": 2,
+   "error": "Unknown command \"supervise\". Run agent-workflow --help."
+  },
+  "supervise -h": {
+   "code": 2,
+   "error": "Unknown command \"supervise\". Run agent-workflow --help."
+  },
+  "wait": {
+   "code": 2,
+   "error": "Unknown command \"wait\". Run agent-workflow --help."
+  },
+  "wait --help": {
+   "code": 2,
+   "error": "Unknown command \"wait\". Run agent-workflow --help."
+  },
+  "wait -h": {
+   "code": 2,
+   "error": "Unknown command \"wait\". Run agent-workflow --help."
+  },
+  "watch": {
+   "code": 2,
+   "error": "Unknown command \"watch\". Run agent-workflow --help."
+  },
+  "watch --help": {
+   "code": 2,
+   "error": "Unknown command \"watch\". Run agent-workflow --help."
+  },
+  "watch -h": {
+   "code": 2,
+   "error": "Unknown command \"watch\". Run agent-workflow --help."
+  },
+  "statusline": {
+   "code": 2,
+   "error": "Unknown command \"statusline\". Run agent-workflow --help."
+  },
+  "statusline --help": {
+   "code": 2,
+   "error": "Unknown command \"statusline\". Run agent-workflow --help."
+  },
+  "statusline -h": {
+   "code": 2,
+   "error": "Unknown command \"statusline\". Run agent-workflow --help."
+  },
+  "notify-check": {
+   "code": 2,
+   "error": "Unknown command \"notify-check\". Run agent-workflow --help."
+  },
+  "notify-check --help": {
+   "code": 2,
+   "error": "Unknown command \"notify-check\". Run agent-workflow --help."
+  },
+  "notify-check -h": {
+   "code": 2,
+   "error": "Unknown command \"notify-check\". Run agent-workflow --help."
+  },
+  "doctor": {
+   "code": 2,
+   "error": "Unknown command \"doctor\". Run agent-workflow --help."
+  },
+  "doctor --help": {
+   "code": 2,
+   "error": "Unknown command \"doctor\". Run agent-workflow --help."
+  },
+  "doctor -h": {
+   "code": 2,
+   "error": "Unknown command \"doctor\". Run agent-workflow --help."
+  },
+  "project-settings": {
+   "code": 2,
+   "error": "Unknown command \"project-settings\". Run agent-workflow --help."
+  },
+  "project-settings --help": {
+   "code": 2,
+   "error": "Unknown command \"project-settings\". Run agent-workflow --help."
+  },
+  "project-settings -h": {
+   "code": 2,
+   "error": "Unknown command \"project-settings\". Run agent-workflow --help."
+  },
+  "help run": {
+   "code": 2,
+   "error": "Unknown command \"help\". Run agent-workflow --help."
   }
  },
  "cliJson": {
@@ -423,74 +606,6 @@
     "omitted": 0
    }
   },
-  "validate deep-review --json": {
-   "code": 0,
-   "action": "validate",
-   "ok": true,
-   "outcome": "success",
-   "data": {
-    "valid": true,
-    "name": "deep-review",
-    "specPath": "@@REPO@@/workflows/deep-review/spec.json",
-    "workflowName": "deep-review",
-    "type": "artifact-graph",
-    "tasks": 8,
-    "roles": 0,
-    "maxConcurrency": 16,
-    "blockedPermissionPreviews": [],
-    "warnings": []
-   }
-  },
-  "roles deep-review --json": {
-   "code": 0,
-   "action": "roles",
-   "ok": true,
-   "outcome": "success",
-   "data": {
-    "specPath": "@@REPO@@/workflows/deep-review/spec.json",
-    "roles": []
-   }
-  },
-  "agents --json": {
-   "code": 0,
-   "action": "agents",
-   "ok": true,
-   "outcome": "success",
-   "data": {
-    "agents": [
-     {
-      "name": "researcher",
-      "displayName": "researcher",
-      "description": "Read-only source-backed research agent.",
-      "scope": "bundled",
-      "tools": [
-       "read",
-       "grep",
-       "find",
-       "ls",
-       "web_search",
-       "fetch_content"
-      ],
-      "readOnly": true,
-      "sourcePath": "@@REPO@@/agents/researcher.md"
-     },
-     {
-      "name": "scout",
-      "displayName": "scout",
-      "description": "Read-only codebase explorer for repo maps and context.",
-      "scope": "bundled",
-      "tools": [
-       "read",
-       "grep",
-       "find",
-       "ls"
-      ],
-      "readOnly": true,
-      "sourcePath": "@@REPO@@/agents/scout.md"
-     }
-    ]
-   }
-  },
   "status --json": {
    "code": 0,
    "action": "status",
@@ -499,386 +614,6 @@
    "data": {
     "runs": []
    }
-  },
-  "profile list --json": {
-   "code": 0,
-   "action": "profile",
-   "ok": true,
-   "outcome": "success",
-   "data": {
-    "op": "list",
-    "path": "@@PROJECT@@/home/user-profiles/v1/profiles.json",
-    "profiles": [],
-    "executorDefaults": [
-     {
-      "executor": "codex",
-      "saved": false,
-      "builtIn": "codex",
-      "roles": {
-       "default": {
-        "executor": "codex",
-        "model": "gpt-6-luna",
-        "effort": "medium"
-       },
-       "planning": {
-        "executor": "codex",
-        "model": "gpt-6.1-sol",
-        "effort": "high"
-       },
-       "research-execution": {
-        "executor": "codex",
-        "model": "gpt-6-luna",
-        "effort": "medium"
-       },
-       "synthesis": {
-        "executor": "codex",
-        "model": "gpt-6-luna",
-        "effort": "high"
-       },
-       "verification": {
-        "executor": "codex",
-        "model": "gpt-6-luna",
-        "effort": "high"
-       },
-       "final-judgment": {
-        "executor": "codex",
-        "model": "gpt-6.1-sol",
-        "effort": "xhigh"
-       }
-      },
-      "note": "built-in; fields you do not set fall back to your own codex settings when codex does not offer every preset model (gpt-6-luna, gpt-6.1-sol)"
-     },
-     {
-      "executor": "claude",
-      "saved": false,
-      "builtIn": "claude",
-      "roles": {
-       "default": {
-        "executor": "claude",
-        "model": "claude-opus-5-5",
-        "effort": "medium"
-       },
-       "planning": {
-        "executor": "claude",
-        "model": "claude-opus-5-5",
-        "effort": "high"
-       },
-       "research-execution": {
-        "executor": "claude",
-        "model": "claude-opus-5-5",
-        "effort": "medium"
-       },
-       "synthesis": {
-        "executor": "claude",
-        "model": "claude-opus-5-5",
-        "effort": "high"
-       },
-       "verification": {
-        "executor": "claude",
-        "model": "claude-opus-5-5",
-        "effort": "high"
-       },
-       "final-judgment": {
-        "executor": "claude",
-        "model": "claude-opus-5-5",
-        "effort": "high"
-       }
-      },
-      "note": "built-in; fields you do not set fall back to your own claude settings when claude does not offer every preset model (claude-opus-5-5)"
-     },
-     {
-      "executor": "pi",
-      "saved": false,
-      "roles": {},
-      "note": "pi's own model and effort (in Pi: its current ones)"
-     }
-    ]
-   }
-  },
-  "profile set p1 --executor codex --model gpt-x --effort high --permission-mode safe --strict-capabilities toolAllowlist.fine --role verification=claude:haiku:low --default --json": {
-   "code": 0,
-   "action": "profile",
-   "ok": true,
-   "outcome": "success",
-   "data": {
-    "op": "set",
-    "path": "@@PROJECT@@/home/user-profiles/v1/profiles.json",
-    "default": "p1",
-    "profile": {
-     "name": "p1",
-     "executor": "codex",
-     "model": "gpt-x",
-     "effort": "high",
-     "permissionMode": "safe",
-     "strictCapabilities": [
-      "toolAllowlist.fine"
-     ],
-     "roles": {
-      "verification": {
-       "executor": "claude",
-       "model": "haiku",
-       "effort": "low"
-      }
-     },
-     "updatedAt": "@@TIME@@"
-    }
-   }
-  },
-  "profile show p1 --json": {
-   "code": 0,
-   "action": "profile",
-   "ok": true,
-   "outcome": "success",
-   "data": {
-    "op": "show",
-    "path": "@@PROJECT@@/home/user-profiles/v1/profiles.json",
-    "default": "p1",
-    "profile": {
-     "name": "p1",
-     "executor": "codex",
-     "model": "gpt-x",
-     "effort": "high",
-     "permissionMode": "safe",
-     "strictCapabilities": [
-      "toolAllowlist.fine"
-     ],
-     "roles": {
-      "verification": {
-       "executor": "claude",
-       "model": "haiku",
-       "effort": "low"
-      }
-     },
-     "updatedAt": "@@TIME@@"
-    }
-   }
-  },
-  "profile show --json": {
-   "code": 0,
-   "action": "profile",
-   "ok": true,
-   "outcome": "success",
-   "data": {
-    "op": "show",
-    "path": "@@PROJECT@@/home/user-profiles/v1/profiles.json",
-    "default": "p1",
-    "profile": {
-     "name": "p1",
-     "executor": "codex",
-     "model": "gpt-x",
-     "effort": "high",
-     "permissionMode": "safe",
-     "strictCapabilities": [
-      "toolAllowlist.fine"
-     ],
-     "roles": {
-      "verification": {
-       "executor": "claude",
-       "model": "haiku",
-       "effort": "low"
-      }
-     },
-     "updatedAt": "@@TIME@@"
-    }
-   }
-  },
-  "profile presets --json": {
-   "code": 0,
-   "action": "profile",
-   "ok": true,
-   "outcome": "success",
-   "data": {
-    "op": "presets",
-    "path": "@@PROJECT@@/home/user-profiles/v1/profiles.json",
-    "presets": [
-     {
-      "id": "codex",
-      "description": "every role on codex (planning/final judgment: gpt-6.1-sol; research, synthesis and verification: gpt-6-luna)",
-      "executor": "codex",
-      "roles": {
-       "default": {
-        "executor": "codex",
-        "model": "gpt-6-luna",
-        "effort": "medium"
-       },
-       "planning": {
-        "executor": "codex",
-        "model": "gpt-6.1-sol",
-        "effort": "high"
-       },
-       "research-execution": {
-        "executor": "codex",
-        "model": "gpt-6-luna",
-        "effort": "medium"
-       },
-       "synthesis": {
-        "executor": "codex",
-        "model": "gpt-6-luna",
-        "effort": "high"
-       },
-       "verification": {
-        "executor": "codex",
-        "model": "gpt-6-luna",
-        "effort": "high"
-       },
-       "final-judgment": {
-        "executor": "codex",
-        "model": "gpt-6.1-sol",
-        "effort": "xhigh"
-       }
-      }
-     },
-     {
-      "id": "codex-high",
-      "description": "every role on codex (gpt-6.1-sol; research: high, planning/synthesis/final judgment: xhigh, verification: max)",
-      "executor": "codex",
-      "roles": {
-       "default": {
-        "executor": "codex",
-        "model": "gpt-6.1-sol",
-        "effort": "high"
-       },
-       "planning": {
-        "executor": "codex",
-        "model": "gpt-6.1-sol",
-        "effort": "xhigh"
-       },
-       "research-execution": {
-        "executor": "codex",
-        "model": "gpt-6.1-sol",
-        "effort": "high"
-       },
-       "synthesis": {
-        "executor": "codex",
-        "model": "gpt-6.1-sol",
-        "effort": "xhigh"
-       },
-       "verification": {
-        "executor": "codex",
-        "model": "gpt-6.1-sol",
-        "effort": "max"
-       },
-       "final-judgment": {
-        "executor": "codex",
-        "model": "gpt-6.1-sol",
-        "effort": "xhigh"
-       }
-      }
-     },
-     {
-      "id": "claude",
-      "description": "every role on claude (claude-opus-5-5; research: medium, other roles: high)",
-      "executor": "claude",
-      "roles": {
-       "default": {
-        "executor": "claude",
-        "model": "claude-opus-5-5",
-        "effort": "medium"
-       },
-       "planning": {
-        "executor": "claude",
-        "model": "claude-opus-5-5",
-        "effort": "high"
-       },
-       "research-execution": {
-        "executor": "claude",
-        "model": "claude-opus-5-5",
-        "effort": "medium"
-       },
-       "synthesis": {
-        "executor": "claude",
-        "model": "claude-opus-5-5",
-        "effort": "high"
-       },
-       "verification": {
-        "executor": "claude",
-        "model": "claude-opus-5-5",
-        "effort": "high"
-       },
-       "final-judgment": {
-        "executor": "claude",
-        "model": "claude-opus-5-5",
-        "effort": "high"
-       }
-      }
-     },
-     {
-      "id": "mixed",
-      "description": "planning, synthesis and final judgment on claude (claude-opus-5-5, high); research/implementation and verification on codex (gpt-6-luna, medium/high)",
-      "executor": "codex",
-      "roles": {
-       "default": {
-        "executor": "codex",
-        "model": "gpt-6-luna",
-        "effort": "medium"
-       },
-       "planning": {
-        "executor": "claude",
-        "model": "claude-opus-5-5",
-        "effort": "high"
-       },
-       "research-execution": {
-        "executor": "codex",
-        "model": "gpt-6-luna",
-        "effort": "medium"
-       },
-       "synthesis": {
-        "executor": "claude",
-        "model": "claude-opus-5-5",
-        "effort": "high"
-       },
-       "verification": {
-        "executor": "codex",
-        "model": "gpt-6-luna",
-        "effort": "high"
-       },
-       "final-judgment": {
-        "executor": "claude",
-        "model": "claude-opus-5-5",
-        "effort": "high"
-       }
-      }
-     }
-    ]
-   }
-  },
-  "profile default --clear --json": {
-   "code": 0,
-   "action": "profile",
-   "ok": true,
-   "outcome": "success",
-   "data": {
-    "op": "default",
-    "path": "@@PROJECT@@/home/user-profiles/v1/profiles.json"
-   }
-  },
-  "profile default p1 --json": {
-   "code": 0,
-   "action": "profile",
-   "ok": true,
-   "outcome": "success",
-   "data": {
-    "op": "default",
-    "path": "@@PROJECT@@/home/user-profiles/v1/profiles.json",
-    "default": "p1"
-   }
-  },
-  "profile delete p1 --json": {
-   "code": 0,
-   "action": "profile",
-   "ok": true,
-   "outcome": "success",
-   "data": {
-    "op": "delete",
-    "path": "@@PROJECT@@/home/user-profiles/v1/profiles.json",
-    "deleted": true
-   }
-  },
-  "profile workflow --json": {
-   "code": 2,
-   "action": "profile",
-   "ok": false,
-   "outcome": "usage"
   }
  }
 }

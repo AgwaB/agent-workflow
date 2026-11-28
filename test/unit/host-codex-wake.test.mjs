@@ -17,7 +17,7 @@ const wake = await import("../../dist/hosts/host-wake.js");
 const notify = await import("../../dist/hosts/notify-check.js");
 const mcpTools = await import("../../dist/mcp/host-server/tools.js");
 const api = await import("../../dist/hosts/api.js");
-const cli = await import("../../dist/hosts/cli/index.js");
+const service = await import("../../dist/hosts/cli/service.js");
 
 const THREAD = "01a1a9fc-37e9-7613-b590-05c91fcc4e84";
 let root;
@@ -169,7 +169,7 @@ test("a Codex prompt hook's global receipt suppresses the supervisor wake", asyn
 	const run = await writeRun(cwd, runId, "completed");
 	await notify.recordRunHostSession(cwd, runId, THREAD);
 	const output = [];
-	const code = await cli.runAgentWorkflowCli(
+	const code = await service.runServiceProcess(
 		["notify-check", "--host", "codex", "--stamp", "hook-codex", "--hook"],
 		{
 			cwd,

@@ -564,7 +564,7 @@ async function snapshotProfileSelection(
 		const declaredNames = Object.keys(declared).sort();
 		const userNames = Object.keys(file.profiles).sort();
 		throw new HostUsageError(
-			`unknown profile "${named.name}"${named.source === "workflow-preference" ? ` (from the saved preference of workflow ${loaded.spec.name}; change it with: agent-workflow profile workflow set ${loaded.spec.name} --profile <name>)` : ""}: the workflow declares ${declaredNames.length ? declaredNames.join(", ") : "no execution profiles"}; saved user profiles: ${userNames.length ? userNames.join(", ") : "none"}; built-in presets: ${EXECUTOR_PRESET_IDS.join(", ")}`,
+			`unknown profile "${named.name}"${named.source === "workflow-preference" ? ` (from the saved preference of workflow ${loaded.spec.name}; change it with the workflow profile API)` : ""}: the workflow declares ${declaredNames.length ? declaredNames.join(", ") : "no execution profiles"}; saved user profiles: ${userNames.length ? userNames.join(", ") : "none"}; built-in presets: ${EXECUTOR_PRESET_IDS.join(", ")}`,
 		);
 	}
 	if (Object.keys(declared).length > 0) {
@@ -838,13 +838,20 @@ function typedInputValue(
 	return value;
 }
 
-/** Path of the `agent-workflow` bin shipped with this package (src/hosts/cli/cli.mjs). */
+/** Path of the public CLI binary shipped with this package. */
 export function agentWorkflowCliPath(): string {
 	return fileURLToPath(new URL("../../src/hosts/cli/cli.mjs", import.meta.url));
 }
 
+/** Path of the private service entry shipped with this package. */
+function serviceEntryPath(): string {
+	return fileURLToPath(
+		new URL("../../src/hosts/cli/service.mjs", import.meta.url),
+	);
+}
+
 /**
- * Spawn `agent-workflow supervise <runId>` detached from this process. Its output goes to
+ * Spawn the private supervisor detached from this process. Its output goes to
  * `<run dir>/supervise.log`. AGENT_WORKFLOW_CONTAIN_DETACHED_SUPERVISOR=1 keeps it in this
  * process group (tests).
  */
@@ -858,7 +865,7 @@ export function spawnDetachedSupervisor(
 	try {
 		const child = spawn(
 			process.execPath,
-			[agentWorkflowCliPath(), "supervise", runId],
+			[serviceEntryPath(), "supervise", runId],
 			{
 				cwd,
 				env: {
@@ -1689,7 +1696,7 @@ async function withOtherExecutorHint(
 	if (refusing.length === 0) return checked;
 	const names = refusing.map((entry) => entry.executor).join(", ");
 	const first = refusing[0]!;
-	const line = `Hint: checked on ${pinned.id} only; ${refusing.length === 1 ? `${names} would` : `${names} would each`} refuse this workflow (${first.reason}) — \`run --executor ${first.executor}\` will not start; \`agent-workflow check ${request.workflow.trim()} --executor ${first.executor}\` shows why.`;
+	const line = `Hint: checked on ${pinned.id} only; ${refusing.length === 1 ? `${names} would` : `${names} would each`} refuse this workflow (${first.reason}) — \`run --executor ${first.executor}\` will not start; preflight that executor for details.`;
 	return {
 		...checked,
 		data: {
@@ -1717,9 +1724,7 @@ export async function checkWorkflowConfiguration(
 ): Promise<HostResult<LaunchData>> {
 	assertActionAllowed(ctx, "validate" satisfies HostAction);
 	if (typeof request.workflow !== "string" || !request.workflow.trim())
-		throw new HostUsageError(
-			"check needs a workflow: agent-workflow check <workflow>",
-		);
+		throw new HostUsageError("check needs a workflow name or spec path");
 	const full = {
 		...request,
 		task: request.task?.trim() || "preflight check",

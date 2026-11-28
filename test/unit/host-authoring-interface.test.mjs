@@ -10,32 +10,34 @@ import { awArgumentCompletions } from "../../dist/hosts/pi/command.js";
 test("workflow command completions and run arg parsing preserve task text", () => {
 	assert.deepEqual(
 		awArgumentCompletions("")?.map((item) => item.value),
-		[
-			"help",
-			"list",
-			"validate",
-			"check",
-			"roles",
-			"agents",
-			"profile",
-			"run",
-			"dynamic",
-			"auto",
-			"status",
-			"show",
-			"inspect",
-			"logs",
-			"resume",
-			"stop",
-			"prune",
-			"notices",
-			"dashboard",
-		],
+		["list", "status", "dashboard", "run", "dynamic", "auto", "stop", "resume"],
 	);
 	assert.deepEqual(
 		awArgumentCompletions("l")?.map((item) => item.value),
-		["list", "logs"],
+		["list"],
 	);
+	for (const removed of [
+		"help",
+		"validate",
+		"check",
+		"new",
+		"rehearse",
+		"roles",
+		"agents",
+		"profile",
+		"show",
+		"inspect",
+		"logs",
+		"approve",
+		"prune",
+		"notices",
+		"supervise",
+		"statusline",
+		"notify-check",
+		"doctor",
+	]) {
+		assert.equal(awArgumentCompletions(removed), null, removed);
+	}
 	assert.equal(awArgumentCompletions("wa"), null);
 	assert.equal(awArgumentCompletions("wait"), null);
 	assert.equal(awArgumentCompletions("run re"), null);

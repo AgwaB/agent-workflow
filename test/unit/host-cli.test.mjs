@@ -3,7 +3,7 @@ import { stateDir } from "../helpers/state-dir.mjs";
 // New in agent-workflow (WP11a): the `agent-workflow` CLI (src/hosts/cli). In-process tests drive
 // runAgentWorkflowCli with a captured io (argv parsing, exit codes, TTY vs non-TTY confirmation,
 // the bounded wait loop, profiles); spawned tests run the real bin in fresh processes with the
-// guarded test-executor hook (detach + later watch/status, stop of a detached run, hook guards).
+// guarded test-executor hook (detach + later status, stop of a detached run, hook guards).
 // No model or agent-CLI calls.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -128,27 +128,21 @@ async function runCli(cwd, argv, extra) {
 
 test("argv parsing and exit codes: help/version 0, usage errors 2, failures 1", async () => {
 	const cwd = await project();
-	for (const argv of [
-		[],
-		["help"],
-		["--help"],
-		["help", "run"],
-		["run", "--help"],
-	]) {
+	for (const argv of [[], ["--help"], ["-h"], ["run", "--help"]]) {
 		const result = await runCli(cwd, argv);
 		assert.equal(result.code, 0, argv.join(" "));
 		assert.match(result.out(), /Usage: agent-workflow/);
 	}
-	assert.doesNotMatch((await runCli(cwd, ["help"])).out(), /\bwait\b/);
-	const version = await runCli(cwd, ["--version"]);
-	assert.equal(version.code, 0);
-	assert.match(version.out(), /^\d+\.\d+\.\d+/);
+	assert.doesNotMatch((await runCli(cwd, ["--help"])).out(), /\bwait\b/);
+	for (const flag of ["--version", "-v"]) {
+		const version = await runCli(cwd, [flag]);
+		assert.equal(version.code, 0);
+		assert.match(version.out(), /^\d+\.\d+\.\d+/);
+	}
 	for (const [argv, pattern] of [
 		[["bogus"], /Unknown command "bogus"/],
-		[["help", "bogus"], /Unknown command "bogus"/],
 		[["list", "--bogus"], /Unknown option --bogus/],
 		[["list", "--limit", "x"], /--limit requires a non-negative integer/],
-		[["validate"], /Usage: validate/],
 		[["run"], /Usage: agent-workflow run/],
 		[["run", "wf.json"], /Missing task/],
 		[["dynamic"], /Missing task/],
@@ -185,23 +179,22 @@ test("argv parsing and exit codes: help/version 0, usage errors 2, failures 1", 
 			/--timeout requires a duration/,
 		],
 		[["run", "wf.json", "t", "--timeout", "10ms"], /between 1s/],
-		[["supervise"], /Missing run id/],
-		[["supervise", "--all", "--poll-ms", "1"], /--poll-ms requires an integer/],
-		[["prune", "--keep", "-1"], /--keep requires a numeric value|non-negative/],
-		[
-			["notices", "clear", "../escape"],
-			/Invalid workflow run id|Usage: notices/,
-		],
-		[["profile", "frob"], /Unknown profile operation/],
-		[["profile", "set"], /Usage: profile set/],
 	]) {
 		const result = await runCli(cwd, argv);
 		assert.equal(result.code, 2, `${argv.join(" ")}: ${result.err()}`);
 		assert.match(result.err(), pattern, argv.join(" "));
 	}
 	await writeFile(join(cwd, "bad.json"), "{}");
-	const invalid = await runCli(cwd, ["validate", "bad.json"]);
-	assert.equal(invalid.code, 1);
+	const invalid = await runCli(cwd, [
+		"run",
+		"bad.json",
+		"task",
+		"--executor",
+		fixture(),
+		"--json",
+	]);
+	assert.equal(invalid.code, 1, invalid.out() + invalid.err());
+	assert.equal(JSON.parse(invalid.out()).ok, false);
 	const missing = await runCli(cwd, ["status", "workflow_missing"]);
 	assert.equal(missing.code, 1);
 	assert.match(missing.err(), /not found/);
@@ -312,25 +305,97 @@ test("degraded launches never prompt on terminal or non-terminal CLI hosts", asy
 	}
 });
 
-test("wait is not a CLI command or help topic, including JSON and help flags", async () => {
+const PUBLIC_COMMANDS = [
+	"list",
+	"status",
+	"dashboard",
+	"run",
+	"dynamic",
+	"auto",
+	"stop",
+	"resume",
+];
+const REMOVED_COMMANDS = [
+	"help",
+	"validate",
+	"check",
+	"rehearse",
+	"new",
+	"roles",
+	"agents",
+	"profile",
+	"show",
+	"inspect",
+	"logs",
+	"approve",
+	"prune",
+	"notices",
+	"supervise",
+	"wait",
+	"watch",
+	"statusline",
+	"notify-check",
+	"doctor",
+	"project-settings",
+];
+
+test("the public command set is exactly eight commands; only shell flags provide help", async () => {
 	const cwd = await project();
+	const help = await runCli(cwd, ["--help"]);
+	assert.deepEqual(
+		[...help.out().matchAll(/^  ([a-z][a-z-]*)\b/gm)].map((match) => match[1]),
+		PUBLIC_COMMANDS,
+	);
+	for (const command of PUBLIC_COMMANDS) {
+		for (const flag of ["--help", "-h"]) {
+			const result = await runCli(cwd, [command, flag]);
+			assert.equal(result.code, 0, `${command} ${flag}: ${result.err()}`);
+			assert.match(
+				result.out(),
+				new RegExp(`Usage: agent-workflow ${command}\\b`),
+			);
+		}
+	}
+	for (const command of REMOVED_COMMANDS) {
+		for (const tail of [
+			[],
+			["workflow_x"],
+			["--help"],
+			["-h"],
+			["--version"],
+			["--json"],
+		]) {
+			const argv = [command, ...tail];
+			const result = await runCli(cwd, argv);
+			assert.equal(result.code, 2, argv.join(" "));
+			const diagnostic = tail.includes("--json")
+				? JSON.parse(result.out()).error
+				: result.err();
+			assert.ok(
+				diagnostic.includes(`Unknown command "${command}"`),
+				`${argv.join(" ")}: ${diagnostic}`,
+			);
+			if (tail.includes("--json")) {
+				const parsed = JSON.parse(result.out());
+				assert.equal(parsed.ok, false);
+				assert.equal(parsed.outcome, "usage");
+			}
+		}
+	}
 	for (const argv of [
-		["wait"],
-		["wait", "workflow_x"],
-		["wait", "workflow_x", "--timeout", "1s"],
-		["wait", "--help"],
+		["help", "run"],
 		["help", "wait"],
-		["wait", "workflow_x", "--json"],
+		["help", "bogus"],
 	]) {
 		const result = await runCli(cwd, argv);
-		assert.equal(result.code, 2, argv.join(" "));
-		if (argv.includes("--json")) {
-			const parsed = JSON.parse(result.out());
-			assert.equal(parsed.ok, false);
-			assert.equal(parsed.outcome, "usage");
-			assert.match(parsed.error, /Unknown command "wait"/);
-		} else assert.match(result.err(), /Unknown command "wait"/);
+		assert.equal(result.code, 2);
+		assert.match(result.err(), /Unknown command "help"/);
 	}
+	assert.equal(
+		existsSync(join(cwd, "home")),
+		false,
+		"help and rejected commands must not create a run store",
+	);
 });
 
 test("run: --timeout returns still running; foreground run repeats bounded waits until terminal", async () => {
@@ -374,26 +439,23 @@ test("run: --timeout returns still running; foreground run repeats bounded waits
 	assert.match(looped.out(), /analysis/);
 });
 
-test("profile: set/show/list/default/delete round trip through the CLI", async () => {
+test("saved profiles remain available to launches through the host API", async () => {
 	const cwd = await project();
-	const set = await runCli(cwd, [
-		"profile",
-		"set",
-		"fast",
-		"--executor",
-		"codex",
-		"--effort",
-		"high",
-		"--permission-mode",
-		"safe",
-		"--strict-capabilities",
-		"readOnly,contextIsolation",
-		"--default",
-	]);
-	assert.equal(set.code, 0, set.err());
-	assert.match(set.out(), /^Saved profile:\nfast \(default\)/);
-	const shown = await runCli(cwd, ["profile", "show", "--json"]);
-	const profile = JSON.parse(shown.out()).data.profile;
+	const ctx = capture(cwd).io;
+	const invoke = (request) => api.profileAction(ctx, request);
+	const set = await invoke({
+		op: "set",
+		name: "fast",
+		values: {
+			executor: "codex",
+			effort: "high",
+			permissionMode: "safe",
+			strictCapabilities: ["readOnly", "contextIsolation"],
+		},
+		makeDefault: true,
+	});
+	assert.equal(set.ok, true, set.text);
+	const profile = (await invoke({ op: "show" })).data.profile;
 	assert.equal(profile.name, "fast");
 	assert.equal(profile.executor, "codex");
 	assert.equal(profile.effort, "high");
@@ -402,38 +464,38 @@ test("profile: set/show/list/default/delete round trip through the CLI", async (
 		"readOnly",
 		"contextIsolation",
 	]);
-	const unset = await runCli(cwd, [
-		"profile",
-		"set",
-		"fast",
-		"--unset",
-		"effort",
-	]);
-	assert.equal(unset.code, 0);
-	assert.match(unset.out(), /^Updated profile:/);
-	assert.doesNotMatch(unset.out(), /effort/);
-	assert.match(
-		(await runCli(cwd, ["profile", "list"])).out(),
-		/fast \(default\)/,
+	assert.equal(
+		(await invoke({ op: "set", name: "fast", unset: ["effort"] })).ok,
+		true,
 	);
-	assert.equal((await runCli(cwd, ["profile", "default", "--clear"])).code, 0);
+	assert.equal(
+		(await invoke({ op: "show", name: "fast" })).data.profile.effort,
+		undefined,
+	);
+	assert.match((await invoke({ op: "list" })).text, /fast \(default\)/);
+	assert.equal((await invoke({ op: "default", name: null })).ok, true);
 	assert.match(
-		(await runCli(cwd, ["profile", "show"])).out(),
+		(await invoke({ op: "show" })).text,
 		/No default profile is set/,
 	);
-	assert.equal((await runCli(cwd, ["profile", "default", "fast"])).code, 0);
-	assert.equal((await runCli(cwd, ["profile", "delete", "fast"])).code, 0);
-	assert.equal((await runCli(cwd, ["profile", "delete", "fast"])).code, 2);
-	const stored = JSON.parse(
-		readFileSync(
-			join(cwd, "home", "user-profiles", "v1", "profiles.json"),
-			"utf8",
-		),
+	assert.equal((await invoke({ op: "default", name: "fast" })).ok, true);
+	assert.equal((await invoke({ op: "delete", name: "fast" })).ok, true);
+	await assert.rejects(
+		invoke({ op: "delete", name: "fast" }),
+		api.HostUsageError,
 	);
-	assert.deepEqual(stored, {
-		schema: "agent-workflow-user-profiles-v1",
-		profiles: {},
-	});
+	assert.deepEqual(
+		JSON.parse(
+			readFileSync(
+				join(cwd, "home", "user-profiles", "v1", "profiles.json"),
+				"utf8",
+			),
+		),
+		{
+			schema: "agent-workflow-user-profiles-v1",
+			profiles: {},
+		},
+	);
 });
 
 /** Spawn the real bin in a fresh process. */
@@ -474,13 +536,13 @@ function hookEnv(cwd, config) {
 async function eventually(check, what, timeoutMs = 20_000) {
 	const deadline = Date.now() + timeoutMs;
 	while (Date.now() < deadline) {
-		if (check()) return;
+		if (await check()) return;
 		await new Promise((resolveSleep) => setTimeout(resolveSleep, 100));
 	}
 	assert.fail(`timed out waiting for ${what}`);
 }
 
-test("detach: the bin returns a running run; fresh processes watch and read terminal status", async () => {
+test("detach: the bin returns a running run; fresh processes read progress and terminal status", async () => {
 	const cwd = await project();
 	const env = hookEnv(cwd);
 	const launched = await bin(
@@ -504,9 +566,11 @@ test("detach: the bin returns a running run; fresh processes watch and read term
 	const status = await bin(cwd, ["status", data.runId, "--json"], env);
 	assert.equal(status.code, 0, status.stderr);
 	assert.equal(JSON.parse(status.stdout).data.run.runId, data.runId);
-	const watched = await bin(cwd, ["watch", data.runId, "--interval", "1"], env);
-	assert.equal(watched.code, 0, watched.stderr);
-	assert.match(watched.stdout, /completed/);
+	await eventually(async () => {
+		const current = await bin(cwd, ["status", data.runId, "--json"], env);
+		assert.equal(current.code, 0, current.stderr);
+		return JSON.parse(current.stdout).data.run.status === "completed";
+	}, "the detached run to complete");
 	const final = await bin(cwd, ["status", data.runId, "--json"], env);
 	assert.equal(final.code, 0, final.stderr);
 	assert.equal(JSON.parse(final.stdout).data.run.status, "completed");
@@ -542,8 +606,6 @@ test("stop: a fresh process stops a running detached run; its supervisor exits",
 	assert.equal(JSON.parse(stopped.stdout).data.status, "interrupted");
 	const status = await bin(cwd, ["status", runId, "--json"], env);
 	assert.equal(JSON.parse(status.stdout).data.run.status, "interrupted");
-	const watched = await bin(cwd, ["watch", runId, "--interval", "1"], env);
-	assert.equal(watched.code, 1, "an interrupted run is not a success");
 	await eventually(
 		() =>
 			existsSync(detached.logPath) &&

@@ -28,7 +28,7 @@ async function setup(t) {
 	return { f, b };
 }
 
-test("agent panel: tabs, output, log box, details and terminal command share one gutter", {
+test("agent panel: tabs, output, and log box share one gutter without a terminal logs command", {
 	timeout: 90000,
 }, async (t) => {
 	const { f, b } = await setup(t);
@@ -56,18 +56,14 @@ test("agent panel: tabs, output, log box, details and terminal command share one
 			tab: textLeft(".tabs button"),
 			label: textLeft(".output-label"),
 			log: box("#log-text"),
-			command: box(".task-details .command"),
+			hasCommand: !!panel.querySelector(".task-details .command"),
 			logPadding: Number.parseFloat(getComputedStyle(log).paddingLeft),
 			details: panel.querySelector(".task-details").textContent,
 		};
 	});
 	assert.equal(facts.label, facts.tab, "output label on the tab text's gutter");
 	assert.equal(facts.log[0], facts.tab, "log box on the same gutter");
-	assert.deepEqual(
-		facts.command,
-		facts.log,
-		"log and command boxes share width",
-	);
+	assert.equal(facts.hasCommand, false, "no link to the removed CLI command");
 	assert.ok(facts.logPadding >= 10, "log text does not touch its border");
 	assert.doesNotMatch(facts.details, ISO, "Started/Ended read as local times");
 });

@@ -271,12 +271,8 @@ for (const source of ["provider", "engine"])
 		const inspect = await inspectAction(ctx, { runId: run.runId });
 		assert.equal(inspect.data.blockedActions.count, 2);
 		assert.match(inspect.text, /touch blocked/);
-		assert.match(
-			inspect.text,
-			new RegExp(
-				`agent-workflow logs ${run.runId} --task ${task.taskId} --stream events`,
-			),
-		);
+		assert.match(inspect.text, /Activity tab in the dashboard/);
+		assert.doesNotMatch(inspect.text, /agent-workflow (?:logs|inspect) /);
 		const notice = await notifyCheck(cwd, { host: "claude-code" });
 		assert.equal(notice.data.notifications[0].blockedActions.count, 2);
 		assert.match(

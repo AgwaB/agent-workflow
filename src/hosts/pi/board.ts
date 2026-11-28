@@ -875,11 +875,6 @@ export class AwBoard implements Component {
 			...(detail.run.verdict
 				? [kvRow(t, "run verdict", safeLine(detail.run.verdict), "accent")]
 				: []),
-			kvRow(
-				t,
-				"logs",
-				`/aw logs ${detail.run.runId} --task ${task.specId || task.taskId}`,
-			),
 		];
 		const source = this.streamLines();
 		const total = source.length;

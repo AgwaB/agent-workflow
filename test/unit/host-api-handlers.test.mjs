@@ -600,7 +600,7 @@ test("prune, notices, supervise and help: data, text and usage errors", async ()
 		api.HostUsageError,
 	);
 
-	assert.match(api.helpAction().text, /^agent-workflow — /);
+	assert.match(api.helpAction().text, /^Usage: agent-workflow <command>/);
 	assert.throws(() => api.helpAction("wait"), api.HostUsageError);
 	assert.doesNotMatch(api.helpAction().text, /agent-workflow wait\b/);
 	assert.throws(() => api.helpAction("nope"), api.HostUsageError);

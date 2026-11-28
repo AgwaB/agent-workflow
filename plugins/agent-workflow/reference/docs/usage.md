@@ -5,8 +5,11 @@ modes are chosen, what a run leaves on disk, and what to do when something goes 
 reference: [`cli.md`](https://github.com/AgwaB/agent-workflow/blob/main/docs/cli.md) (CLI) and [`hosts.md`](https://github.com/AgwaB/agent-workflow/blob/main/docs/hosts.md#pi) (Pi `/aw`). Install and quick
 start: [`../README.md`](https://github.com/AgwaB/agent-workflow/blob/main/README.md).
 
-Examples use the CLI. In Pi, the same actions are `/aw <action> …` (and the `aw_list`, `aw_run`,
-`aw_dynamic`, `aw_wait` tools).
+Launch/control examples use the eight CLI actions: `list`, `status`, `dashboard`, `run`,
+`dynamic`, `auto`, `stop`, `resume`. Pi exposes the same named actions through `/aw`, plus bare
+`/aw` and `/aw <run-id-or-prefix>` for its TUI board. Richer inspection, authoring and maintenance
+examples use the existing MCP tools or exported [host API](https://github.com/AgwaB/agent-workflow/blob/main/docs/extending.md#host-api), not additional
+CLI actions. Pi retains its `aw_list`, `aw_run`, `aw_dynamic`, `aw_wait` agent tools.
 
 **Contents:** [Workflows and specs](#workflows-and-specs) · [Bundled workflows](#bundled-workflows) · [Running](#running) · [Inspecting, resuming, and stopping](#inspecting-resuming-and-stopping) · [Executors](#executors) · [Blocked actions](#blocked-actions) · [Permission modes](#permission-modes) · [Preflight: capability, tools, models and effort](#preflight-capability-tools-models-and-effort) · [Stage model](#stage-model) · [Artifacts and required reads](#artifacts-and-required-reads) · [Run records](#run-records) · [Support matrix](#support-matrix) · [Troubleshooting](#troubleshooting) · [Environment variables](#environment-variables)
 
@@ -32,19 +35,20 @@ path, written with agent-workflow's tool names (`web_search`, `fetch_content`, �
 A higher root shadows lower ones; more than one match in the winning root (for example both
 `name.json` and `name/spec.json`) fails as ambiguous. Each root accepts a flat `<name>.json` or a
 directory bundle `<name>/spec.json` with its `schemas/` and `helpers/`; use a bundle whenever the
-workflow has schemas or helpers. `agent-workflow list` shows what resolves, `agent-workflow show
-<name>` prints the resolved spec, and `agent-workflow validate <name-or-path>` compiles it without
-running anything.
+workflow has schemas or helpers. `agent-workflow list` shows what resolves, MCP `workflow_show {ref: "<name>"}` prints the resolved spec, and
+`workflow_validate {workflow: "<name-or-path>"}` compiles it without running anything. The SDK
+equivalents are `showWorkflowSpecAction` and `validateWorkflowAction`.
 
 Agents (`agent:` in a spec) resolve the same way: `<cwd>/.agent-workflow/agents/`,
 `$AGENT_WORKFLOW_HOME/agents/`, then the bundled `scout` and `researcher`. Pi's agent directories
 (`~/.pi/agent/agents/`, `<cwd>/.pi/agents/`) are not read. To customise `scout` or `researcher`, put
-a copy in `$AGENT_WORKFLOW_HOME/agents/` or `.agent-workflow/agents/`. `agent-workflow agents` lists
+a copy in `$AGENT_WORKFLOW_HOME/agents/` or `.agent-workflow/agents/`. MCP `workflow_agents` (SDK `listAgentsAction`) lists
 what resolves and from where.
 
 Workflow and agent discovery do not use Pi's directories. See [run records](#run-records) for
 run-state paths; user settings live under `$AGENT_WORKFLOW_HOME`. Pi web-tool diagnostics read Pi's web-search config;
-`doctor --fix` changes it only with confirmation (or `--yes`). `logs`/`inspect` read only files inside
+MCP `workflow_doctor` reports disabled tools; enable them in pi-web-access configuration after reviewing the change.
+MCP `workflow_logs`/`workflow_inspect` read only files inside
 the state directory's `.agent-workflow/`; a file outside it shows as `(not read: path is outside the project's artifact
 root …)`.
 
@@ -54,8 +58,8 @@ Project-local intent is scoped to the physical project and a source-aware workfl
 `spec.name`. Name, filename alias and physical path select the same key when they resolve to the
 same definition. Source roots remain distinct; a shadowing definition has a different key. Bundled
 keys do not depend on the package installation directory; external definitions use their physical
-path. Stored keys can outlive discovery. Inspect them with `agent-workflow project-settings list`
-and `show --key <key>` or MCP `workflow_project_settings`.
+path. Stored keys can outlive discovery. Inspect them with MCP
+`workflow_project_settings {op: "list"}` and `{op: "show", key: "<key>"}`.
 
 Intent has workflow `defaults` and exact canonical authored `slots`. Each explicit binding includes
 an executor and optional model/effort; absent fields inherit rather than selecting Automatic.
@@ -69,14 +73,14 @@ the baseline when local values are absent. `--profile` selects that baseline, no
 intent. Check and named launch use the same resolver; recorded values describe the requested/resolved
 plan, not observed provider execution.
 
-Shared `profile workflow` preferences are still user-level and keyed by workflow name, potentially
-across projects. Manage them through CLI, MCP or Pi's profile picker, not the dashboard.
+Shared workflow profile preferences are still user-level and keyed by workflow name, potentially
+across projects. Manage them through MCP `workflow_profile`, the host API or Pi's launch-time profile picker, not the dashboard.
 They are neither migrated into nor deleted by project-local settings. Dashboard **Executors** shows
 readiness and one read-only permission fact from the doctor's effective default: **Free** means
 workers run without approvals or sandbox; **Safe** means workers run sandboxed with approvals
 limited to their tools. Use `--permission-mode safe` to restrict a run. There are no permission or
 strict-capability editors on this page, including on read-only dashboards. Shared profiles and their
-default selection remain available through CLI, MCP and Pi; the dashboard does not modify or delete them. Project-local
+default selection remain available through MCP, the host API and Pi's launch-time picker; the dashboard does not modify or delete them. Project-local
 storage is private under the project's state base at `workflow-settings/v1/settings.json`.
 In the dashboard, writable initial load and meaningful edits automatically calculate the draft without
 saving or executing. **Save** and **Discard changes** sit in the sticky title row with an unsaved-changes indicator. Save applies one
@@ -92,15 +96,15 @@ from their actual controller. Every field remains manually editable. The select 
 only while the complete draft exactly matches its fill (also on reload); otherwise **Custom**.
 The name is not stored. Nothing is persisted until Save; Discard restores the saved intent.
 Selecting a graph task shows **Use All tasks settings** or **Custom for this task**; fields appear only for Custom. Custom captures the current resolved values without changing the result. Returning to All tasks settings removes only that task binding in the draft. **← All tasks** and Escape return to the defaults panel.
-Model is a selection-only dropdown that retains saved unlisted IDs on load, including on inventory failure; new arbitrary IDs remain supported through CLI/API and Pi's profile picker. Explicit executor changes clear a model only when the new executor's complete, available inventory excludes it, with a short inline note. Partial/unavailable inventories and listed models retain it.
+Model is a selection-only dropdown that retains saved unlisted IDs on load, including on inventory failure; new arbitrary IDs remain supported through the host API and Pi's launch-time profile picker. Explicit executor changes clear a model only when the new executor's complete, available inventory excludes it, with a short inline note. Partial/unavailable inventories and listed models retain it.
 **Use baseline settings** in Model/Effort unsets only that field, keeping the executor and sibling values.
-Executor offers explicit IDs only and never pins a baseline just by opening the editor. Graph nodes show the current **model · effort** and a **Custom** marker for task bindings; stale values disappear until recalculated. Detailed lineage stays in the task panel. The title has one muted description line; About, routing tables and Workflow diagnostics (including launch Check, Source, Resolved spec and roles) are not on this page. Real spec problems remain visible. CLI/API Check is unchanged. Saves fence epoch, entry revision, definition fingerprint and alias resolution;
+Executor offers explicit IDs only and never pins a baseline just by opening the editor. Graph nodes show the current **model · effort** and a **Custom** marker for task bindings; stale values disappear until recalculated. Detailed lineage stays in the task panel. The title has one muted description line; About, routing tables and Workflow diagnostics (including launch Check, Source, Resolved spec and roles) are not on this page. Real spec problems remain visible. MCP/SDK Check is unchanged. Saves fence epoch, entry revision, definition fingerprint and alias resolution;
 clears use exact stored keys and snapshot tokens without requiring the definition to remain available.
 New named launches freeze settings; changing them later does not change existing Run Resume.
 Spec-less direct dynamic runs do not read this named-workflow store.
 
 For an orphan/invalid binding, explicitly remove only that whole defaults or slot binding with
-`project-settings clear-binding`; siblings remain intact, even if they are independently invalid.
+MCP `workflow_project_settings` with `op: "clear-binding"`; siblings remain intact, even if they are independently invalid.
 A per-field edit is a full validated intent save, not a partial deletion of a binding's executor.
 Entry `reset` keeps an empty tombstone; `purge` removes it and rotates the epoch. `clear-project`
 requires whole-project confirmation plus epoch/raw digest and empties only this project's local
@@ -111,8 +115,8 @@ Use the noncreating `inspect-recovery`, review its raw digest/bytes and project 
 confirm `recover` with that digest. Recovery verifies an exact private backup before publishing an
 empty store. It refuses valid stores, unsafe/unreadable files, invalid UTF-8 and originals over
 16 MiB; no implicit repair, migration or overwrite retry occurs. Recovery and whole-project clear
-are distinct from entry clearing. See [CLI syntax](https://github.com/AgwaB/agent-workflow/blob/main/docs/cli.md#project-local-workflow-settings) and
-[MCP confirmation](https://github.com/AgwaB/agent-workflow/blob/main/docs/hosts.md#project-local-settings-recovery).
+are distinct from entry clearing. See [MCP syntax and confirmation](https://github.com/AgwaB/agent-workflow/blob/main/docs/hosts.md#project-local-settings-recovery) and the
+[host API](https://github.com/AgwaB/agent-workflow/blob/main/docs/extending.md#host-api).
 
 ## Bundled workflows
 
@@ -133,12 +137,12 @@ stages are readOnly. None requires Pi-only `fast`, `toolResultBudget` or `inheri
 
 ```sh
 agent-workflow list
-agent-workflow show deep-review
 agent-workflow run deep-review "Review the current change." --executor claude
 agent-workflow run deep-research "Compare the storage designs." --input depth=max --profile high
 ```
 
-Pi exposes the same actions through `/aw`; MCP hosts use `workflow_list`, `workflow_run` and
+Inspect or validate the resolved spec with MCP `workflow_show` / `workflow_validate`, or SDK
+`showWorkflowSpecAction` / `validateWorkflowAction`. Pi exposes the launch actions through `/aw`; MCP hosts use `workflow_list`, `workflow_run` and
 `workflow_wait`. See [workflow inputs](#workflow-inputs---input-keyvalue), [profiles](#profiles),
 [roles](#roles-presets-and-mixed-runs) and [bundle lookup priority](#where-workflows-are-found).
 
@@ -289,19 +293,19 @@ The task is required. `run` prints the capability preview, starts the run (id `w
 waits in the foreground, printing progress to stderr, until it is terminal; then it prints the
 result. Ctrl-C exits the foreground driver. Durable workers may continue, but an in-process
 helper dies with the launcher and is not replayed automatically. Use `--detach` to hand the run
-to a background supervisor (`agent-workflow supervise <id>`, log in `<run dir>/supervise.log`)
+to a background supervisor (log in `<run dir>/supervise.log`)
 and return immediately. In Pi,
 `/aw run` returns once the run is launched; the Pi session keeps driving it while it lives.
 When a run's driver dies (Pi session quit, killed supervisor) it stays `running` for a short time.
-`status`, `show` and the run list say `no live driver — not progressing` (no lease and no live
-supervisor process); `wait <run>` or `supervise <run>` drives it again. Reads never refresh the
+CLI `status`, MCP `workflow_show` and the run list say `no live driver — not progressing` (no lease and no live
+supervisor process); MCP `workflow_wait {runId}` or `workflow_supervise {runId}` drives it again. Reads never refresh the
 driver heartbeat. Once the driver is clearly dead, the next read marks the run `interrupted`: the
 driver process is gone, its last heartbeat is at least 2 minutes old and no live process holds the
 run lock. Any worker still running is stopped and completed work is kept. The card says `Stopped:
 the process running it ended (its host was closed). Completed work is kept. Resume to continue.`
 (a user `stop` says it was a stop request), and `resume <run>` works in one step. The run then
-appears in the unfinished-run reminder. Status, `show`, `logs`, the run list, the dashboard,
-`notify-check`, the reminder and `resume` all do this; a run with a live driver is never touched.
+appears in the unfinished-run reminder. Status, MCP spec/run inspection and logs, the run list, the dashboard,
+the private completion check, the reminder and `resume` all do this; a run with a live driver is never touched.
 
 `--json` prints one JSON object (`{action, ok, outcome, data}`) for scripting. An identical active run
 started in the last 10 minutes is not started twice (`--force-new` overrides). Options:
@@ -357,20 +361,21 @@ The `execution-router` skill stays recommendation-only: it may suggest `auto`, b
 ```sh
 agent-workflow status                         # top-level runs, newest first
 agent-workflow status <run>                   # one run and its tasks
-agent-workflow inspect <run> --failures --results
-agent-workflow show <run> --raw               # the run record
-agent-workflow resume <run> [--detach]        # reset failed/interrupted/resumable blocked tasks, continue
-agent-workflow stop <run>                     # durable stop intent; workers are cancelled
-agent-workflow watch [<run>]                  # live terminal view (read-only), e.g. next to Codex
-agent-workflow statusline                     # one-line status, e.g. Claude Code's statusLine.command
-agent-workflow notify-check                   # runs that finished since the last check (host hooks)
-agent-workflow prune --keep 20 --yes          # delete old terminal runs (dry run without --yes)
+agent-workflow dashboard --open               # live progress, task results and logs
+agent-workflow resume <run> --detach          # continue failed/interrupted/resumable blocked work
+agent-workflow stop <run>                     # durable stop intent; cancel workers
 ```
 
-A run argument accepts the id or an unambiguous prefix. Any process can inspect or stop a run,
-including a detached run. Use `watch` to observe, or `supervise` to drive a run that has no live
-driver. Foreground CLI launches still wait for their result; agents can wait through `workflow_wait`
-(MCP) or `aw_wait` (Pi).
+Use MCP `workflow_inspect {runId, failures: true, results: true}` for reliability and task results,
+`workflow_show {ref: "<run>", raw: true}` for the run record, or `workflow_logs` for bounded redacted
+logs. The SDK exports `inspectAction`, `showRunAction` and `logsAction` for the same operations.
+Cleanup is available in the dashboard or through `workflow_prune` (dry run by default; changes
+require user confirmation).
+
+A run argument accepts an id or unambiguous prefix. Any process can inspect or stop a run,
+including a detached run. Observe live in the dashboard, or use MCP `workflow_supervise` to drive a
+running run without a live driver (only on request; it can start model work). Foreground CLI
+launches still wait for their result; agents can wait through `workflow_wait` (MCP) or `aw_wait` (Pi).
 
 Run states: `running`, `completed`, `failed`, `interrupted` (stopped, or a worker was revoked) and
 `blocked` (needs a person: an unprovable executor state, an exhausted required-read or output repair,
@@ -414,7 +419,7 @@ When a provider is overloaded (rate limit, an HTTP 429/502/503/524/529 status, "
 provider launches for 5 minutes, then 10, 20, 40 and at most 60 on each repeat. After the wait one task
 probes the provider; the others keep waiting until it succeeds (the pause closes) or hits the overload
 again (the wait doubles). Overload failures that open the pause or happen during it do not use a task's
-retry budget. `status` and `show` report `provider <name> overloaded: paused until HH:MMZ (pause n, m
+retry budget. CLI `status` and MCP `workflow_show` report `provider <name> overloaded: paused until HH:MMZ (pause n, m
 of 120 min)` while it lasts, and the run record keeps a `providerPause` summary per provider. A run pauses
 for at most 120 minutes in total (`AGENT_WORKFLOW_PROVIDER_PAUSE_MAX_MINUTES`; time a run spends stopped does not count); after that its failures
 are counted as usual and tasks fail as before. `AGENT_WORKFLOW_PROVIDER_PAUSE_MAX_MINUTES=0` turns the pause off.
@@ -423,7 +428,7 @@ are counted as usual and tasks fail as before. `AGENT_WORKFLOW_PROVIDER_PAUSE_MA
 
 | Executor | CLI | Notes |
 |---|---|---|
-| `pi` | `pi --mode json` | Pi 1.1+. deep-research needs the `pi-web-access` extension (`pi install npm:pi-web-access`; `agent-workflow doctor` checks it). |
+| `pi` | `pi --mode json` | Pi 1.1+. deep-research needs the `pi-web-access` extension (`pi install npm:pi-web-access`; MCP `workflow_doctor` checks it). |
 | `codex` | `codex app-server` | codex-cli 0.159+. Coarse tool allowlist (a sandbox mode). |
 | `claude` | `claude -p` (stream-json) | Claude Code 2.1+. |
 | `antigravity` (experimental) | `agy_acp_server` (ACP) | Gemini models; see [ACP configuration and limits](https://github.com/AgwaB/agent-workflow/blob/main/docs/executors.md#antigravity-acp). |
@@ -440,7 +445,7 @@ an earlier `unknown` one, and an `unknown` login is used only when none is verif
 the launch text and in `doctor`; recorded in `run.executor.candidates`). Pi counts as logged in
 when `pi --list-models` lists at least one model (Pi lists only models whose provider has auth). `run.executor.host` names the host. Nested runs keep their
 parent's executor. If nothing is usable, nothing starts and the message lists each CLI's state and
-the command to fix it. `agent-workflow doctor` shows the same check without starting a run.
+the command to fix it. MCP `workflow_doctor` shows the same check without starting a run.
 
 | Executor | Install | Log in |
 |---|---|---|
@@ -459,8 +464,9 @@ Two layers:
    your default saved user profile, field by field: whatever the declared profile does not set
    (executor, permission mode, `strictCapabilities`) comes from the default saved profile, and that
    profile's `model`/`effort` stay run defaults when it names no executor or the run's executor.
-2. **Saved user profiles.** `agent-workflow profile set <name> --executor codex --effort high
-   --permission-mode safe [--strict-capabilities readOnly,contextIsolation] [--default]`. Fields:
+2. **Saved user profiles.** MCP `workflow_profile {op: "set", name: "team", executor: "codex",
+   effort: "high", permissionMode: "safe", strictCapabilities: ["readOnly", "contextIsolation"],
+   makeDefault: true}` saves after user confirmation. SDK callers use `profileAction`. Fields:
    `executor`, `model`, `effort`, `permissionMode`, `strictCapabilities` (capabilities that must be
    `native`, else the run is refused), `roles` (below). Stored in
    `$AGENT_WORKFLOW_HOME/user-profiles/v1/profiles.json`.
@@ -475,7 +481,7 @@ with `high`'s stage efforts; `--profile high --executor claude` runs on `claude`
 `safe`.
 
 `--model` and `--effort` override every stage and win over both layers. `model`/`effort` from a
-saved profile are run defaults (stage and agent settings still win); `check --json` labels them with
+saved profile are run defaults (stage and agent settings still win); MCP `workflow_check` / SDK `checkWorkflowAction` labels them with
 source `host-default` (the run-defaults layer), while the executor shows `user-profile`.
 
 `deep-research` declares `low`, `medium` (default) and `high` profiles: `low` and `medium` batch
@@ -516,10 +522,12 @@ run's executor (`run.executor`) when nothing higher names one.
 }
 ```
 
-```sh
-agent-workflow profile set team --preset mixed --default
-agent-workflow profile set team --role verification=codex:gpt-6-luna:high
-agent-workflow profile workflow set deep-research --profile team --role synthesis=::high
+MCP calls (each change requires confirmation):
+
+```text
+workflow_profile {op: "set", name: "team", preset: "mixed", makeDefault: true}
+workflow_profile {op: "set", name: "team", roles: {verification: {executor: "codex", model: "gpt-6-luna", effort: "high"}}}
+workflow_profile {op: "workflow-set", workflow: "deep-research", profile: "team", roles: {synthesis: {effort: "high"}}}
 ```
 
 **Precedence, per stage and per field** (executor, model and effort each on its own):
@@ -551,8 +559,8 @@ them is noted (`model "x" for <stages> is not verified by probe: …`) and the
 run proceeds; when a probe lists no models at all, the preview notes `model "x" for <stages> is
 not verified`.
 
-**Presets** (`agent-workflow profile presets`; `--profile <preset>` when no declared or saved
-profile has that name, or `profile set <name> --preset <preset>`):
+**Presets** (MCP `workflow_profile {op: "presets"}`; `--profile <preset>` when no declared or saved
+profile has that name, or save one with `workflow_profile {op: "set", name: "team", preset: "mixed"}`):
 
 | Preset | Run executor | Roles |
 |---|---|---|
@@ -586,20 +594,24 @@ neither is configured, the CLI's own defaults apply. Pi has no built-in default 
 keep Pi's current model and effort.
 
 **Changing a default profile.** A saved profile named after an executor (`codex`, `claude`, `pi`,
-…) holds your changes to that executor's default profile; edit it with the usual profile commands
-(CLI `profile set`, MCP `workflow_profile` `set`, the dashboard's Executor default profiles, Pi
-`/aw profile set` or the picker, which says so before saving under an executor's name):
+…) holds your changes to that executor's default profile; edit it with MCP `workflow_profile`
+`set`, SDK `profileAction`, or Pi's launch-time profile picker (which says so before saving under an
+executor's name). The dashboard's Executors view reports readiness; it does not edit shared profiles:
 
-```bash
-agent-workflow profile show codex                                # built-in, or built-in + your changes
-agent-workflow profile set codex --role planning=codex:gpt-6.1-sol:xhigh
-agent-workflow profile set claude --model opus                   # every role: opus, efforts unchanged
-agent-workflow profile set pi --effort high
-agent-workflow profile delete codex                              # back to the built-in one
+```text
+workflow_profile {op: "show", name: "codex"}
+workflow_profile {op: "set", name: "codex", roles: {planning: {executor: "codex", model: "gpt-6.1-sol", effort: "xhigh"}}}
+workflow_profile {op: "set", name: "claude", model: "opus"}
+workflow_profile {op: "set", name: "pi", effort: "high"}
+workflow_profile {op: "delete", name: "codex"}
 ```
 
+Deleting an executor-named saved profile restores the built-in default. To unset a field, use
+`workflow_profile {op: "set", name: "team", unset: ["effort"]}`; nested role fields use
+`unset: ["roles.synthesis"]`. `op: "clear-default"` clears the default saved-profile selection.
+
 Its flat `model`/`effort` replace the built-in ones in every role; its role entries win field by
-field (`--role planning=codex::xhigh` changes only the effort). Entries for another executor and,
+field (`roles: {planning: {executor: "codex", effort: "xhigh"}}` changes only the effort). Entries for another executor and,
 when the profile's `executor` is another one, its flat values do not reach this executor's stages.
 Your values are used as written: a model the probe does not list is noted, not replaced. Fields you
 leave unset keep the built-in behavior, including the fallback above. In Pi, a saved `pi` profile
@@ -610,8 +622,8 @@ Choosing it by name (`--profile codex`) or making it the default saved profile a
 profile with your changes like any saved profile: on the profile tier, and it sets the run's
 executor.
 
-**Per-workflow preferences** (`agent-workflow profile workflow set <workflow> [--profile <name>]
-[--role …]`, MCP `workflow_profile` `workflow-set`, Pi `/aw profile workflow set …`). Keyed by the
+**Per-workflow preferences** (MCP `workflow_profile` with `op: "workflow-set"`, SDK
+`workflowPreferenceAction`, or Pi's launch-time profile picker). Keyed by the
 workflow's `name`, stored in `$AGENT_WORKFLOW_HOME/workflow-preferences/v1/preferences.json`, and
 applied by every launch of that workflow from the CLI, MCP hosts and Pi: its `profile` when the
 launch names none (before the declared default), its roles as the layer above the selected profile.
@@ -625,7 +637,7 @@ line names every executor (`Capability check (mixed: claude@0.1.0 ×3 + codex@0.
 stage line names its executor; the launch text adds a `Role profile` table (stage → executor, model,
 effort, role, source). The run records `run.roleExecution` (per-stage assignment, every executor's
 descriptor) and each task's `runtime.executor`; resume, reconcile, owned-session release and prune
-use each task's own executor. `status`, `inspect` and `show --raw` show the executor per task.
+use each task's own executor. CLI `status`, MCP `workflow_inspect` and `workflow_show` with `raw: true` show the executor per task.
 Host model defaults (Pi's current model) and the Pi model registry apply only to stages on their
 executor.
 
@@ -637,9 +649,9 @@ that could not run, **not** a request for approval, a new run state, or a dashbo
 Provider policy includes executor/provider restrictions (Claude permissions, Codex execpolicy,
 and ACP permissions); engine policy includes the engine's readOnly and tool-kind decisions.
 
-Use `agent-workflow inspect <run>` for each affected task's count and up to three redacted
+Use MCP `workflow_inspect {runId}` for each affected task's count and up to three redacted
 samples (tool, optional command, reason; at most 300 characters per sample). For the normalized
-events use `agent-workflow logs <run> --task <id> --stream events`. The dashboard shows warning
+events use MCP `workflow_logs {runId, task: "<id>", stream: "events"}`. The dashboard shows warning
 chips on the run and affected task nodes, with samples in run details and task logs. Completion
 notices and waits also name the count; JSON/MCP data carry `blockedActions`.
 
@@ -715,7 +727,7 @@ follow the parent run's recorded mode. Older runs without a recorded mode run as
   [run records](#run-records)): `claude-invocation.json`, the Codex raw transcript. The task directory
   has neither, and its `result.json` carries no executor, model or permission metadata: those are in
   `run.json` (`executor`, `permissionMode`, `tasks[].runtime` with model and effort, and the executor in
-  mixed runs), `show --json` and `inspect`.
+  mixed runs), MCP `workflow_show` and `workflow_inspect`.
 - Approvals: `approvals.jsonl` and the result metadata record `by: "engine-policy:free"` for answers made
   by the free-mode policy.
 
@@ -776,7 +788,7 @@ exit 1, no run record):
 - **tools** the executor has no mapping for (a name it does not know), or that its
   probe reports unavailable on this machine (for example `fetch_content` turned off in pi-web-access's
   own config): the stage would only return a weaker result, so the run is refused with the reason
-  and the fix; `agent-workflow doctor --fix` applies the fixable case after asking;
+  and the fix; review and enable the disabled tool in pi-web-access's configuration;
 - **models**: a name is the executor's — the engine rewrites it to that tool's form
   (`openai-codex/gpt-6.1-sol` → `gpt-6.1-sol` on codex; `anthropic/claude-opus-5-5` →
   `claude-opus-5-5` on claude; a bare `gpt-6.1-sol` → `openai-codex/gpt-6.1-sol` on pi, found in
@@ -792,8 +804,8 @@ exit 1, no run record):
 - **a managed worktree** for a write-capable stage: `check` (not `run`, which fails when the writer starts)
   refuses a working directory that is not inside a git repository or whose repository has no commit yet.
 
-The same check runs alone with `agent-workflow check <workflow> [--executor …] [--model …] …`
-(no run). The launch prints it short: the summary line, then each warning once with the stages it
+The same check runs alone with MCP `workflow_check {workflow, executor?, model?, …}` or
+SDK `checkWorkflowAction(ctx, {workflow, executor?, model?, …})` (no run). The launch prints it short: the summary line, then each warning once with the stages it
 affects:
 
 ```text
@@ -820,7 +832,7 @@ Capability degradations are recorded and shown on every host, without confirmati
 
 ### Start from a pattern
 
-`agent-workflow new <pattern> <name>` (`new --list` shows the patterns) writes a workflow bundle that
+SDK `newAction(ctx, {pattern, name, scope})` (`newAction(ctx, {list: true})` lists patterns) writes a workflow bundle that
 already passes `validate` with no warnings and `rehearse` with no findings: `single`, `foreach-reduce` (items from the task), `inventory-foreach` (items that exist in repo files, each
 checked by code against its file: the row's name must occur there), `loop-refine`, `parallel-review-merge`, `classify-count`, `write-verify` (a worktree writer plus a code check of the
 files it wrote), `collect-render` (code only: git history to a Markdown changelog, no model), `fix-loop` (fix failing tests in a
@@ -828,8 +840,8 @@ never-merged worktree, bounded rounds, final status from a code test run) and `a
 `schema` and `digest`, helpers for the code stages, a `profileRole` on every model stage, a `minItems` and `maxItems` on
 every foreach source array, and prompts whose `TODO:` paragraph you replace with your domain instructions;
 the generated Contract paragraph and few-shot `<control>` skeleton after it come from the schema. Then
-`validate`, `check`, `rehearse` and a cheap smoke run. It never overwrites files without `--force`
-([cli.md](https://github.com/AgwaB/agent-workflow/blob/main/docs/cli.md#new)).
+`validate`, `check`, `rehearse` and a cheap smoke run. It never overwrites files without `force: true`
+([SDK generation](https://github.com/AgwaB/agent-workflow/blob/main/docs/extending.md#generate-a-bundle-newaction)).
 
 When authoring by hand, copy tested `.mjs` files into the workflow's `helpers/` from `dist/core/helper-library/`
 in the npm package (including Pi) or `reference/helpers/` in the Claude Code/Codex plugin. Use `evidence-locate`
@@ -840,18 +852,18 @@ The headers show options and outputs for writing the support stage and its `outp
 
 ### Rehearse a workflow
 
-`agent-workflow rehearse <workflow> [<task...>]` runs a workflow through the real engine with a synthetic
+SDK `rehearseAction(ctx, {workflow, task?})` runs a workflow through the real engine with a synthetic
 worker instead of a model (the worker calls no model and uses no network; helpers are trusted code and run as
 ordinary JavaScript), to catch wiring mistakes that `validate` cannot see: a stage that names `from` sources
 but receives none, a required read whose path does not resolve, a foreach that fans out over nothing,
 a loop whose `until` never holds, a helper that throws. Every model task gets a deterministic,
 schema-valid control from its own control schema and performs its required reads through the real
-artifact tool; helpers run for real; run state is temporary. `--loop pass|exhaust` only forces model outputs;
-with a support final child, the real helper control decides whether to continue. `new fix-loop` probes the
-managed worktree during rehearsal instead of running project tests on synthetic writer output. Use `--items N`
+artifact tool; helpers run for real; run state is temporary. `loop: "pass"` / `"exhaust"` only forces model outputs;
+with a support final child, the real helper control decides whether to continue. the `fix-loop` pattern probes the
+managed worktree during rehearsal instead of running project tests on synthetic writer output. Use the `items` field
 to change the fan-out. It does not judge prompts or output quality: a
-rehearsal that exits 0 says no wiring fault was diagnosed, not that the wiring is proven or that a model will do the job. Run it after
-`validate` and `check` ([cli.md](https://github.com/AgwaB/agent-workflow/blob/main/docs/cli.md#rehearse)).
+rehearsal with `ok: true` says no wiring fault was diagnosed, not that the wiring is proven or that a model will do the job. Run it after
+validation and preflight ([SDK rehearsal](https://github.com/AgwaB/agent-workflow/blob/main/docs/extending.md#rehearse-wiring-rehearseaction)).
 
 ## Stage model
 
@@ -873,6 +885,10 @@ Set `injectRuntimeTask: true` on a `foreach` or `reduce` to give its workers the
 
 ### What `validate` checks
 
+Run these checks through MCP `workflow_validate {workflow}` or SDK
+`validateWorkflowAction(ctx, {workflow})`. The returned compiled `tasks` count counts a foreach or
+loop once; materialized runs may have more tasks. Neither interface starts a model run.
+
 `validate` rejects specs that cannot run (unknown keys, dangling `from`/`after`, `requiredReads` outside the
 stage's own `from`, a control schema with `additionalProperties: false` but no `schema`/`digest`, a loop
 `until` path that the final child's closed control schema cannot carry). It also lists warnings, which are
@@ -891,7 +907,7 @@ design feedback to fix before the first run:
   effects such as writes, tests and builds instead);
 - a model stage outside a `loop` whose prompt asks for its own retries or attempts ("at most 3 attempts", "retry up to
   N times", "until the tests pass") or for depth tiers by item difficulty ("depth cap", "for trivial inspect at most 1
-  file"): the engine can neither enforce nor observe them; use a `loop` with a code-decided exit (`new fix-loop`) or one stage per tier (`new adaptive-depth`);
+  file"): the engine can neither enforce nor observe them; use a `loop` with a code-decided exit (the `fix-loop` pattern) or one stage per tier (the `adaptive-depth` pattern);
 - in a resumable spec, a `partial` static consumer that can finish with a missing input, or a stable-identity
   `foreach` over such a consumer, without `inputPolicy.invalidateOnDependencyResume`;
 - a write-verify support stage whose `options.files[].path` its writer's prompt (`options.writer`, default `write`)
@@ -1157,7 +1173,7 @@ Check for leftover test processes before restarting work in the retained worktre
 Top-level `roles` declare reusable context injected as a `# Role Context` block: `fromAgent`
 (extract safe sections of an agent's markdown), `includeSections` / `excludeSections`, `prompt`
 (literal text) and `maxChars` (default 12000). A stage selects roles with `role`; `foreach` uses
-`each.role`. `agent-workflow roles <workflow>` shows the compiled text. `profileRole` is a separate
+`each.role`. MCP `workflow_roles {workflow}` (SDK `workflowRolesAction`) shows the compiled text. `profileRole` is a separate
 classification for execution profiles, not a context role.
 
 ### Tool allowlists
@@ -1338,7 +1354,7 @@ run has more tasks than the `Tasks:` count `validate` prints (a foreach or loop 
 where an interrupted attempt stays visible.
 
 Bundled workflows end with a `completionSummaryMarkdown` (printed as the run result) and a
-`final-report.md` in the final task directory; `inspect --results` lists the report paths.
+`final-report.md` in the final task directory; MCP `workflow_inspect {runId, results: true}` lists the report paths.
 
 **Usage.** Each task records its executor-reported usage (`tasks[].usage`) and the model that served
 it; a terminal or blocked run records a roll-up with `tasksReporting`/`taskCount`. Every executor
@@ -1376,14 +1392,15 @@ sessions of its failed, blocked and interrupted tasks until it is resolved or pr
 session is recorded on the task (`ownedSessions[].release.outcome`: `deleted`, `not_found`,
 `unsupported`, `refused`, `failed`).
 
-**Retention.** Run directories are not deleted automatically. `agent-workflow prune` previews terminal
-runs beyond the newest 50 (`--keep N`, `--older-than DAYS`); `--yes` deletes them. Live supervisors
+**Retention.** Run directories are not deleted automatically. MCP `workflow_prune` previews terminal
+runs beyond the newest 50 (`keep`, `olderThanDays`); `dryRun: false` deletes them after confirmation.
+The dashboard also offers cleanup; SDK callers use `pruneAction`. Live supervisors
 and runs with retained children are protected. Pruning a run also deletes the worker CLI sessions
 still recorded as owned (where the adapter supports `deleteOwnedSession`; already `deleted` or
 `not_found` entries are skipped, the rest retried); a run whose session deletion fails is kept.
 The `auto` classifier's requests (`.agent-workflow/workflows/auto-router-runs/run_*`, one per
-comparison) follow the same rules (terminal only, the newest `--keep` kept, `--older-than`, deleted
-only with `--yes`) and are listed separately as "Classifier requests"; they are never shown as runs
+comparison) follow the same rules (terminal only, the newest `keep` kept, `olderThanDays`, deleted
+only after explicit application) and are listed separately as "Classifier requests"; they are never shown as runs
 and never hold back the pruning of runs.
 
 What prune removes and what it keeps:
@@ -1417,14 +1434,14 @@ What prune removes and what it keeps:
 **Worktrees.** A write-capable stage that runs in a managed worktree
 (`.agent-workflow/workflows/<run>/worktrees/<task>`, branch `agent-workflow/<run>-<task>`) leaves it
 in place after the run: there is no auto-merge, the worktree and its branch
-hold the result for you to review and merge (`show`/`inspect`/`status` name the path and branch).
+hold the result for you to review and merge (CLI `status` and MCP `workflow_show`/`workflow_inspect` name the path and branch).
 The run's attempt state stays in the project's state directory; run state is not copied
 into a worktree. To remove one yourself:
 `git worktree remove <path>` (add `--force` to discard uncommitted changes) and
-`git branch -D agent-workflow/<run>-<task>`. `agent-workflow prune` includes them: the dry run lists
+`git branch -D agent-workflow/<run>-<task>`. MCP `workflow_prune` and dashboard cleanup include them: the dry run lists
 each worktree of a run it would delete with its branch, `uncommitted changes` and the number of
-commits on the branch that your checkout's HEAD does not contain; `--yes` removes them
-(`git worktree remove --force`, so uncommitted changes in them are discarded only with `--yes`).
+commits on the branch that your checkout's HEAD does not contain; confirmed deletion removes them
+(`git worktree remove --force`, so uncommitted changes in them are discarded only with explicit consent).
 Prune touches a worktree only when agent-workflow created it for that task or loop: the
 recorded branch is the managed `agent-workflow/<run>-<task>`; every directory from the project down
 to `<run>/worktrees/<task>` is a real directory (no symlinked parent); and your repository's
@@ -1442,8 +1459,8 @@ run already lists that run as `protected: worktree kept: …`).
 Executor adapters keep one attempt record per worker attempt under
 `~/.agent-workflow/executors/{claude,codex,pi}/attempts/`. Terminal attempt records
 older than 7 days are removed with their event logs and per-attempt dirs, in the background when a
-worker is submitted (at most every 6 h) and by `agent-workflow prune` (same dry-run rule;
-`--older-than DAYS` sets the window). Records of attempts that may still run are never removed.
+worker is submitted (at most every 6 h) and by MCP `workflow_prune` / SDK `pruneAction` (same dry-run rule;
+`olderThanDays` sets the window). Records of attempts that may still run are never removed.
 An attempt that was launched leaves a small tombstone in place of its record (never
 pruned), so a later reconcile reports it as "launched, outcome unknown or as recorded" and never
 as "never started": nothing is retried automatically.
@@ -1487,9 +1504,9 @@ be installed and logged in before launch; mixed runs probe each executor once.
 
 | Host | Progress and completion | Limits |
 |---|---|---|
-| Pi | Footer, run board, one completion message | RPC, print and JSON modes use text commands instead of the board |
-| Claude Code | `workflow_wait` / `workflow_status`, optional status line and prompt hook, terminal `agent-workflow watch` | Print mode (`-p`) cancels elicitation, so actions requiring a dialog cannot obtain consent there |
-| Codex | `workflow_wait` / `workflow_status`, interactive-session completion wake, optional prompt hook, terminal `agent-workflow watch --bell` | `approval_policy="never"` auto-accepts empty confirmation forms and cancels enum forms; use `on-request` to be asked |
+| Pi | Footer, run board, one completion message | The board requires TUI; RPC, print and JSON can use `/aw status` or `/aw dashboard` |
+| Claude Code | `workflow_wait` / `workflow_status`, prompt-hook completion and dashboard | Print mode (`-p`) cancels elicitation, so actions requiring a dialog cannot obtain consent there |
+| Codex | `workflow_wait` / `workflow_status`, interactive-session completion wake, prompt hook and dashboard | `approval_policy="never"` auto-accepts empty confirmation forms and cancels enum forms; use `on-request` to be asked |
 
 Interactive Codex runs linked through MCP wake the host with `codex queue` once on settlement;
 `codex exec` uses polling instead. `AGENT_WORKFLOW_HOST_WAKE=0` disables wake delivery. A result
@@ -1532,21 +1549,21 @@ Full adapter limits: [Pi](https://github.com/AgwaB/agent-workflow/blob/main/docs
 
 | Symptom | Cause and fix |
 |---|---|
-| `Not started: no executor is usable` | No `--executor`/profile chose one and none of `pi`, `claude`, `codex` is installed and logged in. The message lists each CLI's state and its install or login command; `agent-workflow doctor` shows the same. |
+| `Not started: no executor is usable` | No `--executor`/profile chose one and none of `pi`, `claude`, `codex` is installed and logged in. The message lists each CLI's state and its install or login command; MCP `workflow_doctor` shows the same. |
 | `Not started: … EXECUTOR_NOT_INSTALLED` / `EXECUTOR_AUTH_NOT_READY` | The executor CLI is missing or not logged in. The message names the install command or the login command (`pi` then `/login`, `codex login`, `claude auth login`; antigravity: sign its worker home in once, `docs/executors.md#antigravity-acp`); or pick another `--executor`. Every executor a run uses is checked before anything starts: a mixed run lists each one it cannot use with the stages that use it (`2 executors this run needs cannot be used: …`). |
 | `Not started: … CAPABILITY_REFUSED` | A stage needs something the executor cannot do. The message lists each refusal and its opt-in, if any (`--allow-unverified`, `allowReadOnlyDowngrade`, `--permission-mode free`). |
-| deep-research refused on Pi with `webTools` | Your Pi has no `pi-web-access` (not bundled). Install it with `pi install npm:pi-web-access` (check with `pi list` or `agent-workflow doctor`), or use `--executor claude`/`codex`. The refusal and the preview name the same command. |
-| Provider-policy `CAPABILITY_WARNING:contextIsolation` in `check` / `doctor` | Codex forbidden/prompt rules or managed requirements, or Claude managed bypass/deny/ask settings (or root execution), can block auto-approved workers. Read the count/path and suggested remedy; review managed policy with your administrator or select a compatible executor/profile. Free mode records warnings; it does not override provider policy. See [executor preflight](https://github.com/AgwaB/agent-workflow/blob/main/docs/executors.md#environment-probe). |
+| deep-research refused on Pi with `webTools` | Your Pi has no `pi-web-access` (not bundled). Install it with `pi install npm:pi-web-access` (check with `pi list` or MCP `workflow_doctor`), or use `--executor claude`/`codex`. The refusal and the preview name the same command. |
+| Provider-policy `CAPABILITY_WARNING:contextIsolation` in MCP `workflow_check` / `workflow_doctor` | Codex forbidden/prompt rules or managed requirements, or Claude managed bypass/deny/ask settings (or root execution), can block auto-approved workers. Read the count/path and suggested remedy; review managed policy with your administrator or select a compatible executor/profile. Free mode records warnings; it does not override provider policy. See [executor preflight](https://github.com/AgwaB/agent-workflow/blob/main/docs/executors.md#environment-probe). |
 | Codex `executor_config`: effective permissions differ from the request | Codex changed the requested sandbox/approval policy or returned unexpected profile provenance, likely due to managed requirements. The attempt stopped before a model turn. Check requested/effective values in executor events and startup warnings in `codex-app-server.jsonl`; ask your administrator to permit the mode or use a compatible executor/profile. |
 | A run completed but a command did not execute | Provider denials do not automatically fail the run. Inspect `exec-events.jsonl` for denied tool calls: Codex verified execpolicy stderr rejections and Claude permission-denied events are normalized there. Raw provider transcripts retain more context. |
 | Codex runs show `readOnly`/`contextIsolation` warnings about allow rules/global instructions | Your `~/.codex/rules` has allow rules or a global `~/.codex/AGENTS.md` exists. Review them for a clean run; these are separate from provider blocking rules. |
-| A workflow or agent from `~/.pi/agent/` is missing in `agent-workflow list`/`agents` | By design: Pi's directories are Pi configuration and are not read. Copy what you want into `$AGENT_WORKFLOW_HOME/workflows/` or `…/agents/` (or the project's `.agent-workflow/`), or pass a spec path. |
-| `input <key> is not declared by this workflow (declared: …)`, `input <key> must be a number` (exit 2) | `--input` / `inputs` names a key the spec does not declare or a value of the wrong type. Use a declared key (`agent-workflow show <workflow>` shows `input`) and a value of the default's type. |
+| A workflow or agent from `~/.pi/agent/` is missing in `agent-workflow list` / MCP `workflow_agents` | By design: Pi's directories are Pi configuration and are not read. Copy what you want into `$AGENT_WORKFLOW_HOME/workflows/` or `…/agents/` (or the project's `.agent-workflow/`), or pass a spec path. |
+| `input <key> is not declared by this workflow (declared: …)`, `input <key> must be a number` (exit 2) | `--input` / `inputs` names a key the spec does not declare or a value of the wrong type. Use a declared key (MCP `workflow_show {ref: "<workflow>"}` shows `input`) and a value of the default's type. |
 | Usage shows `cost unknown` | The executor reported no cost (Codex always; any task without a cost). Token counts are still recorded; nothing is estimated. |
 | The run is `failed` but the report looks fine | A final render declares failure (`support_declared_failed`) when the review could not be completed — deep-review `PARTIAL_REVIEW` without confirmed findings, spec-review `INCONCLUSIVE`; the report says what is missing. Verdicts about the target (`NEEDS_WORK`, `GAPS_FOUND`, impact-review `BLOCKED`, or `UNKNOWN` when the evidence is insufficient) finish the run normally. Read `final-report.md`. |
-| A task failed with `required_reads_missing_exhausted` | The worker did not read every required artifact (or only part of a paged one). `inspect <run> --failures --results` shows which; `resume` retries. |
+| A task failed with `required_reads_missing_exhausted` | The worker did not read every required artifact (or only part of a paged one). MCP `workflow_inspect {runId, failures: true, results: true}` shows which; `resume` retries. |
 | A task is `blocked` with `executor_needs_decision` | After a crash the executor could not prove whether the attempt ran. Nothing retries automatically. Check the CLI's own state, then `resume` (new attempt) or `stop`. |
-| A foreground run times out | The call ended before the run settled. Check progress with `status` or `watch`. If no live driver remains, use `agent-workflow supervise <run>` to continue the run. |
+| A foreground run times out | The call ended before the run settled. Check progress with `status` or the dashboard. If no live driver remains and the run is still running, MCP `workflow_supervise {runId}` continues it; use `resume` once interrupted. |
 | `stop` says pending (exit 1) | Another supervisor owns the run and did not confirm within 15 s; it applies the durable stop intent. Check with `agent-workflow status <run>`. |
 | The CLI prints a test-executor warning or exits 2 on every command | `AGENT_WORKFLOW_TEST_EXECUTOR_MODULE` is set; unset it (test-only hook). |
 | Changed a bundled workflow but the run still uses the old one | Runs execute their copied `bundle/`; start a new run. |
@@ -1587,8 +1604,8 @@ otherwise.
 | `AGENT_WORKFLOW_DYNAMIC_TOOL_RESULT_BUDGET_CHARS` | Tool-result budget for dynamic generated tasks (static stages keep their spec budgets). `0` or a negative value disables it. | `320000` |
 | `AGENT_WORKFLOW_TOOL_EXPOSURE` | Pi host only: `deferred` registers the `aw_*` tools with deferred exposure, so they stay out of every model request until Pi's `tool_search` loads them (enable it with `"defaultTools": ["+tool_search"]`). Any other value: normal registration. The `/aw` command and the host MCP server are unaffected (Claude Code already loads MCP tool schemas on demand). | unset (normal) |
 
-`PI_CODING_AGENT_DIR` locates Pi's `web-search.json` for web-tool diagnostics and the confirmed
-`doctor --fix` action. It does not add workflow or agent discovery roots. Executor CLIs keep their
+`PI_CODING_AGENT_DIR` locates Pi's `web-search.json` for web-tool diagnostics and SDK
+`applyDoctorFix` (the caller must obtain consent). It does not add workflow or agent discovery roots. Executor CLIs keep their
 own variables (`CODEX_HOME`, `ANTHROPIC_API_KEY`, …); see [executors.md](https://github.com/AgwaB/agent-workflow/blob/main/docs/executors.md).
 
 ### Operational limits
@@ -1640,7 +1657,7 @@ Defined but inactive (they enable no behavior): `AGENT_WORKFLOW_CACHE_SHAPE_METR
 
 | Variable | What it is |
 |---|---|
-| `AGENT_WORKFLOW_ROLE` | Process role: `supervisor` (default), `worker`, `disabled`. Workers get `worker`; `worker`/`disabled` processes may only `help`/`validate` and the Pi host registers no tools. |
+| `AGENT_WORKFLOW_ROLE` | Process role: `supervisor` (default), `worker`, `disabled`. Workers get `worker`; `worker`/`disabled` processes retain SDK help/validation and read-only board access; the eight named CLI/Pi actions are refused and the Pi host registers no agent tools. |
 | `AGENT_WORKFLOW_HOST_CONTEXT` | JSON host context (`version`, `cwd`, `homeDir`, `projectTrusted`) passed to headless children. |
 | `AGENT_WORKFLOW_PARENT_WORKER_CWD`, `AGENT_WORKFLOW_PARENT_WORKER_RUNS_DIR`, `AGENT_WORKFLOW_PARENT_WORKER_RUN_ID`, `AGENT_WORKFLOW_PARENT_WORKER_ATTEMPT_ID` | Identify the parent runtime attempt of a nested workflow so child events and usage are recorded on it. |
 | `AGENT_WORKFLOW_DURABLE_WORKER_BINDING_JSON` | Barrier binding handed to a durable worker. |

@@ -1,6 +1,6 @@
 # workflow-guide scaffolds
 
-Validated starter bundles for `workflow-guide` authoring. Copy and adapt the closest scaffold, or use a scaffold's documented provider-free initializer when the caller has already fixed the supported inputs. Then run `agent-workflow validate` (or `/aw validate` in Pi) before use.
+Validated starter bundles for `workflow-guide` authoring. Copy and adapt the closest scaffold, or use a scaffold's documented provider-free initializer when the caller has already fixed the supported inputs. Then validate with MCP `workflow_validate {workflow}` or SDK `validateWorkflowAction(ctx, {workflow})` before use.
 
 These scaffolds are skill resources, not bundled starter workflows. Do not run them directly as product workflows without adapting or initializing the runtime contract and reviewing its prompts, schemas, agents, and tool policy.
 
@@ -39,7 +39,7 @@ Then initialize a fresh or empty bundle directory without any model/provider cal
 node skills/workflow-guide/scaffolds/fixed-inventory/initialize.mjs binding.json .agent-workflow/workflows/proposal-questions
 ```
 
-The initializer accepts only `name`, optional `description`, and 1–8 exact `{id,path}` rows; rejects unknown fields, duplicate/unsafe IDs, absolute or escaping paths, a symlink binding file or destination entry, and nonempty destinations; and uses exclusive file creation. Item `path` values are resolved later from the workflow run's working directory, not from the binding file or generated bundle. Within one installed scaffold revision, identical bindings produce byte-identical bundle files. It does not execute the generated workflow, inspect document contents, choose stakeholders, or establish that model output is correct. Review the binding and generated `spec.json`, confirm the `scout` agent and `read` tool ceiling fit, then run `agent-workflow validate .agent-workflow/workflows/proposal-questions/spec.json`. Use a model planning/discovery stage instead when the inventory is unknown or must be inferred. These checks are no-clobber hygiene, not an OS sandbox against a concurrently racing same-user process.
+The initializer accepts only `name`, optional `description`, and 1–8 exact `{id,path}` rows; rejects unknown fields, duplicate/unsafe IDs, absolute or escaping paths, a symlink binding file or destination entry, and nonempty destinations; and uses exclusive file creation. Item `path` values are resolved later from the workflow run's working directory, not from the binding file or generated bundle. Within one installed scaffold revision, identical bindings produce byte-identical bundle files. It does not execute the generated workflow, inspect document contents, choose stakeholders, or establish that model output is correct. Review the binding and generated `spec.json`, confirm the `scout` agent and `read` tool ceiling fit, then use MCP `workflow_validate {workflow: ".agent-workflow/workflows/proposal-questions/spec.json"}` or SDK `validateWorkflowAction` for that path. Use a model planning/discovery stage instead when the inventory is unknown or must be inferred. These checks are no-clobber hygiene, not an OS sandbox against a concurrently racing same-user process.
 
 ## Copy pattern
 
@@ -58,8 +58,16 @@ Then edit:
 
 Validate:
 
-```text
-agent-workflow validate .agent-workflow/workflows/my-workflow/spec.json
+```js
+import { validateWorkflowAction } from "@agwab/agent-workflow/hosts/api";
+const checked = await validateWorkflowAction(
+  { cwd: process.cwd(), host: "generic" },
+  { workflow: ".agent-workflow/workflows/my-workflow/spec.json" },
+);
+console.log(checked.text);
 ```
+
+Or call MCP `workflow_validate` with the same workflow path. Pi's four agent tools have no
+validation tool; use the exported SDK when MCP validation is unavailable.
 
 Resolve every error and warning before running or handing off.

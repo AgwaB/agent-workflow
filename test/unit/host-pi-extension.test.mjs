@@ -209,6 +209,10 @@ test("registration: /aw command, four aw_* tools with executor-neutral schemas, 
 			tool.promptSnippet,
 			...tool.promptGuidelines,
 		].join("\n");
+		assert.doesNotMatch(
+			prose,
+			/\/aw (?:help|validate|check|roles|agents|profile|show|inspect|logs|prune|notices)\b/,
+		);
 	}
 	for (const name of ["aw_run", "aw_dynamic"]) {
 		const props = pi.tools.get(name).parameters.properties;
@@ -242,20 +246,15 @@ test("registration: /aw command, four aw_* tools with executor-neutral schemas, 
 	]);
 });
 
-test("worker role: no agent tools and no notices; /aw help and validate still work", async () => {
+test("worker role: no agent tools and no notices; bare /aw shows help", async () => {
 	const { cwd, env } = await project();
 	const { pi, command } = install({
 		env: { ...env, AGENT_WORKFLOW_ROLE: "worker" },
 	});
 	assert.deepEqual([...pi.tools.keys()], []);
 	const ctx = fakeCtx(cwd);
-	await command.handler("help", ctx);
-	assert.match(lastNote(ctx).message, /^\/aw — agent-workflow in Pi/);
-	await command.handler("validate wf.json", ctx);
-	assert.match(
-		lastNote(ctx).message,
-		/^Workflow spec valid: pi-host-one-stage/,
-	);
+	await command.handler("", ctx);
+	assert.match(lastNote(ctx).message, /^\/aw \[run\]/);
 	await command.handler("list", ctx);
 	assert.equal(lastNote(ctx).type, "error");
 	assert.match(
@@ -264,35 +263,21 @@ test("worker role: no agent tools and no notices; /aw help and validate still wo
 	);
 });
 
-test("/aw catalog actions delegate to the host API and show the handler text", async () => {
+test("/aw list delegates to the host API and bare /aw shows help outside the TUI", async () => {
 	const { cwd, env } = await project();
 	const { calls, command } = install({ env });
 	const ctx = fakeCtx(cwd);
-	const run = async (args) => {
-		const before = calls.length;
-		await command.handler(args, ctx);
-		const made = actionCalls(calls.slice(before));
-		assert.equal(made.length, 1, `${args}: ${made.map((call) => call.name)}`);
-		return made[0];
-	};
+	await command.handler("", ctx);
+	assert.match(lastNote(ctx).message, /\/aw run <workflow> "<task>"/);
+	assert.deepEqual(actionCalls(calls), []);
 
-	await command.handler("help", ctx);
-	assert.match(lastNote(ctx).message, /\/aw run <workflow> <task> \[options\]/);
-	assert.match(lastNote(ctx).message, /aw_list, aw_run, aw_dynamic, aw_wait/);
-	const help = await run("help run");
-	assert.equal(help.name, "helpAction");
-	assert.deepEqual(help.args, ["run"]);
-	assert.match(
-		lastNote(ctx).message,
-		/^Usage: \/aw run <workflow-name-or-path>/,
-	);
-
-	const list = await run("list --query deep --limit 2");
+	await command.handler("list --query deep --limit 2", ctx);
+	const [list] = actionCalls(calls);
+	assert.equal(actionCalls(calls).length, 1);
 	assert.equal(list.name, "listWorkflowsAction");
 	assert.equal(list.args[0].cwd, cwd);
 	assert.equal(list.args[0].env, env);
 	assert.deepEqual(list.args[0].availableModels, []);
-	// Tagged as Pi defaults: the engine applies them only when the run's executor is pi.
 	assert.deepEqual(list.args[0].runtimeDefaults, {
 		model: "anthropic/claude-test",
 		effort: "medium",
@@ -303,107 +288,10 @@ test("/aw catalog actions delegate to the host API and show the handler text", a
 		{ cwd, env },
 		{ query: "deep", limit: 2 },
 	);
-	assert.deepEqual(lastNote(ctx), {
-		message: listed.text,
-		type: "info",
-	});
-
-	const validate = await run("validate wf.json");
-	assert.deepEqual(
-		[validate.name, validate.args[1]],
-		["validateWorkflowAction", { workflow: "wf.json" }],
-	);
-	assert.match(
-		lastNote(ctx).message,
-		/^Workflow spec valid: pi-host-one-stage\nSpec: wf\.json/,
-	);
-	const roles = await run("roles wf.json");
-	assert.deepEqual(
-		[roles.name, roles.args[1]],
-		["workflowRolesAction", { workflow: "wf.json" }],
-	);
-	// /aw check: the launch preflight (run options, task optional).
-	unregister.push(
-		core.registerWorkflowExecutor(
-			workflowFixtureDescriptor({
-				id: "codex",
-				effectLog: join(root, "codex-check.jsonl"),
-				probe: { installed: true, cliVersion: "1.0.0", auth: "ok" },
-			}),
-		),
-	);
-	const check = await run("check wf.json --executor codex --model gpt-6.1-sol");
-	assert.deepEqual(
-		[check.name, check.args[1]],
-		[
-			"checkWorkflowAction",
-			{
-				workflow: "wf.json",
-				task: "preflight check",
-				executor: "codex",
-				model: "gpt-6.1-sol",
-			},
-		],
-	);
-	assert.equal((await run("agents")).name, "listAgentsAction");
-	assert.match(lastNote(ctx).message, /reader/);
-	const showSpec = await run("show wf.json");
-	assert.deepEqual(
-		[showSpec.name, showSpec.args[1]],
-		["showAction", { ref: "wf.json" }],
-	);
-
-	const set = await run(
-		"profile set fast --executor codex --effort low --default",
-	);
-	assert.equal(set.name, "profileAction");
-	assert.deepEqual(set.args[1], {
-		op: "set",
-		name: "fast",
-		values: { executor: "codex", effort: "low" },
-		makeDefault: true,
-	});
-	assert.deepEqual((await run("profile")).args[1], { op: "list" });
-	assert.match(lastNote(ctx).message, /fast/);
-	assert.deepEqual((await run("profile show fast")).args[1], {
-		op: "show",
-		name: "fast",
-	});
-	assert.deepEqual((await run("profile default --clear")).args[1], {
-		op: "default",
-		name: null,
-	});
-	assert.deepEqual((await run("profile delete fast")).args[1], {
-		op: "delete",
-		name: "fast",
-	});
-
-	const notices = await run("notices list");
-	assert.deepEqual(
-		[notices.name, notices.args[1]],
-		["noticesAction", { argv: ["list"] }],
-	);
-	assert.match(lastNote(ctx).message, /No eligible notices/);
-	const prune = await run("prune --keep 3");
-	assert.deepEqual(
-		[prune.name, prune.args[1]],
-		["pruneAction", { argv: ["--keep", "3"] }],
-	);
-
-	for (const [args, pattern] of [
-		["frobnicate", /Unknown \/aw action "frobnicate"/],
-		["validate", /Usage: \/aw validate/],
-		["check", /Usage: \/aw check/],
-		["list --bogus", /Unknown option --bogus/],
-		["supervise --all", /Unknown \/aw action "supervise"/],
-	]) {
-		await command.handler(args, ctx);
-		assert.equal(lastNote(ctx).type, "error", args);
-		assert.match(lastNote(ctx).message, pattern);
-	}
+	assert.deepEqual(lastNote(ctx), { message: listed.text, type: "info" });
 });
 
-test("/aw run, status, show, inspect, resume, stop: delegation with launch options", async () => {
+test("/aw run, status, resume, stop: delegation with launch options", async () => {
 	const { cwd, env } = await project();
 	const { calls, command, pi } = install({ env });
 	const ctx = fakeCtx(cwd);
@@ -441,8 +329,6 @@ test("/aw run, status, show, inspect, resume, stop: delegation with launch optio
 	for (const args of [
 		`status ${runId}`,
 		"status",
-		`show ${runId} --raw`,
-		`inspect ${runId} --failures --results`,
 		`resume ${runId}`,
 		`stop ${runId}`,
 	])
@@ -454,9 +340,7 @@ test("/aw run, status, show, inspect, resume, stop: delegation with launch optio
 	assert.deepEqual(made, [
 		["statusAction", { runId }],
 		["statusAction", {}],
-		["showAction", { ref: runId, raw: true }],
-		["inspectAction", { runId, failures: true, results: true }],
-		["resumeAction", { runId }],
+		["resumeAction", { runId, recoverRunning: true }],
 		["stopAction", { runId }],
 	]);
 	// Run texts carry /aw hints in the Pi host; no core text names a /workflow command.
@@ -698,7 +582,7 @@ test("session start: unfinished-run notice through the host API notices handler,
 	const { cwd, env } = await project();
 	const base = Date.parse("2026-10-20T12:00:00.000Z");
 	let now = base;
-	const { pi, calls, command } = install({ env, now: () => now });
+	const { pi, calls } = install({ env, now: () => now });
 	const start = async (ctx) => {
 		const returned = pi.handlers.get("session_start")[0](
 			{ type: "session_start", reason: "startup" },
@@ -761,12 +645,20 @@ test("session start: unfinished-run notice through the host API notices handler,
 	await start(later);
 	assert.equal(later.notes.length, 1, "re-notified after 6 hours");
 
-	const ackCtx = fakeCtx(cwd);
-	await command.handler(
-		`notices acknowledge ${fresh} --state ${await sha} --reason "known flaky"`,
-		ackCtx,
+	const acknowledgedNotice = await realApi.noticesAction(
+		{ cwd, env },
+		{
+			argv: [
+				"acknowledge",
+				fresh,
+				"--state",
+				await sha,
+				"--reason",
+				"known flaky",
+			],
+		},
 	);
-	assert.equal(lastNote(ackCtx).type, "info", lastNote(ackCtx).message);
+	assert.equal(acknowledgedNotice.outcome, "success", acknowledgedNotice.text);
 	now = base + 20 * 3600_000;
 	const acknowledged = fakeCtx(cwd);
 	await start(acknowledged);

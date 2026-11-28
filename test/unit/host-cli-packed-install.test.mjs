@@ -1,8 +1,8 @@
 // test-tier: integration
 import { stateDir } from "../helpers/state-dir.mjs";
 // New in agent-workflow (WP11a acceptance): the packed tarball installs into a project with no Pi
-// packages and its `agent-workflow` bin works: --help, list, validate of a bundled workflow, and a
-// foreground run plus a detached run + watch of a one-stage workflow against a test executor
+// packages and its `agent-workflow` bin works: --help, list of bundled workflows, and a
+// foreground run plus a detached run + status polling of a one-stage workflow against a test executor
 // registered through the guarded hook (AGENT_WORKFLOW_TEST_EXECUTOR_MODULE +
 // AGENT_WORKFLOW_TEST_EXECUTOR_ACK=test-only). The test executor wraps the installed SDK fake
 // executor: no model or agent-CLI calls. Skips with a reason only when npm is unavailable or the
@@ -86,7 +86,7 @@ function run(command, args, options = {}) {
 	});
 }
 
-test("packed install: agent-workflow bin runs Pi-free (help, list, validate, run, run --detach + watch)", async (t) => {
+test("packed install: agent-workflow bin runs Pi-free (shell help, list, run, run --detach + status)", async (t) => {
 	if (!existsSync(join(root, "dist", "hosts", "cli", "index.js")))
 		assert.fail("dist/hosts/cli is missing; run `npm run build` first");
 	const work = await mkdtemp(join(tmpdir(), "aw-cli-packed-"));
@@ -186,9 +186,20 @@ test("packed install: agent-workflow bin runs Pi-free (help, list, validate, run
 			review.specPath,
 			/node_modules\/@agwab\/agent-workflow\/workflows\/deep-review\/spec\.json$/,
 		);
-		const validate = await aw(["validate", "deep-review"]);
-		assert.equal(validate.code, 0, validate.stderr);
-		assert.match(validate.stdout, /^Workflow spec valid: deep-review/);
+		for (const command of [
+			"help",
+			"validate",
+			"inspect",
+			"watch",
+			"supervise",
+		]) {
+			const rejected = await aw([command, "--help"]);
+			assert.equal(rejected.code, 2, command);
+			assert.ok(
+				rejected.stderr.includes(`Unknown command "${command}"`),
+				rejected.stderr,
+			);
+		}
 
 		await writeFile(
 			join(project, ".agent-workflow", "agents", "reader.md"),
@@ -221,7 +232,7 @@ test("packed install: agent-workflow bin runs Pi-free (help, list, validate, run
 			const runId = /Run: (\S+)/u.exec(foreground.stdout)?.[1];
 			let detail = "";
 			if (runId) {
-				const inspected = await aw(["inspect", runId, "--json"]);
+				const inspected = await aw(["status", runId, "--json"]);
 				try {
 					const tasks = JSON.parse(inspected.stdout).data.run.tasks;
 					detail = JSON.stringify(
@@ -270,9 +281,16 @@ test("packed install: agent-workflow bin runs Pi-free (help, list, validate, run
 		assert.equal(detached.code, 0, detached.stdout + detached.stderr);
 		const launched = JSON.parse(detached.stdout).data;
 		assert.equal(launched.status, "running");
-		const watched = await aw(["watch", launched.runId, "--interval", "1"]);
-		assert.equal(watched.code, 0, watched.stdout + watched.stderr);
-		assert.match(watched.stdout, /Finished: completed/);
+		const completionDeadline = Date.now() + 20_000;
+		for (;;) {
+			const current = await aw(["status", launched.runId, "--json"]);
+			assert.equal(current.code, 0, current.stdout + current.stderr);
+			const status = JSON.parse(current.stdout).data.run.status;
+			if (status === "completed") break;
+			assert.equal(status, "running", current.stdout);
+			assert.ok(Date.now() < completionDeadline, "detached run completes");
+			await new Promise((resolveSleep) => setTimeout(resolveSleep, 100));
+		}
 		const final = await aw(["status", launched.runId, "--json"]);
 		assert.equal(final.code, 0, final.stdout + final.stderr);
 		assert.equal(JSON.parse(final.stdout).data.run.status, "completed");

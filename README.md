@@ -88,7 +88,9 @@ To choose the workflow yourself, name it: `Use deep-review on the current diff, 
 | Terminal | `agent-workflow run deep-review "Review the current diff" --executor claude` |
 
 `auto <task>` picks a workflow for you; `dynamic <task>` plans a one-off one. Every launch prints a link to the
-local dashboard, where you watch the run, read the report and stop it. All commands: [CLI](docs/cli.md).
+local dashboard, where you watch the run, read the report and stop it. The CLI and Pi `/aw` have eight named actions: `list`, `status`, `dashboard`, `run`, `dynamic`,
+`auto`, `stop`, `resume`. Bare Pi `/aw` (or `/aw <run-id>`) opens its TUI run board.
+Shell help/version flags remain available; there is no `help` subcommand. [CLI reference](docs/cli.md).
 
 By default workers run without approval prompts or a sandbox; use
 [`--permission-mode safe`](docs/usage.md#permission-modes) to enforce read-only stages and approvals.
@@ -130,7 +132,7 @@ Stages, helpers and the spec format: [Usage](docs/usage.md#stage-model).
 | Guide | For |
 |---|---|
 | [Usage](docs/usage.md) | Running and writing workflows: stages, profiles, permission modes, bundled workflows |
-| [CLI](docs/cli.md) | Every `agent-workflow` command |
+| [CLI](docs/cli.md) | The eight `agent-workflow` actions and shell help/version flags |
 | [Hosts](docs/hosts.md) | Installing in Claude Code, Codex and Pi; the dashboard |
 | [Executors](docs/executors.md) | How each CLI is driven, and what is verified |
 | [Extending](docs/extending.md) | Writing an executor adapter or another host |

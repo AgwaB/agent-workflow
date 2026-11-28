@@ -28,9 +28,12 @@ const ENTRY = join(repo, "dist", "hosts", "pi", "index.js");
 const PI_BIN = process.env.AGENT_WORKFLOW_PI_BIN;
 
 const PROMPTS = [
-	{ id: "aw-help", message: "/aw help" },
+	{ id: "aw-help", message: "/aw" },
 	{ id: "aw-list", message: "/aw list" },
-	{ id: "aw-validate", message: "/aw validate deep-review" },
+	{ id: "aw-status", message: "/aw status" },
+	{ id: "removed-help", message: "/aw help" },
+	{ id: "removed-validate", message: "/aw validate deep-review" },
+	{ id: "removed-profile", message: "/aw profile set obsolete --executor pi" },
 ];
 
 const ISOLATION_FLAGS = [
@@ -116,7 +119,7 @@ function scrub(records, cwd) {
 	return JSON.parse(text);
 }
 
-function assertTranscript(records) {
+function assertTranscript(records, current = false) {
 	const out = records
 		.filter((entry) => entry.dir === "out")
 		.map((entry) => entry.record);
@@ -128,7 +131,7 @@ function assertTranscript(records) {
 		);
 	const response = (id) =>
 		out.find((record) => record.type === "response" && record.id === id);
-	for (const { id } of PROMPTS) {
+	for (const { id } of current ? PROMPTS : [{ id: "aw-list" }]) {
 		const answer = response(id);
 		assert.ok(answer, id);
 		assert.equal(answer.success, true, id);
@@ -145,26 +148,28 @@ function assertTranscript(records) {
 			.filter((record) => notes.includes(record))
 			.at(-1);
 	};
-	assert.match(noteBefore("aw-help").message, /^\/aw — agent-workflow in Pi\./);
-	assert.doesNotMatch(noteBefore("aw-help").message, /\/aw wait\b/);
-	assert.match(
-		noteBefore("aw-help").message,
-		/aw_list, aw_run, aw_dynamic, aw_wait/,
-	);
 	assert.match(noteBefore("aw-list").message, /(^|\n)deep-review: /);
 	assert.match(noteBefore("aw-list").message, /(^|\n)deep-research: /);
-	assert.match(
-		noteBefore("aw-validate").message,
-		/^Workflow spec valid: deep-review\nSpec: .*workflows\/deep-review\/spec\.json/,
-	);
-	for (const note of notes) assert.equal(note.notifyType, "info");
+	if (current) {
+		assert.match(noteBefore("aw-help").message, /^\/aw \[run\]/);
+		assert.doesNotMatch(
+			noteBefore("aw-help").message,
+			/\/aw (?:help|validate|profile)\b/,
+		);
+		assert.match(noteBefore("aw-status").message, /No .*runs|Runs:/i);
+		for (const id of ["removed-help", "removed-validate", "removed-profile"]) {
+			assert.equal(noteBefore(id).notifyType, "error");
+			assert.match(noteBefore(id).message, /Unknown \/aw action/);
+		}
+	}
+
 	const commands = response("commands").data.commands;
 	const aw = commands.find((command) => command.name === "aw");
 	assert.equal(aw.source, "extension");
 	assert.match(aw.sourceInfo.path, /dist\/hosts\/pi\/index\.js$/);
 }
 
-test("recorded real-Pi RPC transcript: /aw help, list, validate are handled without a model turn", async () => {
+test("historical real-Pi RPC transcript: list and command registration need no model turn", async () => {
 	const lines = (await readFile(FIXTURE, "utf8")).split("\n").filter(Boolean);
 	const records = lines.map((line) => JSON.parse(line));
 	assert.equal(records[0].dir, "meta");
@@ -183,7 +188,7 @@ test("live real-Pi RPC check (AGENT_WORKFLOW_PI_BIN)", {
 			{ id: "commands", type: "get_commands" },
 		];
 		const records = await rpcSession(cwd, [ENTRY], commands);
-		assertTranscript(records);
+		assertTranscript(records, true);
 		if (process.env.AGENT_WORKFLOW_PI_RPC_RECORD === "1") {
 			const version = await new Promise((done) => {
 				const child = spawn(PI_BIN, ["--version"], { env: process.env });

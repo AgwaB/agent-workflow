@@ -19,11 +19,11 @@ import {
 	listProjectWorkflowSettings,
 } from "../../dist/hosts/project-workflow-settings.js";
 import {
+	HostUsageError,
 	previewProjectSettingsRecoveryAction,
 	projectSettingsRecoveryAction,
 	projectSettingsRecoveryRequest,
 } from "../../dist/hosts/api.js";
-import { runAgentWorkflowCli } from "../../dist/hosts/cli/index.js";
 
 async function fixture(t, seed = true) {
 	const root = await realpath(
@@ -69,23 +69,21 @@ async function fixture(t, seed = true) {
 			{ mode: 0o600 },
 		);
 	}
-	const cli = async (args) => {
-		let stdout = "",
-			stderr = "";
-		const code = await runAgentWorkflowCli(
-			["project-settings", ...args, "--json"],
-			{
-				cwd,
-				env,
-				stdout: (s) => {
-					stdout += s;
-				},
-				stderr: (s) => {
-					stderr += s;
-				},
-			},
-		);
-		return { code, out: JSON.parse(stdout), stderr };
+	const recover = async (request) => {
+		try {
+			const preview = await previewProjectSettingsRecoveryAction(ctx, request);
+			const out = await projectSettingsRecoveryAction(ctx, request);
+			return { code: out.ok ? 0 : 1, out, preview: preview.text };
+		} catch (error) {
+			if (error instanceof HostUsageError) return { code: 2 };
+			if (
+				error.code === "PROJECT_WORKFLOW_SETTINGS_CONFLICT" ||
+				error instanceof SyntaxError ||
+				error.message === "No settings store to recover"
+			)
+				return { code: 1 };
+			throw error;
+		}
 	};
 	return {
 		root,
@@ -96,36 +94,36 @@ async function fixture(t, seed = true) {
 		key,
 		otherKey,
 		entry,
-		cli,
+		recover,
 		id: projectId(cwd),
-		tokens: ["--store-epoch", "epoch", "--revision", "revision"],
+		tokens: { storeEpoch: "epoch", revision: "revision" },
 	};
 }
 
-test("project-settings CLI reads are noncreating, exact-key and reject unknown arguments", async (t) => {
+test("project-settings API reads are noncreating, exact-key and reject unknown arguments", async (t) => {
 	const f = await fixture(t, false);
-	const listed = await f.cli(["list"]);
+	const listed = await f.recover({ op: "list" });
 	assert.equal(listed.code, 0);
 	assert.equal(listed.out.data.projectId, f.id);
 	assert.deepEqual(listed.out.data.affected.workflows, {});
 	assert.equal(
-		(await f.cli(["show", "--key", f.key])).out.data.affected.revision,
+		(await f.recover({ op: "show", key: f.key })).out.data.affected.revision,
 		"absent",
 	);
-	assert.equal((await f.cli(["inspect-recovery"])).code, 1);
+	assert.equal((await f.recover({ op: "inspect-recovery" })).code, 1);
 	await assert.rejects(stat(f.env.AGENT_WORKFLOW_HOME), { code: "ENOENT" });
 	for (const args of [
-		["list", "--cwd", f.cwd],
-		["list", "--key", f.key],
-		["show", "--key", "../../outside"],
-		["reset", "--key", f.key, ...f.tokens],
-		["clear-project", "--raw-digest", "bad"],
+		{ op: "list", cwd: f.cwd },
+		{ op: "list", key: f.key },
+		{ op: "show", key: "../../outside" },
+		{ op: "reset", key: f.key, ...f.tokens },
+		{ op: "clear-project", rawDigest: "bad" },
 	])
-		assert.equal((await f.cli(args)).code, 2);
+		assert.equal((await f.recover(args)).code, 2);
 	await assert.rejects(stat(f.env.AGENT_WORKFLOW_HOME), { code: "ENOENT" });
 });
 
-test("CLI selected deletion preserves siblings/shared/other entries and stale CAS preserves bytes", async (t) => {
+test("API selected deletion preserves siblings/shared/other entries and stale CAS preserves bytes", async (t) => {
 	const f = await fixture(t);
 	const shared = join(
 		f.env.AGENT_WORKFLOW_HOME,
@@ -136,26 +134,23 @@ test("CLI selected deletion preserves siblings/shared/other entries and stale CA
 	await mkdir(dirname(shared), { recursive: true });
 	await writeFile(shared, "shared preference sentinel");
 	const before = await readFile(f.file);
-	const args = [
-		"clear-binding",
-		"--key",
-		f.key,
-		"--binding",
-		"slot",
-		"--slot",
-		"orphan",
+	const args = {
+		op: "clear-binding",
+		key: f.key,
+		binding: "slot",
+		slot: "orphan",
 		...f.tokens,
-	];
-	assert.equal((await f.cli(args)).code, 2);
+	};
+	assert.equal((await f.recover(args)).code, 2);
 	assert.equal(
-		(await f.cli([...args, "--confirm-project", "wrong-project"])).code,
+		(await f.recover({ ...args, projectId: "wrong-project" })).code,
 		2,
 	);
 	assert.deepEqual(await readFile(f.file), before);
-	const changed = await f.cli([...args, "--confirm-project", f.id]);
+	const changed = await f.recover({ ...args, projectId: f.id });
 	assert.equal(changed.code, 0);
-	assert.match(changed.stderr, /orphan/);
-	assert.match(changed.stderr, /missing/);
+	assert.match(changed.preview, /orphan/);
+	assert.match(changed.preview, /missing/);
 	const listed = await listProjectWorkflowSettings(f.cwd, { env: f.env });
 	assert.deepEqual(listed.workflows[f.key].intent, {
 		defaults: f.entry.intent.defaults,
@@ -167,21 +162,16 @@ test("CLI selected deletion preserves siblings/shared/other entries and stale CA
 	});
 	assert.equal(await readFile(shared, "utf8"), "shared preference sentinel");
 	const bytes = await readFile(f.file);
-	assert.equal((await f.cli([...args, "--confirm-project", f.id])).code, 1);
+	assert.equal((await f.recover({ ...args, projectId: f.id })).code, 1);
 	assert.deepEqual(await readFile(f.file), bytes);
-	const defaults = await f.cli([
-		"clear-binding",
-		"--key",
-		f.key,
-		"--binding",
-		"defaults",
-		"--store-epoch",
-		listed.storeEpoch,
-		"--revision",
-		listed.workflows[f.key].revision,
-		"--confirm-project",
-		f.id,
-	]);
+	const defaults = await f.recover({
+		op: "clear-binding",
+		key: f.key,
+		binding: "defaults",
+		storeEpoch: listed.storeEpoch,
+		revision: listed.workflows[f.key].revision,
+		projectId: f.id,
+	});
 	assert.equal(defaults.code, 0);
 	assert.deepEqual(
 		(await listProjectWorkflowSettings(f.cwd, { env: f.env })).workflows[f.key]
@@ -190,119 +180,104 @@ test("CLI selected deletion preserves siblings/shared/other entries and stale CA
 	);
 });
 
-test("CLI reset, purge and whole clear are distinct, scoped CAS operations", async (t) => {
+test("API reset, purge and whole clear are distinct, scoped CAS operations", async (t) => {
 	const f = await fixture(t);
-	const listed = (await f.cli(["list"])).out.data.affected;
+	const listed = (await f.recover({ op: "list" })).out.data.affected;
 	assert.equal(
-		(
-			await f.cli([
-				"reset",
-				"--key",
-				f.key,
-				...f.tokens,
-				"--confirm-project",
-				f.id,
-			])
-		).code,
+		(await f.recover({ op: "reset", key: f.key, ...f.tokens, projectId: f.id }))
+			.code,
 		0,
 	);
-	const read = (await f.cli(["show", "--key", f.key])).out.data.affected;
+	const read = (await f.recover({ op: "show", key: f.key })).out.data.affected;
 	assert.deepEqual(read.entry.intent, {});
 	const bytes = await readFile(f.file);
 	assert.equal(
 		(
-			await f.cli([
-				"clear-project",
-				"--store-epoch",
-				listed.storeEpoch,
-				"--raw-digest",
-				listed.rawDigest,
-				"--confirm-project",
-				f.id,
-			])
+			await f.recover({
+				op: "clear-project",
+				storeEpoch: listed.storeEpoch,
+				rawDigest: listed.rawDigest,
+				projectId: f.id,
+			})
 		).code,
 		1,
 	);
 	assert.deepEqual(await readFile(f.file), bytes);
 	assert.equal(
 		(
-			await f.cli([
-				"purge",
-				"--key",
-				f.key,
-				"--store-epoch",
-				read.storeEpoch,
-				"--revision",
-				read.revision,
-				"--confirm-project",
-				f.id,
-			])
+			await f.recover({
+				op: "purge",
+				key: f.key,
+				storeEpoch: read.storeEpoch,
+				revision: read.revision,
+				projectId: f.id,
+			})
 		).code,
 		0,
 	);
-	const current = (await f.cli(["list"])).out.data.affected;
+	const current = (await f.recover({ op: "list" })).out.data.affected;
 	assert.notEqual(current.storeEpoch, read.storeEpoch);
 	assert.equal(current.workflows[f.key], undefined);
 	assert.ok(current.workflows[f.otherKey]);
 	assert.equal(
 		(
-			await f.cli([
-				"clear-project",
-				"--store-epoch",
-				current.storeEpoch,
-				"--raw-digest",
-				current.rawDigest,
-				"--confirm-project",
-				f.id,
-			])
+			await f.recover({
+				op: "clear-project",
+				storeEpoch: current.storeEpoch,
+				rawDigest: current.rawDigest,
+				projectId: f.id,
+			})
 		).code,
 		0,
 	);
-	assert.deepEqual((await f.cli(["list"])).out.data.affected.workflows, {});
+	assert.deepEqual(
+		(await f.recover({ op: "list" })).out.data.affected.workflows,
+		{},
+	);
 });
 
-test("CLI malformed recovery requires inspected digest and preserves exact BOM backup", async (t) => {
+test("API malformed recovery requires inspected digest and preserves exact BOM backup", async (t) => {
 	const f = await fixture(t);
 	const raw = Buffer.from("\ufeff{malformed\n");
 	await writeFile(f.file, raw);
-	assert.equal((await f.cli(["list"])).code, 1);
-	const inspected = (await f.cli(["inspect-recovery"])).out.data.affected;
+	assert.equal((await f.recover({ op: "list" })).code, 1);
+	const inspected = (await f.recover({ op: "inspect-recovery" })).out.data
+		.affected;
 	assert.equal(inspected.malformed, true);
-	const args = ["recover", "--raw-digest", inspected.rawDigest];
-	assert.equal((await f.cli(args)).code, 2);
+	const args = { op: "recover", rawDigest: inspected.rawDigest };
+	assert.equal((await f.recover(args)).code, 2);
 	assert.deepEqual(await readFile(f.file), raw);
 	assert.equal(
 		(
-			await f.cli([
-				"recover",
-				"--raw-digest",
-				"0".repeat(64),
-				"--confirm-project",
-				f.id,
-			])
+			await f.recover({
+				op: "recover",
+				rawDigest: "0".repeat(64),
+				projectId: f.id,
+			})
 		).code,
 		1,
 	);
 	assert.deepEqual(await readFile(f.file), raw);
-	const recovered = await f.cli([...args, "--confirm-project", f.id]);
+	const recovered = await f.recover({ ...args, projectId: f.id });
 	assert.equal(recovered.code, 0);
 	assert.deepEqual(await readFile(recovered.out.data.changed.backupPath), raw);
 	assert.equal(
 		(await stat(recovered.out.data.changed.backupPath)).mode & 0o777,
 		0o600,
 	);
-	assert.deepEqual((await f.cli(["list"])).out.data.affected.workflows, {});
-	const valid = (await f.cli(["inspect-recovery"])).out.data.affected;
+	assert.deepEqual(
+		(await f.recover({ op: "list" })).out.data.affected.workflows,
+		{},
+	);
+	const valid = (await f.recover({ op: "inspect-recovery" })).out.data.affected;
 	const bytes = await readFile(f.file);
 	assert.equal(
 		(
-			await f.cli([
-				"recover",
-				"--raw-digest",
-				valid.rawDigest,
-				"--confirm-project",
-				f.id,
-			])
+			await f.recover({
+				op: "recover",
+				rawDigest: valid.rawDigest,
+				projectId: f.id,
+			})
 		).code,
 		2,
 	);

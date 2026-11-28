@@ -268,8 +268,8 @@ async function buildCompletionMessage(
 		: undefined;
 	const actionRequired = !terminal.terminal;
 	const next = actionRequired
-		? `Inspect: /${AW_COMMAND} inspect ${run.runId} --failures · Resume: /${AW_COMMAND} resume ${run.runId}`
-		: `Open: /${AW_COMMAND} status ${run.runId} · Logs: /${AW_COMMAND} logs ${run.runId}`;
+		? `Status: /${AW_COMMAND} status ${run.runId} · Resume: /${AW_COMMAND} resume ${run.runId}`
+		: `Open: /${AW_COMMAND} status ${run.runId}`;
 	const notice = `Workflow ${run.runId} ${run.status} (${summary.completed}/${summary.total} completed, ${summary.failed} failed, ${summary.interrupted} interrupted).${problem ? `\n${problem}` : ""}\n${next}`;
 	const reports = artifacts.map(
 		(artifact) => `- ${artifact.label}: ${artifact.path}`,

@@ -200,7 +200,7 @@ export function hostMcpInstructions(
 		`2. ${WORKFLOW_RUN_TOOL} {workflow, task} (or ${WORKFLOW_DYNAMIC_TOOL} {task}) starts a run (detached: it keeps going between calls) and returns its runId and a "Dashboard:" link at once. Put both in your next message, the link verbatim: some apps fold tool results, so your message is what the user sees.`,
 		`3. ${WORKFLOW_WAIT_TOOL} {runId} waits at most ${waitBound(waitSliceMs)} per call; call it again while stillRunning is true. terminal=true: finished; actionRequired=true: blocked, report it and use ${WORKFLOW_INSPECT_TOOL}.`,
 		'4. When it finished, quote the result preview and the report paths verbatim (do not re-summarize the report) and give the Dashboard link again. "Workflow finished — verdict: X (report ready)" (verdictGate=true) is the workflow\'s result with a non-passing verdict, not a failure.',
-		`5. There is no completion push. If you stop waiting while it runs (for example a rate-limit backoff, nextRetry), tell the user the runId, what it waits for, the Dashboard link, and that they can ask you again or run \`agent-workflow watch <runId>\`. A line containing "agent-workflow: workflow … finished — …" in a later turn (maybe prefixed by a hook) comes from the completion check: relay it with the report path.`,
+		`5. There is no completion push. If you stop waiting while it runs (for example a rate-limit backoff, nextRetry), tell the user the runId, what it waits for, the Dashboard link, and that they can ask you again or run \`agent-workflow status <runId>\`. A line containing "agent-workflow: workflow … finished — …" in a later turn (maybe prefixed by a hook) comes from the completion check: relay it with the report path.`,
 		`${WORKFLOW_STATUS_TOOL} lists runs or shows one; ${WORKFLOW_LOGS_TOOL} shows a redacted tail of task output; ${WORKFLOW_STOP_TOOL} interrupts a run (cancelling ${WORKFLOW_WAIT_TOOL} only stops waiting); ${WORKFLOW_VALIDATE_TOOL} checks a spec. ${WORKFLOW_SHOW_TOOL}, ${WORKFLOW_ROLES_TOOL}, ${WORKFLOW_AGENTS_TOOL}, ${WORKFLOW_DOCTOR_TOOL} are read-only. ${WORKFLOW_RESUME_TOOL} continues a failed, interrupted or blocked run and ${WORKFLOW_SUPERVISE_TOOL} supervises a running one: both start model calls, so only when the user asks.`,
 		`Choosing a workflow: when the user asks you to pick one for a task, call ${WORKFLOW_AUTO_TOOL} {task}: it classifies once and starts the top recommendation without asking.`,
 		`Changes that need the user's confirmation in an MCP dialog (refused with the terminal command without dialogs): ${CONFIRMED_CHANGES.join("; ")}. ${WORKFLOW_PRUNE_TOOL} without dryRun=false only previews.`,
@@ -804,7 +804,7 @@ export const HOST_MCP_TOOLS: readonly HostMcpToolDefinition[] = [
 	{
 		name: WORKFLOW_SUPERVISE_TOOL,
 		title: "Supervise agent-workflow run",
-		description: `Start a standalone background supervisor (agent-workflow supervise <runId>) for a running agent-workflow run that no live process drives, for example an attached run whose host session ended. The run then continues and makes model calls (cost), so call it only when the user asks. Does nothing when the run is not running or a live supervisor already drives it. Then call ${WORKFLOW_WAIT_TOOL} {runId}.`,
+		description: `Start a standalone background supervisor for a running agent-workflow run that no live process drives, for example an attached run whose host session ended. The run then continues and makes model calls (cost), so call it only when the user asks. Does nothing when the run is not running or a live supervisor already drives it. Then call ${WORKFLOW_WAIT_TOOL} {runId}.`,
 		inputSchema: {
 			type: "object",
 			additionalProperties: false,
@@ -1368,14 +1368,13 @@ function inspectProjection(data: InspectData): Record<string, unknown> {
 	};
 }
 
-/** `workflow_profile` op set: the profile values, the change summary and the CLI flags. */
+/** `workflow_profile` op set: the profile values and the change summary. */
 function profileSetFromArguments(params: Record<string, unknown>): {
 	values: Record<string, unknown>;
 	unset?: string[];
 	makeDefault: boolean;
 	preset?: string;
 	describe: string[];
-	flags: string[];
 } {
 	const stringList = (key: string): string[] | undefined => {
 		const value = params[key];
@@ -1389,7 +1388,6 @@ function profileSetFromArguments(params: Record<string, unknown>): {
 	};
 	const values: Record<string, unknown> = {};
 	const describe: string[] = [];
-	const flags: string[] = [];
 	const executor = optionalString(params, "executor");
 	const model = optionalString(params, "model");
 	const effort = optionalString(params, "effort");
@@ -1398,29 +1396,24 @@ function profileSetFromArguments(params: Record<string, unknown>): {
 	const unset = stringList("unset");
 	if (executor) {
 		values.executor = executor;
-		flags.push("--executor", executor);
 	}
 	if (model) {
 		values.model = model;
-		flags.push("--model", model);
 	}
 	if (effort) {
 		values.effort = hostApi.parseEffortLevel(effort);
-		flags.push("--effort", effort);
 	}
 	if (permission) {
 		values.permissionMode = hostApi.parsePermissionMode(
 			permission,
 			"permissionMode",
 		);
-		flags.push("--permission-mode", permission);
 	}
 	if (strict?.length) {
 		values.strictCapabilities = hostApi.parseCapabilityList(
 			strict.join(","),
 			"strictCapabilities",
 		);
-		flags.push("--strict-capabilities", strict.join(","));
 	}
 	for (const [key, value] of Object.entries(values))
 		describe.push(
@@ -1428,10 +1421,8 @@ function profileSetFromArguments(params: Record<string, unknown>): {
 		);
 	if (unset?.length) {
 		describe.push(`remove: ${unset.join(", ")}`);
-		flags.push("--unset", unset.join(","));
 	}
 	const makeDefault = optionalBoolean(params, "makeDefault") === true;
-	if (makeDefault) flags.push("--default");
 	// WP31: preset and roles.
 	const preset = optionalString(params, "preset");
 	if (preset) {
@@ -1440,7 +1431,6 @@ function profileSetFromArguments(params: Record<string, unknown>): {
 				`preset must be one of ${EXECUTOR_PRESET_IDS.join(", ")}`,
 			);
 		describe.push(`preset: ${preset} (replaces executor and roles)`);
-		flags.push("--preset", preset);
 	}
 	if (params.roles !== undefined) {
 		let roles: ReturnType<typeof parseWorkflowRoleMap>;
@@ -1453,9 +1443,7 @@ function profileSetFromArguments(params: Record<string, unknown>): {
 		}
 		values.roles = roles;
 		for (const [role, assignment] of Object.entries(roles)) {
-			const text = `${assignment.executor ?? ""}:${assignment.model ?? ""}:${assignment.effort ?? ""}`;
 			describe.push(`role ${role}: ${formatRoleAssignment(assignment)}`);
-			flags.push("--role", `${role}=${text.replace(/:+$/, "")}`);
 		}
 	}
 	return {
@@ -1464,7 +1452,6 @@ function profileSetFromArguments(params: Record<string, unknown>): {
 		makeDefault,
 		...(preset ? { preset } : {}),
 		describe,
-		flags,
 	};
 }
 
@@ -1546,7 +1533,7 @@ function waitNext(data: WaitData, waitHint = ""): string {
 		const waitingFor = data.nextRetry
 			? `a scheduled retry at ${data.nextRetry.at}${data.nextRetry.reason ? ` (${data.nextRetry.reason})` : ""}`
 			: "its running tasks";
-		return `${state}${data.nextRetry ? ` nextRetryAt=${data.nextRetry.at}` : ""}\nNext: call ${WORKFLOW_WAIT_TOOL} {"runId":"${data.runId}"} again.${waitHint} If you stop waiting, tell the user the run ${data.runId} is still running and waiting for ${waitingFor}, and that they can ask you again for the result or follow it with agent-workflow watch ${data.runId} in a terminal: there is no completion push to this chat.`;
+		return `${state}${data.nextRetry ? ` nextRetryAt=${data.nextRetry.at}` : ""}\nNext: call ${WORKFLOW_WAIT_TOOL} {"runId":"${data.runId}"} again.${waitHint} If you stop waiting, tell the user the run ${data.runId} is still running and waiting for ${waitingFor}, and that they can ask you again for the result or check it with agent-workflow status ${data.runId} in a terminal: there is no completion push to this chat.`;
 	}
 	if (data.actionRequired)
 		return `${state}\nNext: report the blocker; ${WORKFLOW_INSPECT_TOOL} {"runId":"${data.runId}","failures":true} shows the failed tasks. When the user asks to continue, ${WORKFLOW_RESUME_TOOL} {"runId":"${data.runId}"} resumes it (new model calls; CLI: agent-workflow resume ${data.runId}).`;
@@ -1662,7 +1649,7 @@ export function createHostMcpService(
 
 	/**
 	 * WP28: gate of a changing call. Undefined = the user accepted, go on; otherwise the refusal
-	 * result (no elicitation support → the terminal command; declined, cancelled or failed → nothing
+	 * result (unsupported, declined, cancelled or failed → nothing
 	 * changed).
 	 */
 	const requireConfirmation = async (
@@ -1671,11 +1658,8 @@ export function createHostMcpService(
 			action: HostAction;
 			summary: string;
 			detail?: string | (() => Promise<string>);
-			command: string;
-			cwd: string;
 		},
 	): Promise<HostMcpToolResult | undefined> => {
-		const terminal = `${change.cwd === options.root ? "" : `cd ${shellWord(change.cwd)} && `}${change.command}`;
 		if (
 			!clientSupportsFormElicitation(
 				call.protocolVersion,
@@ -1686,8 +1670,7 @@ export function createHostMcpService(
 				call,
 				change.action,
 				"unsupported",
-				terminal,
-				`Not changed: ${change.summary} needs the user's confirmation, and this MCP client does not support confirmation dialogs (elicitation). The user can run it in a terminal instead:\n  ${terminal}`,
+				`Not changed: ${change.summary} needs the user's confirmation, and this MCP client does not support confirmation dialogs (elicitation). Use a client that supports confirmation.`,
 			);
 		const detail =
 			typeof change.detail === "function"
@@ -1704,7 +1687,6 @@ export function createHostMcpService(
 			call,
 			change.action,
 			answer === "decline" ? "declined" : "cancelled",
-			terminal,
 			`Not changed: the user ${answer === "decline" ? "declined" : "did not confirm"} "${change.summary}". Nothing was changed; do not retry unless the user asks.`,
 		);
 	};
@@ -1713,13 +1695,12 @@ export function createHostMcpService(
 		call: McpToolCallContext,
 		action: HostAction,
 		confirmation: "unsupported" | "declined" | "cancelled",
-		command: string,
 		text: string,
 	): HostMcpToolResult =>
 		finish(
 			call,
 			{ action, ok: false, outcome: "refused", data: undefined, text },
-			{ confirmation, command, changed: false },
+			{ confirmation, changed: false },
 		);
 
 	const finish = <T>(
@@ -1849,12 +1830,8 @@ export function createHostMcpService(
 				if (args[key] !== undefined)
 					throw new UsageError(`${key} is only valid with op workflow-set`);
 		const ctx = await context(args, call);
-		const cli = (words: string[]) =>
-			`agent-workflow profile workflow ${words.map(shellWord).join(" ")}`;
 		let request: hostApi.WorkflowPreferenceRequest;
-		let change:
-			| { summary: string; detail?: string; command: string }
-			| undefined;
+		let change: { summary: string; detail?: string } | undefined;
 		switch (op) {
 			case "workflow-list":
 				request = { op: "list" };
@@ -1883,21 +1860,14 @@ export function createHostMcpService(
 						error instanceof Error ? error.message : String(error),
 					);
 				}
-				const words = ["set", workflow!];
 				const describe: string[] = [];
 				if (profile) {
-					words.push("--profile", profile);
 					describe.push(`profile: ${profile}`);
 				}
 				for (const [role, assignment] of Object.entries(roles ?? {})) {
-					words.push(
-						"--role",
-						`${role}=${`${assignment.executor ?? ""}:${assignment.model ?? ""}:${assignment.effort ?? ""}`.replace(/:+$/, "")}`,
-					);
 					describe.push(`role ${role}: ${formatRoleAssignment(assignment)}`);
 				}
 				if (unset?.length) {
-					words.push("--unset", unset.join(","));
 					describe.push(`remove: ${unset.join(", ")}`);
 				}
 				request = {
@@ -1910,7 +1880,6 @@ export function createHostMcpService(
 				change = {
 					summary: `Save the agent-workflow preference of workflow ${workflow}`,
 					detail: describe.join("\n") || "(no field changes)",
-					command: cli(words),
 				};
 				break;
 			}
@@ -1918,7 +1887,6 @@ export function createHostMcpService(
 				request = { op: "clear", workflow: workflow! };
 				change = {
 					summary: `Clear the agent-workflow preference of workflow ${workflow}`,
-					command: cli(["clear", workflow!]),
 				};
 				break;
 			default:
@@ -1931,7 +1899,6 @@ export function createHostMcpService(
 				action: "profile",
 				...change,
 				detail: `${change.detail ? `${change.detail}\n` : ""}A saved workflow preference applies to every launch of that workflow (CLI, MCP hosts and Pi) of this user.`,
-				cwd: ctx.cwd,
 			});
 			if (refused) return refused;
 		}
@@ -1955,24 +1922,10 @@ export function createHostMcpService(
 				request,
 			);
 			if (preview.data.changing) {
-				const flags: Record<string, string> = {
-					projectId: "--confirm-project",
-					key: "--key",
-					storeEpoch: "--store-epoch",
-					revision: "--revision",
-					rawDigest: "--raw-digest",
-					binding: "--binding",
-					slot: "--slot",
-				};
-				const words = ["agent-workflow", "project-settings", request.op];
-				for (const [key, value] of Object.entries(request))
-					if (key !== "op") words.push(flags[key]!, value);
 				const refused = await requireConfirmation(call, {
 					action: "profile",
 					summary: `Apply project-local settings ${request.op} to ${preview.data.projectId}`,
 					detail: preview.text,
-					command: words.map(shellWord).join(" "),
-					cwd: ctx.cwd,
 				});
 				if (refused) return refused;
 			}
@@ -2369,8 +2322,6 @@ export function createHostMcpService(
 							? `Clear the acknowledgement of the unfinished-run notice for ${runId}`
 							: `Acknowledge (hide) the unfinished-run notice for ${runId}`,
 					detail: `${action === "acknowledge" ? `Reason: ${reason}\n` : ""}Notification only: the run and its resume are unchanged.`,
-					command: `agent-workflow notices ${argv.map(shellWord).join(" ")}`,
-					cwd: ctx.cwd,
 				});
 				if (refused) return refused;
 			}
@@ -2399,14 +2350,6 @@ export function createHostMcpService(
 					summary: `Delete finished agent-workflow runs and stale state in ${ctx.cwd}`,
 					detail: async () =>
 						`Dry run of this prune:\n${(await api.pruneAction(ctx, retention)).text}`,
-					command: [
-						"agent-workflow prune --yes",
-						...(keep === undefined ? [] : [`--keep ${keep}`]),
-						...(olderThanDays === undefined
-							? []
-							: [`--older-than ${olderThanDays}`]),
-					].join(" "),
-					cwd: ctx.cwd,
 				});
 				if (refused) return refused;
 			}
@@ -2446,11 +2389,7 @@ export function createHostMcpService(
 			if ((op === "list" || op === "clear-default" || op === "presets") && name)
 				throw new UsageError(`name is not valid with op ${op}`);
 			let request: hostApi.ProfileRequest;
-			let change:
-				| { summary: string; detail?: string; command: string }
-				| undefined;
-			const cli = (words: string[]) =>
-				`agent-workflow profile ${words.map(shellWord).join(" ")}`;
+			let change: { summary: string; detail?: string } | undefined;
 			switch (op) {
 				case "list":
 					request = { op: "list" };
@@ -2474,7 +2413,6 @@ export function createHostMcpService(
 					change = {
 						summary: `Save the agent-workflow user profile "${name}"${hostApi.isExecutorProfileName(name!) ? ` (the default profile of ${name} stages)` : ""}${set.makeDefault ? " and make it the default" : ""}`,
 						detail: set.describe.join("\n") || "(no field changes)",
-						command: cli(["set", name!, ...set.flags]),
 					};
 					break;
 				}
@@ -2482,21 +2420,18 @@ export function createHostMcpService(
 					request = { op: "delete", name: name! };
 					change = {
 						summary: `Delete the agent-workflow user profile "${name}"`,
-						command: cli(["delete", name!]),
 					};
 					break;
 				case "default":
 					request = { op: "default", name: name! };
 					change = {
 						summary: `Make "${name}" the default agent-workflow user profile`,
-						command: cli(["default", name!]),
 					};
 					break;
 				case "clear-default":
 					request = { op: "default", name: null };
 					change = {
 						summary: "Clear the default agent-workflow user profile",
-						command: cli(["default", "--clear"]),
 					};
 					break;
 				default:
@@ -2510,7 +2445,6 @@ export function createHostMcpService(
 					action: "profile",
 					...change,
 					detail: `${change.detail ? `${change.detail}\n` : ""}Saved user profiles apply to every project of this user.`,
-					cwd: ctx.cwd,
 				});
 				if (refused) return refused;
 			}

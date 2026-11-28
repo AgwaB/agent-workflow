@@ -72,11 +72,11 @@ test("dev output: manifests launch the checkout's server per host; everything el
 		);
 	}
 	assert.equal(codex.mcpServers["agent-workflow"].tool_timeout_sec, 1920);
-	// WP36: the dev completion hook runs the checkout's CLI.
+	// The dev completion hook uses the private launcher, not a public command.
 	const hook = claude.hooks.UserPromptSubmit[0].hooks[0];
 	assert.ok(
 		hook.command.includes(
-			`${process.execPath} ${join(root, "src/hosts/cli/cli.mjs")} notify-check --host claude-code`,
+			`${process.execPath} ${join(root, "src/hosts/cli/service.mjs")} notify-check --host claude-code`,
 		),
 		hook.command,
 	);
@@ -126,7 +126,7 @@ test("dev output: manifests launch the checkout's server per host; everything el
 	};
 	assert.match(
 		claude.experimental.monitors[0].command,
-		/src\/hosts\/cli\/cli\.mjs notify-check --follow --host claude-code --session "\$s"$/,
+		/src\/hosts\/cli\/service\.mjs notify-check --follow --host claude-code --session "\$s"$/,
 	);
 	assert.deepEqual(
 		strip(claude),

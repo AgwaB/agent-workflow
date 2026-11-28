@@ -12,7 +12,7 @@ Use agent-workflow from a conversation or a local browser:
 Node.js 22+ (tested on macOS and Linux) and at least one executor CLI installed and logged in: Claude Code 2.1+,
 Codex 0.159+, Pi 1.1+ or Antigravity ([executors](executors.md)). Each CLI keeps its own login; agent-workflow never
 handles credentials. Install agent-workflow where you type (a host below); the executors need only their login.
-`agent-workflow doctor` shows what is ready.
+MCP `workflow_doctor` (SDK `doctorAction`) shows what is ready; the dashboard's Executors page shows readiness too.
 
 Until the first npm release, the npm-based installs below do not resolve. From a checkout:
 
@@ -171,8 +171,8 @@ Reads return the server's project scope and snapshot under `data.affected`, crea
 without workflow discovery. Use exact stored keys, including orphan entries, not workflow names or
 Run task IDs. Every change first discloses the project, operation, selected key/binding and affected
 values (or raw digest/byte count for malformed recovery). The existing MCP elicitation gate must
-accept; unsupported clients receive the scoped terminal command, and decline/cancel/error changes
-nothing. Request arguments never confer confirmation authority. CAS is checked again after consent;
+accept; unsupported clients are refused, and decline/cancel/error changes nothing. Use a
+client supporting confirmation dialogs or the dashboard's applicable settings controls, not a removed CLI command. Request arguments never confer confirmation authority. CAS is checked again after consent;
 a concurrent edit conflicts without overwriting or retrying.
 
 Selected binding clear removes that whole binding and preserves siblings. Reset retains an empty
@@ -180,8 +180,29 @@ entry; purge removes one entry and rotates the epoch; whole-project clear emptie
 Recovery is distinct: only inspected malformed storage may be replaced, after an exact verified
 private backup. Unsafe/unreadable, invalid UTF-8 and over-16-MiB originals refuse recovery. No shared
 profiles/preferences, other projects or existing Runs are changed, and unrelated invalid intent is
-not silently repaired. See [CLI commands](cli.md#project-local-workflow-settings) and
+not silently repaired. See the [host API](extending.md#host-api) and
 [scope/precedence](usage.md#project-local-workflow-settings).
+
+### Environment diagnostics
+
+MCP `workflow_doctor` or SDK `doctorAction(ctx)` checks the machine without a model call or writes:
+
+- executor installation, CLI version versus the verified version, login state
+  (`ok`/`missing`/`expired`/`unknown`, never credentials), and install/login guidance;
+- the effective default executor and its source, permission-mode default, Node 22+ and home-directory writability;
+- executor default profiles and model/effort per role: built-in values, saved changes, probed-model
+  availability and fallback to each executor CLI's own settings;
+- Pi web-tool installation (`pi list`) and actual registered tools without a model request;
+  missing pi-web-access includes `pi install npm:pi-web-access`, while disabled tools block stages needing them;
+- policy warnings and Codex allow-rule/global-instruction paths and counts, never rule contents;
+- stale project run-index entries, with dashboard/MCP cleanup guidance.
+
+The returned `ok` is true when at least one executor is usable. Review suggested repairs rather
+than treating diagnostics as permission to change configuration. The SDK also exports
+`doctorFixes(data, env?)` and `applyDoctorFix(fix, env?)`: an embedding host must obtain explicit
+user consent before applying a proposed fix. The current Pi fix only enables the named disabled
+web tool in pi-web-access's `web-search.json`; it does not print or replace unrelated configuration.
+MCP `workflow_doctor` itself is read-only and has no fix argument.
 
 ### Tools
 
@@ -216,11 +237,11 @@ Profile operations: `list` (default), `show`, `set`, `delete`, `default`, `clear
 
 Launch options: `executor`, `profile`, `permissionMode` (`free`/`safe`), `allowUnverified` (capability keys), `model`, `effort`, `inputs` (declared workflow inputs), `forceNew`, `detach`.
 
-`detach` defaults to **true**: a standalone `agent-workflow supervise` process (log: `<run dir>/supervise.log`) continues between calls and after the server exits. `detach: false` keeps execution in the server process.
+`detach` defaults to **true**: a standalone supervisor process (log: `<run dir>/supervise.log`) continues between calls and after the server exits. `detach: false` keeps execution in the server process.
 
 An identical active launch returns `outcome: "existing"` and the existing run. A retry while launch is still starting is refused as `DUPLICATE_LAUNCH_IN_PROGRESS`, even after its lease expires. Changed saved profiles count as new launches; `forceNew: true` always starts a new run.
 
-Logs accept only files inside the [state directory](usage.md#where-run-state-lives)'s `.agent-workflow/`; tampered or symlinked paths are refused with a reason. Text, previews and logs redact credentials and Linux/Windows/macOS home paths. Credential headers (`Authorization`, `x-api-key`, `Cookie`, `*-token`, …) are redacted regardless of value length. CLI `logs` and Pi `/aw logs` use the same handler.
+Logs accept only files inside the [state directory](usage.md#where-run-state-lives)'s `.agent-workflow/`; tampered or symlinked paths are refused with a reason. Text, previews and logs redact credentials and Linux/Windows/macOS home paths. Credential headers (`Authorization`, `x-api-key`, `Cookie`, `*-token`, …) are redacted regardless of value length. SDK `logsAction` and dashboard task logs use the same handler.
 
 MCP annotations: list/status/inspect/logs/validate/show/roles/agents/doctor are read-only; run/dynamic/auto/stop/resume/prune/profile are destructive; wait/notices/supervise/dashboard are neither. Dashboard changes local process state, not runs, and uses the stop role gate. `title` requires protocol `2025-06-18`; annotations require `2025-03-26`.
 
@@ -230,7 +251,7 @@ MCP annotations: list/status/inspect/logs/validate/show/roles/agents/doctor are 
 2. Launch with `workflow_run {workflow, task}` or `workflow_dynamic {task}`. Report the run id and the `Dashboard:` link in your own message before waiting; some clients fold tool results.
 3. Follow the launch result's next step. Interactive Claude Code and Codex sessions can receive completion automatically. Otherwise call `workflow_wait {runId}`; leave `timeoutMs` out to use the host's maximum wait. Repeat while `stillRunning` is true. `terminal: true` means finished; `actionRequired: true` means blocked: report it and use `workflow_inspect`.
 4. Quote the authoritative result preview and report paths. A result headed `Workflow finished — verdict: X (report ready)` (`verdictGate: true`, footer `verdict=X`) is a non-passing domain verdict with a report, not a workflow failure. Other failed runs are reported as failures.
-5. If you stop waiting, give the run id, what it is waiting for, and any `nextRetry` time/reason. The user can ask again or use `agent-workflow watch <runId>` or Claude Code's `agent-workflow statusline`.
+5. If you stop waiting, give the run id, what it is waiting for, and any `nextRetry` time/reason. The user can ask again, check `agent-workflow status <runId>`, or follow the dashboard link.
 6. `workflow_resume` and `workflow_supervise` start model calls and incur cost; use them only on request.
 7. When asked to choose a workflow, use `workflow_auto`. It classifies once and starts the top recommendation without asking. Classifier failure starts nothing.
 
@@ -255,7 +276,7 @@ Degradations are recorded and shown without dialogs or chat confirmation. Refusa
 
 Form-capable clients receive one dialog naming the change; prune includes the dry run. `accept` acts. Decline, cancel, client errors or failed requests change nothing: `isError: true`, `outcome: "refused"`, `data: {confirmation: "declined" | "cancelled", command, changed: false}`.
 
-Without form elicitation (including URL-only clients or protocols before `2025-06-18`), changes are refused with `confirmation: "unsupported"` and a terminal command. Read-only calls, prune dry runs, resume and supervise never ask; resume/supervise describe their cost instead.
+Without form elicitation (including URL-only clients or protocols before `2025-06-18`), changes are refused with `confirmation: "unsupported"` and an explanation. Use a client with form elicitation for the change; do not invoke a removed CLI command. Read-only calls, prune dry runs, resume and supervise never ask; resume/supervise describe their cost instead.
 
 #### Codex approval
 
@@ -283,14 +304,14 @@ See [blocked actions](usage.md#blocked-actions) for the counting and attribution
 
 ### Waiting without polling: the Claude Code completion monitor
 
-The Claude Code plugin declares `experimental.monitors` → `run-completion` for interactive sessions, not `-p`. It runs `agent-workflow notify-check --follow --host claude-code --session $CLAUDE_CODE_SESSION_ID`; each output line wakes the idle session. Verified with Claude Code 2.1.318.
+The Claude Code plugin declares `experimental.monitors` → `run-completion` for interactive sessions, not `-p`. A private session-scoped completion helper emits each output line to wake the idle session. Verified with Claude Code 2.1.318. No public helper command is required.
 
 Session links in `.agent-workflow/notify-check/session-<id>.<run>.link` in the
 [state directory](usage.md#where-run-state-lives) scope delivery to the launching session. Launch guidance relies on the monitor only when the session link exists and its monitor stamp is younger than 20 s; otherwise it reports the settled status or directs a wait.
 
 The monitor resolves the project path with `realpath` and a SHA-256 tool, finds its state directory
 via `$AGENT_WORKFLOW_HOME/projects/*-<hash>` (default home `~/.agent-workflow`), and checks every
-2 s for its `.agent-workflow/workflows/`. Without either tool, it leaves discovery to the CLI. For the first run, launch waits up to 5 s for the monitor stamp, except in SDK/print entrypoints (`CLAUDE_CODE_ENTRYPOINT` `sdk-cli`/`sdk-ts`/`sdk-py`) or when the monitor watches another directory. Settled states are reported once through completion-check receipts. The monitor stops when its parent exits. Scripts can use `notify-check --run <id> --follow` to exit when one run settles.
+2 s for its `.agent-workflow/workflows/`. Without either tool, it leaves discovery to the private completion helper. For the first run, launch waits up to 5 s for the monitor stamp, except in SDK/print entrypoints (`CLAUDE_CODE_ENTRYPOINT` `sdk-cli`/`sdk-ts`/`sdk-py`) or when the monitor watches another directory. Settled states are reported once through completion-check receipts. The monitor stops when its parent exits. Agents can use `workflow_wait` to wait for one run to settle.
 
 ### Timeouts
 
@@ -316,7 +337,7 @@ For interactive Codex launches driven by a detached supervisor, turn metadata (`
 
 This works with the plugin or `codex mcp add … --host codex`. `codex exec` still waits; servers registered with another `--host` do not wake Codex. A state already returned by `workflow_wait` is not queued again. The supervisor finds `codex` on PATH; the queue call is killed with SIGKILL after 30 s. Set `AGENT_WORKFLOW_HOST_WAKE=0` in the server environment to disable it.
 
-A foreground CLI run that returns the settled result also claims the global receipt. Read-only `status` and `watch` do not claim it.
+A foreground CLI run that returns the settled result also claims the global receipt. Read-only `status` and dashboard observation do not claim it.
 
 ### The client's roots
 
@@ -350,39 +371,38 @@ In Codex code mode, MCP functions are called inside JavaScript cells, for exampl
 
 Codex names plugin skills `agent-workflow:agent-workflow`, `agent-workflow:aw`, `agent-workflow:workflow-guide`, and `agent-workflow:execution-router`.
 
-### Status line and watch
+### Progress outside Pi
 
-A Claude Code plugin cannot set the main status line. Add this to `~/.claude/settings.json` or a trusted project's `.claude/settings.json`:
-
-```json
-{"statusLine": {"type": "command", "command": "agent-workflow statusline", "refreshInterval": 2}}
-```
-
-Without a global install, use `npx -y --package=@agwab/agent-workflow@<package version> agent-workflow statusline` as the command. It shows active workflow progress and nothing when idle.
-
-For either host, run `agent-workflow watch [runId]` in another terminal pane to see tasks, elapsed time, blockers, and final verdict/report. `--bell` rings when the run ends. Codex's `tui.status_line` accepts only built-in items, not commands. See [CLI feedback commands](cli.md#statusline-watch-notify-check).
+Use the launch's dashboard link for live tasks, elapsed time, blockers and the final report.
+`agent-workflow status [runId]` is the terminal snapshot; MCP hosts can use `workflow_status` or
+`workflow_wait`. Plugin completion delivery is automatic where supported below.
 
 ### Completion check hook
 
-`agent-workflow notify-check` announces newly settled run states once. A state returned by `workflow_wait` is marked seen; receipts live in `.agent-workflow/notify-check/` in the [state directory](usage.md#where-run-state-lives). A `UserPromptSubmit` hook adds its output to the host's context at the user's next message. Interactive session wake mechanisms work without waiting for another prompt; see [completion delivery](#completion-check-hook).
+The plugin's private completion check announces newly settled run states once. A state returned by `workflow_wait` is marked seen; receipts live in `.agent-workflow/notify-check/` in the [state directory](usage.md#where-run-state-lives). A `UserPromptSubmit` hook adds its output to the host's context at the user's next message. Interactive session wake mechanisms work without waiting for another prompt; see [completion delivery](#completion-check-hook).
 
-A whole-project check (not `--run` or `--session`) also adds the [unfinished-run reminder](#unfinished-run-reminders): the same reminder Pi gives at session start, with the host's own commands. A run the same check just announced is not repeated. The plugin hooks pass `--hook`. When there is a reminder, the output is the hook JSON: a one-line summary as `systemMessage`, which Claude Code and Codex show to the user under their message, and everything as `additionalContext` for the model. Otherwise the output is plain text as before.
+A whole-project check also adds the [unfinished-run reminder](#unfinished-run-reminders): the same reminder Pi gives at session start, with the host's own commands. A run the same check just announced is not repeated. When there is a reminder, the output is the hook JSON: a one-line summary as `systemMessage`, which Claude Code and Codex show to the user under their message, and everything as `additionalContext` for the model. Otherwise the output is plain text as before.
+
+Receipts use a baseline plus exclusively created per-state markers, so concurrent checks announce
+one state once. The first check also reports runs settled within the preceding hour. A foreground
+CLI result or MCP/Pi wait that returns a settled state marks it seen; resuming and settling again
+creates a new state. Checks announce at most five runs and defer the rest. Markers for pruned runs
+are removed. The receipt directory must be a real directory inside the state directory's real
+`.agent-workflow/`; symlinked control roots are refused without writes. Receipt checks never drive
+a run or make a model call.
 
 #### Claude Code hook
 
-The plugin includes a `UserPromptSubmit` command hook with a 60 s timeout. It runs this in `$CLAUDE_PROJECT_DIR`:
+The plugin includes a `UserPromptSubmit` hook with a 60 s timeout. It invokes a private
+completion helper in `$CLAUDE_PROJECT_DIR`; no public CLI command or manual setup is needed.
 
-```sh
-npx -y --package=@agwab/agent-workflow@<package version> agent-workflow notify-check --host claude-code --hook
-```
-
-The generated hook skips CLI startup when there are no runs, or when no `run.json` changed since `.agent-workflow/notify-check/hook-claude-code.stamp` and that stamp is less than six hours old (an older stamp lets the reminder repeat). Its shell finds the state directory using `realpath`, a SHA-256 tool and the
+The generated hook skips helper startup when there are no runs, or when no `run.json` changed since `.agent-workflow/notify-check/hook-claude-code.stamp` and that stamp is less than six hours old (an older stamp lets the reminder repeat). Its shell finds the state directory using `realpath`, a SHA-256 tool and the
 `projects/*-<hash>` glob, and only reads state paths; without either tool it leaves the decision
-to the CLI. `notify-check --stamp hook-claude-code` writes the stamp through a contained writer after success. Failed checks or changes during a check are retried at the next prompt. At most 5 runs are announced per check; deferred runs prevent stamping so the next prompt drains the backlog. Errors print nothing and do not fail the prompt.
+to the private helper. The helper writes the stamp through a contained writer after success. Failed checks or changes during a check are retried at the next prompt. At most 5 runs are announced per check; deferred runs prevent stamping so the next prompt drains the backlog. Errors print nothing and do not fail the prompt.
 
 #### Codex hook
 
-The plugin's Codex prompt hook (`scripts/codex-host-command.sh`) does two things. A prompt that is an `aw` command goes to `host-command` alone, since its JSON decision must be the whole output. Any other prompt runs `notify-check --host codex --stamp hook-codex` with the same idle fast path as the Claude Code hook. Codex adds plain stdout as developer context. Interactive Codex sessions also receive supervisor-delivered completions through `codex queue`. Such a completion is marked as reported, so the next prompt does not repeat it. `codex exec` uses waits ([details](#waiting-without-polling-codex-sessions)).
+The plugin's Codex prompt hook (`scripts/codex-host-command.sh`) does two things. A prompt that is an `aw` command goes to the private host-command handler alone, since its JSON decision must be the whole output. Any other prompt runs the private completion check with the same idle fast path as the Claude Code hook. Codex adds plain stdout as developer context. Interactive Codex sessions also receive supervisor-delivered completions through `codex queue`. Such a completion is marked as reported, so the next prompt does not repeat it. `codex exec` uses waits ([details](#waiting-without-polling-codex-sessions)).
 
 The hook's declared command never changes between releases, and only the script's content does, so Codex does not ask to trust it again after an update.
 
@@ -402,10 +422,8 @@ Dismissing a reminder hides it in every host. You can dismiss from:
 
 - the dashboard's "Needs you" (Dismiss on the Overview, × in the sidebar)
 - `workflow_notices {"action":"acknowledge", …}`
-- `/aw notices acknowledge …`
-- `agent-workflow notices acknowledge …`
 
-A dismissal records the run's exact state, so a run that later fails again is reminded again. Show again (or `notices clear`) undoes it. Dismissing never changes the run or its resume.
+A dismissal records the run's exact state, so a run that later fails again is reminded again. Show again (or MCP `workflow_notices` with `action: "clear"`) undoes it. Dismissing never changes the run or its resume.
 
 ### Dashboard opening
 
@@ -455,7 +473,7 @@ The generated completion-hook command uses POSIX shell. Windows `npx.cmd` startu
 
 ## Pi
 
-The Pi extension provides `/aw`, four agent tools, a run board, a profile picker, session-start notices and completion delivery. Pi is the parent agent; workflow workers use the selected executor, profile or default `pi`. Actions use the shared [host API](extending.md#host-api), as do the [CLI](cli.md) and [MCP host](#mcp-server).
+The Pi extension provides `/aw`, four agent tools, a run board, a launch-time profile picker, session-start notices and completion delivery. Pi is the parent agent; workflow workers use the selected executor, profile or default `pi`. Actions use the shared [host API](extending.md#host-api), as do the [CLI](cli.md) and [MCP host](#mcp-server).
 
 ### Pi install
 
@@ -478,29 +496,24 @@ Importing `@agwab/agent-workflow/hosts/pi` outside Pi without its peer raises `P
 
 A Pi session started in the home directory uses `~/.agent-workflow/home-runs` for every action and tool; the home directory itself is not a project.
 
-`/aw help` lists actions; `/aw help <action>` shows shared action help. Text results appear as Pi notifications (stdout/stderr in print/JSON mode); errors are error notifications.
+There are exactly eight named actions: `list`, `status`, `dashboard`, `run`, `dynamic`, `auto`,
+`stop`, `resume`. There is no `help` action. Bare `/aw` opens the run board, never fallback help.
+Text results appear as Pi notifications (stdout/stderr in print/JSON mode); errors are error notifications.
 
 | Command | Behavior |
 |---|---|
-| `/aw`, `/aw <run-id-or-prefix>` | TUI: [board](#board); outside TUI, `/aw` shows help and a bare run id is an unknown action |
-| `help [action]` | Action list or shared action help |
+| `/aw`, `/aw <run-id-or-prefix>` | Open the TUI [board](#board) or one run's stages; requires TUI support |
 | `list [--query T] [--offset N] [--limit N]` | Discover workflows |
-| `validate <workflow>`, `roles <workflow>`, `agents` | Validate a spec, list its roles, or list agents |
-| `profile` | TUI: [profile picker](#profile-picker); otherwise list profiles |
-| `profile list \| show [name] \| set <name> … [--default] \| delete <name> \| default <name> \| default --clear \| presets` | Saved user profiles; CLI options include `--preset` and `--role` |
-| `profile workflow list \| show <workflow> \| set <workflow> … \| clear <workflow>` | Per-workflow preferences applied by every host |
+| `status [run]` | Run status |
+| `dashboard [<run-id-or-prefix>]` | Open this project's view in the user-level [web dashboard](#dashboard) |
 | `run <workflow> <task> [options]` | Launch a named workflow |
 | `dynamic <task> [options]` | Launch a dynamic workflow |
 | `auto <task> [options]` | Classify once and launch the top recommendation without asking, including print/JSON |
-| `dashboard [<run-id-or-prefix>]` | Open this project's view in the user-level [web dashboard](#dashboard) |
-| `status [run]` | Run status |
-| `show <workflow>` / `show <run> [--raw]` | Workflow or run details |
-| `inspect <run> [--failures] [--results]` | Reliability and results |
-| `logs <run> [--task <id>] [--lines N] [--stream output\|stderr\|events\|all]` | Bounded, redacted log tails |
-| `resume <run> [--detach]` | Continue a run |
 | `stop <run>` | Stop a run |
-| `prune [--keep N] [--older-than DAYS] [--yes]` | Prune stored runs |
-| `notices list \| acknowledge <run> --state <sha256> --reason <text> \| clear <run>` | Manage unfinished-run notices |
+| `resume <run> [--detach]` | Continue a run |
+
+Authoring and richer inspection remain available through the [host API](extending.md#host-api),
+[MCP tools](#tools) where exposed, and dashboard capabilities; they are not extra `/aw` actions.
 
 Run options may lead or trail the task; quoted text is literal:
 
@@ -510,7 +523,7 @@ Run options may lead or trail the task; quoted text is literal:
 --input <key=value> (repeatable) --detach --force-new
 ```
 
-`/aw run` returns after launch; the in-process watcher drives the run while Pi lives. Use `/aw status` or `/aw dashboard` to check progress. Agents can still use `aw_wait`. `--detach` starts a standalone supervisor that outlives the session. `supervise` itself is CLI-only (MCP: `workflow_supervise`).
+`/aw run` returns after launch; the in-process watcher drives the run while Pi lives. Use `/aw status` or `/aw dashboard` to check progress. Agents can still use `aw_wait`. `--detach` starts a standalone supervisor that outlives the session. To re-drive a running run with no live driver, use MCP `workflow_supervise` or SDK `superviseDetachedAction`.
 
 Run output names `/aw` follow-up commands. Logs are contained to the [state directory](usage.md#where-run-state-lives)'s `.agent-workflow/` and redact credentials; completion messages use the same redaction.
 
@@ -537,7 +550,7 @@ An identical active launch returns `details.outcome: "existing"`, its `runId`/`d
 
 ### Board
 
-`/aw` opens the run list; `/aw <run-id-or-prefix>` opens that run's stages, pinning a child run otherwise omitted from the list. This requires TUI mode and `ctx.ui.custom`; RPC/print/JSON keep text behavior. The command returns when the board closes.
+`/aw` opens the run list; `/aw <run-id-or-prefix>` opens that run's stages, pinning a child run otherwise omitted from the list. This requires TUI mode and `ctx.ui.custom`; RPC/print/JSON cannot open the board and do not fall back to help. Use `/aw status` or `/aw dashboard` there. The command returns when the board closes.
 
 Navigate runs → stages → tasks → task detail. The list includes all top-level project runs, with progress and executors. The side pane shows id, timing, verdict, report paths, parent-session usage and launch details. Problem tasks appear first. Task details include executor/model/effort, status reason, last message and up to 400 lines each of output, stderr and events.
 
@@ -562,9 +575,11 @@ Reads and actions use only the host API. Resumed runs are tracked for completion
 
 ### Profile picker
 
-`/aw profile` opens the TUI picker; outside TUI it lists profiles. Text operations remain available.
+The TUI launch chooser's **Custom…** entry opens the profile picker. There is no standalone
+profile command; headless profile management uses MCP `workflow_profile` or SDK `profileAction` /
+`workflowPreferenceAction`.
 
-1. Choose scope: a saved user profile for every workflow, or one workflow's saved preference. The launch chooser's `Custom…` skips this step.
+1. The launch chooser's `Custom…` selects that workflow's saved preference scope.
 2. Choose preset (`Codex`, `Codex High`, `Claude`, `Mixed`), saved profile, or `Custom…`. Custom starts from the current choice, otherwise `Codex`. Built-in models/efforts are listed in [usage](usage.md#roles-presets-and-mixed-runs); `pi` is still an executor, not a preset.
 3. Preview executor/model/effort per role: `default`, `planning`, `research-execution`, `synthesis`, `verification`, `final-judgment`, then `agent:<name>`. Missing role entries inherit the default. Warnings show missing/logged-out executors and unknown models (complete model lists cause launch refusal; partial lists only note the mismatch). Below 66 columns, rows stack over two lines.
 4. Edit roles: choose executor (`pi`, `claude`, `codex`), model (executor default, probed list or manual id), effort, or remove the role. Changing executor clears the model. Probes make no model calls; edits write nothing until Save.
@@ -613,7 +628,8 @@ Re-driving does not take over completion delivery: the original audience session
 The host then warns about unfinished top-level failed runs, interrupted runs the user did not stop and blocked runs needing executor decisions. It excludes mock runs, active acknowledgements and runs not updated for 7 days; at most 5 appear. Rendered degraded finals are labeled `failed (final rendered — degraded)`. Malformed acknowledgement sidecars suppress nothing.
 
 Notices repeat after status/update changes, stale acknowledgement or 6 hours. Claude Code and Codex give the same reminder through their prompt hook ([unfinished-run reminders](#unfinished-run-reminders)). State lives in `.agent-workflow/workflows/unfinished-notices.json` in the
-[project state directory](usage.md#where-run-state-lives). Silence a state with `/aw notices acknowledge <run> --state <sha256> --reason <text>`.
+[project state directory](usage.md#where-run-state-lives). Silence a state in dashboard **Needs you**,
+or through MCP `workflow_notices {action: "acknowledge", runId, state, reason}` after confirmation.
 
 ### Status line and completion delivery
 
@@ -647,7 +663,7 @@ The sidecar contains numbers, timestamps, session id and message hashes, never m
 
 ### Process roles
 
-With `AGENT_WORKFLOW_ROLE=worker` or `disabled`, tools and notices are not registered. `/aw help` and `/aw validate` remain available; other actions are refused by the host API.
+With `AGENT_WORKFLOW_ROLE=worker` or `disabled`, tools and notices are not registered. The eight named `/aw` actions are refused by the role gate; the read-only TUI board remains available. SDK/MCP validation and preflight retain their existing role rules.
 
 ### Pi limits
 
@@ -671,7 +687,7 @@ A project opens on its **Overview**: what needs you, what is running, recent res
 
 **Selected Run deletion.** From Run history, choose the secondary **Delete run records…** action in the Run-list **⋯** controls. This deletion-management page lists the current project's records and offers **Back to Run history**. Select exact terminal IDs, then Review selected deletion. All projects requires choosing a project first. Confirmation names the project and IDs, attached logs/reports and actual owned worktree paths, dirty state and unique commits. Deletion can discard owned worktree changes and remove supported engine-owned sessions; unsupported sessions remain. There is no guaranteed recovery or undo. The main checkout, project settings, unselected/active Runs, other projects, auto-router history, global adapter state and launch claims are excluded. The server rechecks the exact selection and digest; 409 retains selection and requires a fresh preview and explicit confirmation. Partial/protected results and retained evidence are shown, not reported as full success. Only the redundant technical preview object is folded; exact IDs, resource paths, dirty/unique-commit facts, protection/errors, session warnings and no-undo scope remain visible.
 
-**Advanced maintenance.** The Overview separately folds broad keep/age cleanup under Advanced maintenance. When more than 50 finished Runs exist, Clean up… previews older records while retaining the newest 50. Unlike selected deletion, this broad action also covers auto-router requests, global executor adapter state and local launch claims. Owned worktrees and supported sessions can be removed; no guaranteed undo. Read-only disables mutations. CLI `prune --keep <N>` offers other policies.
+**Advanced maintenance.** The Overview separately folds broad keep/age cleanup under Advanced maintenance. When more than 50 finished Runs exist, Clean up… previews older records while retaining the newest 50. Unlike selected deletion, this broad action also covers auto-router requests, global executor adapter state and local launch claims. Owned worktrees and supported sessions can be removed; no guaranteed undo. Read-only disables mutations. MCP `workflow_prune {keep: N}` or SDK `pruneAction` offers other policies.
 
 The project's primary sidebar has **Overview, Workflows, Run history**. A separate **Shared settings** footer follows the Run rows (and sits low with a short list), containing only Executors; its settings are user-level across projects and hosts. Run history opens the familiar rich Run rail beside the running/latest eligible Run, with graph, results, logs, timeline and reports (`view=runs`). Views are deep-linkable with `?project=<id>&view=runs|workflows|history|executors`. Legacy `view=profiles` links (including `profile` and `createProfile`) open Executors; `view=history` remains selected deletion management; `view=maintenance` opens Overview. Switching projects keeps the management view. There is no launch form: start runs with `aw run`, `aw dynamic`, `aw auto`, the CLI, MCP or Pi.
 
@@ -679,14 +695,14 @@ The project's primary sidebar has **Overview, Workflows, Run history**. A separa
 |---|---|---|
 | Overview | Selected project (or All projects) | Needs you with Inspect and Dismiss, active/recent results, separate Advanced maintenance |
 | Run history | Selected project | Rich Run rail and observation, Run/task/report links; secondary Run-list ⋯ → Delete run records… opens exact deletion management |
-| Workflows | Selected project | Purpose and routing hints on catalog cards; detail shows a short description, workflow graph and project settings. Valid definitions add no extra section; warnings, blocked permission previews and unreadable-spec errors remain one alert. About, routing tables and Workflow diagnostics (Check, Source, Resolved spec and roles) are deleted from detail. Agent inventory remains available from the list; CLI/API Check is unchanged. |
+| Workflows | Selected project | Purpose and routing hints on catalog cards; detail shows a short description, workflow graph and project settings. Valid definitions add no extra section; warnings, blocked permission previews and unreadable-spec errors remain one alert. About, routing tables and Workflow diagnostics (Check, Source, Resolved spec and roles) are deleted from detail. Agent inventory remains available from the list; MCP/SDK Check is unchanged. |
 | Executors | User level, shared by every project and host | Readiness, actionable failures, installed/tested versions and security warnings. One read-only Permissions line shows the doctor's effective Free/Safe default and its meaning, including on readonly dashboards. Use `--permission-mode safe` to restrict a run. No Permissions column, permission editors or separate Defaults card; the Status line names the default executor. Unusable defaults retain their selecting profile/reason; run-index errors and repair hints remain visible. Executor diagnostics opens provenance, adapter notes and environment information. Refresh refreshes readiness. |
 
-**Project Workflow editor.** Open a catalog source to edit settings for this project's next new Runs. A small accessible spinner reserves editor space during load. On wide screens the graph fills the left and the active settings panel stays in a sticky right column; narrow screens put the active panel above the graph. **All tasks** edits workflow defaults and offers a native **Preset** select: Custom, codex, codex-high, claude, mixed. A preset fills the draft defaults and role-specific authored slots in one step, using server-provided role keys. Unknown roles retain defaults; dynamic templates cannot pin a different executor. Every field stays editable; a draft that no longer exactly matches a preset shows Custom, including after loading saved values. Only the intent is saved, never a preset name. The graph is the only task picker: pointer or keyboard selects every authored inner task/template and announces selection as pressed. Task panels offer **← All tasks** (also Escape) and **Use All tasks settings** / **Custom for this task**. Only Custom shows fields; switching to Custom captures current resolved values without changing the result, while switching back removes only that slot binding from the draft. Groups/controllers/code keep short explanations. Dynamic templates use the actual parent executor and never pin or rebind it. All settings share one full draft. **Save** (primary) and **Discard changes** live in the sticky title row, with a small unsaved indicator and brief feedback; narrow widths wrap at the top. Discard confirms dirty loss and reloads saved settings without deleting them. Initial writable load and meaningful edits automatically calculate without saving or executing. Calculations preserve controls, open pickers, focus and graph camera; failures retain the draft and offer contextual Retry without a loop. Save submits one full snapshot with four CAS tokens; intervening edits remain unsaved and recalculate with the returned revision. Conflicts/refusals preserve the whole draft without automatic overwrite/rebase. Model is a selection-only dropdown that preserves saved raw/unlisted IDs on load and inventory failure. Model/Effort offer **Use baseline settings**, removing only that field while retaining executor/siblings. Explicit executor changes clear a model only if a complete available inventory excludes it and show one short note; listed models and partial/unavailable inventories retain it. Executor offers explicit IDs only and opening the editor pins nothing. Nodes show freshly calculated **model · effort** plus **Custom** when a slot binding exists; stale values vanish until recalculated. Full lineage remains in the task panel, never on nodes. Readonly disables mutations; real errors remain visible. Selection reveals/focuses its panel without moving the camera; background updates never scroll/focus. Escape returns exact graph focus. Shared profiles remain available through CLI, MCP and Pi; project Save never migrates them or changes existing Runs.
+**Project Workflow editor.** Open a catalog source to edit settings for this project's next new Runs. A small accessible spinner reserves editor space during load. On wide screens the graph fills the left and the active settings panel stays in a sticky right column; narrow screens put the active panel above the graph. **All tasks** edits workflow defaults and offers a native **Preset** select: Custom, codex, codex-high, claude, mixed. A preset fills the draft defaults and role-specific authored slots in one step, using server-provided role keys. Unknown roles retain defaults; dynamic templates cannot pin a different executor. Every field stays editable; a draft that no longer exactly matches a preset shows Custom, including after loading saved values. Only the intent is saved, never a preset name. The graph is the only task picker: pointer or keyboard selects every authored inner task/template and announces selection as pressed. Task panels offer **← All tasks** (also Escape) and **Use All tasks settings** / **Custom for this task**. Only Custom shows fields; switching to Custom captures current resolved values without changing the result, while switching back removes only that slot binding from the draft. Groups/controllers/code keep short explanations. Dynamic templates use the actual parent executor and never pin or rebind it. All settings share one full draft. **Save** (primary) and **Discard changes** live in the sticky title row, with a small unsaved indicator and brief feedback; narrow widths wrap at the top. Discard confirms dirty loss and reloads saved settings without deleting them. Initial writable load and meaningful edits automatically calculate without saving or executing. Calculations preserve controls, open pickers, focus and graph camera; failures retain the draft and offer contextual Retry without a loop. Save submits one full snapshot with four CAS tokens; intervening edits remain unsaved and recalculate with the returned revision. Conflicts/refusals preserve the whole draft without automatic overwrite/rebase. Model is a selection-only dropdown that preserves saved raw/unlisted IDs on load and inventory failure. Model/Effort offer **Use baseline settings**, removing only that field while retaining executor/siblings. Explicit executor changes clear a model only if a complete available inventory excludes it and show one short note; listed models and partial/unavailable inventories retain it. Executor offers explicit IDs only and opening the editor pins nothing. Nodes show freshly calculated **model · effort** plus **Custom** when a slot binding exists; stale values vanish until recalculated. Full lineage remains in the task panel, never on nodes. Readonly disables mutations; real errors remain visible. Selection reveals/focuses its panel without moving the camera; background updates never scroll/focus. Escape returns exact graph focus. Shared profiles remain available through MCP, the host API and Pi's launch-time picker; project Save never migrates them or changes existing Runs.
 
-**Shared executor permissions.** Executors is observation-only: Free means workers run without approvals or sandbox; Safe means workers run sandboxed with approvals limited to their tools. The fact line reflects the doctor's effective permission default, not individual saved executor profiles or an existing Run. Use `--permission-mode safe` to restrict a run. Permission mode, strict capabilities and shared profile/default selection remain managed through CLI, MCP and Pi, with no dashboard permission controls or profile-list fetch. Saved profiles, including dotted constraints, are neither modified nor deleted. Shared model/role/preset and workflow-preference authoring remains available through those hosts; project-local model settings use the Workflow editor. Removing dashboard editing does not change precedence or existing Runs.
+**Shared executor permissions.** Executors is observation-only: Free means workers run without approvals or sandbox; Safe means workers run sandboxed with approvals limited to their tools. The fact line reflects the doctor's effective permission default, not individual saved executor profiles or an existing Run. Use `--permission-mode safe` to restrict a run. Permission mode remains a launch option; strict capabilities and shared profile/default selection remain managed through MCP, the host API and Pi's launch-time picker, with no dashboard permission controls or profile-list fetch. Saved profiles, including dotted constraints, are neither modified nor deleted. Shared model/role/preset and workflow-preference authoring remains available through those hosts; project-local model settings use the Workflow editor. Removing dashboard editing does not change precedence or existing Runs.
 
-Empty states explain how to add definitions. Action errors appear inline. The dashboard workflow page has no launch Check form; use CLI/API Check for saved settings or launch overrides.
+Empty states explain how to add definitions. Action errors appear inline. The dashboard workflow page has no launch Check form; use MCP/SDK Check for saved settings or launch overrides.
 
 **Advanced maintenance confirmation rule:** The Overview's folded broad clean-up line calls the shared `pruneAction` in dry-run mode (`keep` 50) through the preview route; the route also takes `olderThanDays`. The shared prune action also previews user-level executor attempt state and stale project launch claims, and Delete cleans those too. The server hashes the complete unredacted preview, project identity and parameters into a SHA-256 digest. Delete sends those same parameters and digest; the server serializes management pruning, recomputes the dry run and only calls `pruneAction` with `yes: true` when the digest matches. A changed preview returns **409**, includes the new preview and deletes nothing. After a mismatch the Overview shows the new list and asks again. Shared prune protections (active runs/leases, retained references, owned sessions, worktrees and evidence) remain authoritative at deletion time, including changes made by another host. Notice acknowledgement requires the listed run-state hash and a reason (the dashboard records "Dismissed in the dashboard"); it changes notifications, never run history or resume authority. Dashboard users are the actors for these confirmed host actions; there are no extra MCP confirmation dialogs.
 

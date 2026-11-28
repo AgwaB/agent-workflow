@@ -304,10 +304,6 @@ test("every tool through the fake client equals the host API and remaining CLI -
 	});
 	assert.deepEqual(validated.structuredContent.data, apiValidate.data);
 	assert.equal(text(validated), apiValidate.text);
-	assert.deepEqual(
-		validated.structuredContent.data,
-		(await cliJson(cwd, env, ["validate", "wf.json"])).json.data,
-	);
 
 	// check: the launch preflight without a run (same data as the host API and the CLI)
 	const checked = await client.call("workflow_check", {
@@ -406,13 +402,8 @@ test("every tool through the fake client equals the host API and remaining CLI -
 			...(task.lastMessage ? { lastMessage: task.lastMessage } : {}),
 		})),
 	});
-	const cliInspect = await cliJson(cwd, env, ["inspect", runId, "--results"]);
-	assert.deepEqual(
-		inspected.structuredContent.data.reliability,
-		cliInspect.json.data.reliability,
-	);
 
-	// logs (WP18b): the host API logs action; equal to the CLI --json data.
+	// Logs remain available through MCP and the host API.
 	const logs = await client.call("workflow_logs", {
 		runId,
 		lines: 5,
@@ -426,19 +417,7 @@ test("every tool through the fake client equals the host API and remaining CLI -
 	});
 	assert.deepEqual(logs.structuredContent.data, apiLogs.data);
 	assert.equal(text(logs), apiLogs.text);
-	assert.deepEqual(
-		logs.structuredContent.data,
-		(
-			await cliJson(cwd, env, [
-				"logs",
-				runId,
-				"--lines",
-				"5",
-				"--stream",
-				"output",
-			])
-		).json.data,
-	);
+
 	const taskLogs = await client.call("workflow_logs", {
 		runId,
 		task: apiLogs.data.tasks[0].specId,

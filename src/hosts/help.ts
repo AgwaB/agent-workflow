@@ -236,46 +236,36 @@ summary as systemMessage, shown to the user, and everything as additionalContext
 	help: `Usage: agent-workflow help [<command>]`,
 };
 
-export const GENERAL_HELP = `agent-workflow — run multi-stage agent workflows on Pi, Codex or Claude Code
+/** The only named actions accepted by the public terminal and Pi commands. */
+export const PUBLIC_COMMANDS = [
+	"list",
+	"status",
+	"dashboard",
+	"run",
+	"dynamic",
+	"auto",
+	"stop",
+	"resume",
+] as const;
 
-Usage: agent-workflow <command> [arguments] [options]
+export function isPublicCommand(
+	command: string,
+): command is (typeof PUBLIC_COMMANDS)[number] {
+	return (PUBLIC_COMMANDS as readonly string[]).includes(command);
+}
 
-Workflows:
-  list                 list discoverable workflows
-  validate <workflow>  validate a workflow spec
-  check <workflow>     launch preflight: executor, tools, models, effort (no run, no model call)
-  rehearse <workflow>  run the real engine with a synthetic worker (no model call, temporary state)
-  new <pattern> <name> create a workflow from a pattern (--list shows them; no model call)
-  roles <workflow>     show compiled role context
-  agents               list agent definitions
-  show <workflow>      print a workflow spec
-  profile ...          manage shared user profiles/preferences
-  project-settings ... inspect/clear/recover project-local workflow settings
+export const GENERAL_HELP = `Usage: agent-workflow <command> [options]
 
-Runs:
-  run <workflow> <task...>   start a workflow (foreground; --detach for background)
-  dynamic <task...>          start a spec-less dynamic workflow
-  auto <task...>             recommend a workflow (asks before one classifier call), start it
-  status [run]               show runs
-  show <run>                 show run details
-  inspect <run>              reliability summary and task results
-  logs <run>                 bounded, redacted tail of task output, stderr and events
-  resume <run>               resume a failed, interrupted or blocked run
-  stop <run>                 stop a run
-  prune                      delete old terminal runs (dry run without --yes)
-  notices ...                acknowledge unfinished-run notices
-  supervise <run>|--all      drive runs from a standalone process
-  dashboard                   local web dashboard (private loopback URL; --readonly available)
-  watch [run]                live terminal view of active runs (read-only)
-  statusline                 one-line run status for a status bar (Claude Code statusLine)
-  notify-check               report runs that finished since the last check (host hooks)
+  list                        List workflows
+  status [run]                Show runs or one run
+  dashboard [--open]          Show the dashboard URL or open it
+  run <workflow> <task...>    Start a named workflow
+  dynamic <task...>           Start without a workflow spec
+  auto <task...>              Choose and start a workflow
+  stop <run>                  Stop a run
+  resume <run>                Continue a run
 
-Setup:
-  doctor                     check executors, logins and the default executor (no model calls)
-
-Common options: --json (one JSON result object), -h/--help (command help), --version.
-Exit codes: 0 success or completed run, 1 failed/blocked/refused/timed out, 2 usage error.
-Run \`agent-workflow help <command>\` for details.`;
+Run \`agent-workflow <command> --help\` for options.`;
 
 /** `help [command]`. */
 export function helpAction(command?: string): HostResult<{ command?: string }> {

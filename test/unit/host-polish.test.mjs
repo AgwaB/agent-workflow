@@ -105,10 +105,8 @@ test("hints: every host gets its own vocabulary, MCP hints name real tools", () 
 		hints.hostCommandHints(undefined).resume("r1"),
 		"agent-workflow resume r1",
 	);
-	assert.equal(
-		hints.hostCommandHints("pi").logs("r1", "t"),
-		"/aw logs r1 --task t",
-	);
+	assert.equal(hints.hostCommandHints("pi").logs, undefined);
+	assert.equal(hints.hostCommandHints("pi").raw, undefined);
 	for (const [host, prefix] of [
 		["cli", "agent-workflow"],
 		["pi", "/aw"],
@@ -118,7 +116,10 @@ test("hints: every host gets its own vocabulary, MCP hints name real tools", () 
 			hints.resultFollowup(h, "r1"),
 			`Check progress: ${prefix} status r1`,
 		);
-		assert.equal(h.recover("r1"), "agent-workflow supervise r1");
+		assert.equal(h.recover("r1"), `${prefix} resume r1`);
+		assert.equal(h.inspectFailures("r1"), `${prefix} status r1`);
+		assert.equal(h.logs, undefined);
+		assert.equal(h.raw, undefined);
 		assert.equal(h.wait, undefined);
 	}
 	for (const host of ["claude-code", "codex", "generic"]) {
@@ -170,8 +171,14 @@ test("status/show/stop/resume/wait texts carry the calling host's hints, never /
 		for (const line of expected)
 			assert.ok(status.includes(line), `${host}: ${status}`);
 		assert.ok(texts[4].includes(expected[0].slice("Open: ".length)), texts[4]);
-		const details = texts[1];
-		assert.match(details, /Logs: /);
+		if (host === "cli" || host === "pi") {
+			for (const text of texts)
+				assert.doesNotMatch(
+					text,
+					/(?:agent-workflow|\/aw) (?:inspect|logs|show|notices|supervise)\b/,
+				);
+			assert.doesNotMatch(texts[1], /Logs: /);
+		} else assert.match(texts[1], /Logs: /);
 	}
 	const resumed = await api.resumeAction({ cwd, env, host: "pi" }, { runId });
 	assert.doesNotMatch(resumed.text, /\/workflow\b/);
@@ -276,7 +283,7 @@ test("stall warning: a run whose only open task waits for a scheduled retry says
 			nowMs,
 			hints.CLI_COMMAND_HINTS,
 		),
-		/possible stall; inspect agent-workflow logs workflow_retry_wait/,
+		/possible stall; inspect agent-workflow status workflow_retry_wait/,
 	);
 	assert.equal(engine.scheduledRetryWait(run, nowMs + 10 * 60_000), undefined);
 });

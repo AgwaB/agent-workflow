@@ -135,7 +135,7 @@ test("plugin skills carry no Pi-only names and the router stays recommendation-o
 	);
 	assert.match(router, /\*\*No execution performed\.\*\*/);
 	const guide = skill("workflow-guide");
-	assert.match(guide, /`workflow_validate` tool/);
+	assert.match(guide, /MCP `workflow_validate/);
 	assert.match(
 		guide,
 		new RegExp(
@@ -230,7 +230,7 @@ test("fix-loop authoring guidance describes the code tester and model-only loop 
 		join(root, "skills/workflow-guide/SKILL.md"),
 		"utf8",
 	);
-	const manual = readFileSync(join(root, "docs/cli.md"), "utf8");
+	const manual = readFileSync(join(root, "docs/extending.md"), "utf8");
 	for (const text of [
 		guide,
 		manual,

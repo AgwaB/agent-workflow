@@ -1,9 +1,9 @@
 // test-tier: integration
-// `agent-workflow new <pattern> <name>`: every generated pattern validates with no warnings and rehearses
+// Retained newAction/rehearseAction authoring APIs: every generated pattern validates with no warnings and rehearses
 // with no findings (N2), the same arguments give byte-identical files (N3), nothing is overwritten without
 // --force, scopes, usage errors, and the structural rules each generated spec must keep. No model, no network.
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync } from "node:fs";
 import {
 	mkdir,
@@ -18,18 +18,15 @@ import {
 import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
 import { after, before, test } from "node:test";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 
-const cli = await import("../../dist/hosts/cli/index.js");
+const api = await import("../../dist/hosts/api.js");
 const { validateJsonSchema } = await import("../../dist/core/json-schema.js");
 const { AUTHORING_PATTERN_IDS, generatePatternFiles } = await import(
 	"../../dist/core/authoring-patterns.js"
 );
 const { controlContract, exampleControl } = await import(
 	"../../dist/core/authoring-contract.js"
-);
-const BIN = fileURLToPath(
-	new URL("../../src/hosts/cli/cli.mjs", import.meta.url),
 );
 
 let root;
@@ -52,17 +49,28 @@ after(async () => {
 	});
 });
 
-async function run(argv, options = {}) {
-	const out = [];
-	const err = [];
-	const code = await cli.runAgentWorkflowCli(argv, {
-		cwd: options.cwd ?? cwd,
-		env: { ...process.env, AGENT_WORKFLOW_HOME: home },
-		stdout: (text) => out.push(text),
-		stderr: (text) => err.push(text),
-		isTTY: false,
-	});
-	return { code, out: out.join(""), err: err.join("") };
+/** Exercise retained authoring APIs directly; these are not public CLI commands. */
+async function invoke(action, request, options = {}) {
+	try {
+		const result = await action(
+			{
+				cwd: options.cwd ?? cwd,
+				env: { ...process.env, AGENT_WORKFLOW_HOME: home },
+			},
+			request,
+		);
+		return {
+			code: result.ok ? 0 : 1,
+			out: options.json ? JSON.stringify(result) : result.text,
+			err: "",
+		};
+	} catch (error) {
+		return {
+			code: error instanceof api.HostUsageError ? 2 : 1,
+			out: "",
+			err: String(error),
+		};
+	}
 }
 
 async function listFiles(dir, prefix = "") {
@@ -125,34 +133,46 @@ function promptOf(stage) {
 	return stage.each?.prompt ?? stage.prompt;
 }
 
-test("--list prints every pattern with a one-line description", async () => {
-	const result = await run(["new", "--list"]);
+test("newAction lists every pattern with a one-line description", async () => {
+	const result = await invoke(api.newAction, { list: true });
 	assert.equal(result.code, 0, result.err);
 	for (const id of AUTHORING_PATTERN_IDS)
 		assert.match(result.out, new RegExp(`^  ${id}\\s+\\S`, "mu"));
-	const json = JSON.parse((await run(["new", "--list", "--json"])).out);
+	const json = JSON.parse(
+		(await invoke(api.newAction, { list: true }, { json: true })).out,
+	);
 	assert.equal(json.action, "new");
 	assert.deepEqual(
 		json.data.patterns.map((pattern) => pattern.id),
 		[...AUTHORING_PATTERN_IDS],
 	);
 	assert.ok(json.data.patterns.every((pattern) => pattern.description));
-	assert.equal((await run(["new", "--list", "single"])).code, 2);
 });
 
 for (const pattern of AUTHORING_PATTERN_IDS) {
 	test(`${pattern}: validates with no warnings and rehearses with no findings (N2)`, async () => {
 		const name = `gen-${pattern}`;
 		const dir = await projectFor(pattern);
-		const here = (argv) => run(argv, { cwd: dir });
-		const created = await here(["new", pattern, name]);
+		const created = await invoke(
+			api.newAction,
+			{ pattern, name },
+			{ cwd: dir },
+		);
 		assert.equal(created.code, 0, created.err + created.out);
 		assert.match(created.out, new RegExp(`Created workflow "${name}"`, "u"));
-		assert.match(created.out, /agent-workflow validate gen-/u);
-		assert.match(created.out, /agent-workflow rehearse gen-/u);
+		assert.doesNotMatch(
+			created.out,
+			/agent-workflow (?:new|validate|rehearse)\b/u,
+		);
 
 		const validated = JSON.parse(
-			(await here(["validate", name, "--json"])).out,
+			(
+				await invoke(
+					api.validateWorkflowAction,
+					{ workflow: name },
+					{ cwd: dir, json: true },
+				)
+			).out,
 		);
 		assert.equal(validated.data.valid, true);
 		assert.deepEqual(validated.data.warnings, []);
@@ -160,13 +180,11 @@ for (const pattern of AUTHORING_PATTERN_IDS) {
 		for (const loop of pattern === "loop-refine" || pattern === "fix-loop"
 			? ["pass", "exhaust"]
 			: ["pass"]) {
-			const rehearsed = await here([
-				"rehearse",
-				name,
-				"--json",
-				"--loop",
-				loop,
-			]);
+			const rehearsed = await invoke(
+				api.rehearseAction,
+				{ workflow: name, loop },
+				{ cwd: dir, json: true },
+			);
 			assert.equal(rehearsed.code, 0, rehearsed.out);
 			const report = JSON.parse(rehearsed.out).data;
 			assert.deepEqual(report.findings, []);
@@ -306,7 +324,11 @@ for (const pattern of AUTHORING_PATTERN_IDS) {
 		const a = await projectFor(pattern, "a-");
 		const b = await projectFor(pattern, "b-");
 		for (const dir of [a, b]) {
-			const result = await run(["new", pattern, "same"], { cwd: dir });
+			const result = await invoke(
+				api.newAction,
+				{ pattern, name: "same" },
+				{ cwd: dir },
+			);
 			assert.equal(result.code, 0, result.err);
 		}
 		const treeA = await readTree(join(a, ".agent-workflow/workflows/same"));
@@ -443,7 +465,13 @@ test("the merge helper sorts findings, dimensions follow the reviewer stage ids,
 	const dir = await mkdtemp(join(root, "merge-"));
 	await mkdir(join(dir, ".agent-workflow"), { recursive: true });
 	assert.equal(
-		(await run(["new", "parallel-review-merge", "m"], { cwd: dir })).code,
+		(
+			await invoke(
+				api.newAction,
+				{ pattern: "parallel-review-merge", name: "m" },
+				{ cwd: dir },
+			)
+		).code,
 		0,
 	);
 	const helper = (
@@ -512,7 +540,13 @@ test("the count helper reconciles ids, not counts: a missing id is listed, an un
 	const dir = await mkdtemp(join(root, "count-"));
 	await mkdir(join(dir, ".agent-workflow"), { recursive: true });
 	assert.equal(
-		(await run(["new", "classify-count", "c"], { cwd: dir })).code,
+		(
+			await invoke(
+				api.newAction,
+				{ pattern: "classify-count", name: "c" },
+				{ cwd: dir },
+			)
+		).code,
 		0,
 	);
 	const helper = (
@@ -561,11 +595,24 @@ test("never overwrites without --force; --force replaces only the pattern's file
 	const dir = await mkdtemp(join(root, "force-"));
 	await mkdir(join(dir, ".agent-workflow"), { recursive: true });
 	const target = join(dir, ".agent-workflow/workflows/f");
-	assert.equal((await run(["new", "single", "f"], { cwd: dir })).code, 0);
+	assert.equal(
+		(
+			await invoke(
+				api.newAction,
+				{ pattern: "single", name: "f" },
+				{ cwd: dir },
+			)
+		).code,
+		0,
+	);
 	await writeFile(join(target, "spec.json"), "edited by the author\n");
 	await writeFile(join(target, "notes.md"), "mine\n");
 
-	const refused = await run(["new", "single", "f"], { cwd: dir });
+	const refused = await invoke(
+		api.newAction,
+		{ pattern: "single", name: "f" },
+		{ cwd: dir },
+	);
 	assert.equal(refused.code, 2);
 	assert.match(refused.err, /Refusing to overwrite existing files/u);
 	assert.match(refused.err, /spec\.json/u);
@@ -576,12 +623,22 @@ test("never overwrites without --force; --force replaces only the pattern's file
 
 	// A different pattern into the same directory is refused too, and writes nothing new.
 	assert.equal(
-		(await run(["new", "foreach-reduce", "f"], { cwd: dir })).code,
+		(
+			await invoke(
+				api.newAction,
+				{ pattern: "foreach-reduce", name: "f" },
+				{ cwd: dir },
+			)
+		).code,
 		2,
 	);
 	assert.equal(existsSync(join(target, "schemas/plan.schema.json")), false);
 
-	const forced = await run(["new", "single", "f", "--force"], { cwd: dir });
+	const forced = await invoke(
+		api.newAction,
+		{ pattern: "single", force: true, name: "f" },
+		{ cwd: dir },
+	);
 	assert.equal(forced.code, 0, forced.err);
 	assert.match(forced.out, /spec\.json \(overwritten\)/u);
 	assert.equal(
@@ -594,20 +651,27 @@ test("never overwrites without --force; --force replaces only the pattern's file
 test("scopes: private (default), shared and global; a higher-priority same name is noted", async () => {
 	const dir = await mkdtemp(join(root, "scope-"));
 	await mkdir(join(dir, ".agent-workflow"), { recursive: true });
-	const priv = await run(["new", "single", "s1"], { cwd: dir });
+	const priv = await invoke(
+		api.newAction,
+		{ pattern: "single", name: "s1" },
+		{ cwd: dir },
+	);
 	assert.equal(priv.code, 0, priv.err);
 	assert.ok(existsSync(join(dir, ".agent-workflow/workflows/s1/spec.json")));
 
-	const shared = await run(["new", "single", "s2", "--scope", "shared"], {
-		cwd: dir,
-	});
+	const shared = await invoke(
+		api.newAction,
+		{ pattern: "single", scope: "shared", name: "s2" },
+		{ cwd: dir },
+	);
 	assert.equal(shared.code, 0, shared.err);
 	assert.ok(existsSync(join(dir, "workflows/s2/spec.json")));
 	assert.match(shared.out, /scope shared/u);
 
-	const global = await run(
-		["new", "single", "s3", "--scope=global", "--json"],
-		{ cwd: dir },
+	const global = await invoke(
+		api.newAction,
+		{ pattern: "single", scope: "global", name: "s3" },
+		{ cwd: dir, json: true },
 	);
 	assert.equal(global.code, 0, global.err);
 	const data = JSON.parse(global.out).data;
@@ -618,14 +682,22 @@ test("scopes: private (default), shared and global; a higher-priority same name 
 	assert.equal(data.nextSteps.length, 5);
 
 	// The same name in the shared scope shadows a private workflow: say so.
-	const shadow = await run(["new", "single", "s2"], { cwd: dir });
+	const shadow = await invoke(
+		api.newAction,
+		{ pattern: "single", name: "s2" },
+		{ cwd: dir },
+	);
 	assert.equal(shadow.code, 0, shadow.err);
 	assert.match(
 		shadow.out,
 		/Note: workflows\/s2 \(project-shared\) has the same name and takes priority/u,
 	);
 	// A created project-private workflow is found by name from the project.
-	const validated = await run(["validate", "s1"], { cwd: dir });
+	const validated = await invoke(
+		api.validateWorkflowAction,
+		{ workflow: "s1" },
+		{ cwd: dir },
+	);
 	assert.equal(validated.code, 0, validated.err);
 });
 
@@ -635,13 +707,21 @@ test("symlinks and a flat <name>.json are refused before anything is written", a
 	await mkdir(workflows, { recursive: true });
 	const outside = await mkdtemp(join(root, "outside-"));
 	await symlink(outside, join(workflows, "linked"));
-	const linked = await run(["new", "single", "linked"], { cwd: dir });
+	const linked = await invoke(
+		api.newAction,
+		{ pattern: "single", name: "linked" },
+		{ cwd: dir },
+	);
 	assert.equal(linked.code, 2);
 	assert.match(linked.err, /is a symlink/u);
 	assert.deepEqual(await readdir(outside), []);
 
 	await writeFile(join(workflows, "flat.json"), "{}");
-	const flat = await run(["new", "single", "flat"], { cwd: dir });
+	const flat = await invoke(
+		api.newAction,
+		{ pattern: "single", name: "flat" },
+		{ cwd: dir },
+	);
 	assert.equal(flat.code, 2);
 	assert.match(flat.err, /flat\.json already exists/u);
 	assert.equal(existsSync(join(workflows, "flat")), false);
@@ -649,7 +729,11 @@ test("symlinks and a flat <name>.json are refused before anything is written", a
 	await mkdir(join(workflows, "sub/schemas"), { recursive: true });
 	await rm(join(workflows, "sub/schemas"), { recursive: true });
 	await symlink(outside, join(workflows, "sub/schemas"));
-	const sub = await run(["new", "single", "sub"], { cwd: dir });
+	const sub = await invoke(
+		api.newAction,
+		{ pattern: "single", name: "sub" },
+		{ cwd: dir },
+	);
 	assert.equal(sub.code, 2);
 	assert.match(sub.err, /schemas is a symlink/u);
 	assert.deepEqual(await readdir(outside), []);
@@ -661,71 +745,36 @@ test("symlinks and a flat <name>.json are refused before anything is written", a
 		join(outside, "target.json"),
 		join(workflows, "fileLink/spec.json"),
 	);
-	const fileLink = await run(["new", "single", "fileLink", "--force"], {
-		cwd: dir,
-	});
+	const fileLink = await invoke(
+		api.newAction,
+		{ pattern: "single", force: true, name: "fileLink" },
+		{ cwd: dir },
+	);
 	assert.equal(fileLink.code, 2);
 	assert.equal(await readFile(join(outside, "target.json"), "utf8"), "keep");
 });
 
-test("usage errors exit 2 and write nothing", async () => {
+test("newAction rejects invalid requests and writes nothing", async () => {
 	const dir = await mkdtemp(join(root, "usage-"));
 	await mkdir(join(dir, ".agent-workflow"), { recursive: true });
-	for (const argv of [
-		["new"],
-		["new", "single"],
-		["new", "nope", "x"],
-		["new", "single", "bad/name"],
-		["new", "single", ".hidden"],
-		["new", "single", "x", "y"],
-		["new", "single", "x", "--scope", "everywhere"],
-		["new", "single", "x", "--force", "--force"],
-		["new", "single", "x", "--bogus"],
+	for (const request of [
+		{},
+		{ pattern: "single" },
+		{ pattern: "nope", name: "x" },
+		{ pattern: "single", name: "bad/name" },
+		{ pattern: "single", name: ".hidden" },
+		{ pattern: "single", name: "x", scope: "everywhere" },
 	]) {
-		const result = await run(argv, { cwd: dir });
-		assert.equal(
-			result.code,
-			2,
-			`${argv.join(" ")}: ${result.out}${result.err}`,
+		await assert.rejects(
+			api.newAction(
+				{ cwd: dir, env: { ...process.env, AGENT_WORKFLOW_HOME: home } },
+				request,
+			),
+			api.HostUsageError,
 		);
 	}
 	assert.equal(existsSync(join(dir, ".agent-workflow/workflows")), false);
 	assert.equal(existsSync(join(dir, "workflows")), false);
-	const help = await run(["new", "--help"], { cwd: dir });
-	assert.equal(help.code, 0);
-	assert.match(help.out, /agent-workflow new <pattern> <name>/u);
-	assert.match(
-		(await run(["help"], { cwd: dir })).out,
-		/new <pattern> <name>/u,
-	);
-});
-
-test("the real bin lists patterns and creates a bundle", async () => {
-	const dir = await mkdtemp(join(root, "bin-"));
-	await mkdir(join(dir, ".agent-workflow"), { recursive: true });
-	const env = { ...process.env, AGENT_WORKFLOW_HOME: home };
-	const listed = spawnSync(process.execPath, [BIN, "new", "--list"], {
-		cwd: dir,
-		env,
-		encoding: "utf8",
-	});
-	assert.equal(listed.status, 0, listed.stderr);
-	assert.match(listed.stdout, /classify-count/u);
-	const made = spawnSync(
-		process.execPath,
-		[BIN, "new", "loop-refine", "bin-loop"],
-		{ cwd: dir, env, encoding: "utf8" },
-	);
-	assert.equal(made.status, 0, made.stderr);
-	assert.ok(
-		existsSync(join(dir, ".agent-workflow/workflows/bin-loop/spec.json")),
-	);
-	const again = spawnSync(
-		process.execPath,
-		[BIN, "new", "loop-refine", "bin-loop"],
-		{ cwd: dir, env, encoding: "utf8" },
-	);
-	assert.equal(again.status, 2);
 });
 
 test("the generated contract and example come from the schema and refuse a value the schema rejects", () => {
@@ -769,7 +818,13 @@ test("the count helper reports duplicate loaded ids and keeps classified + missi
 	const dir = await mkdtemp(join(root, "dup-"));
 	await mkdir(join(dir, ".agent-workflow"), { recursive: true });
 	assert.equal(
-		(await run(["new", "classify-count", "d"], { cwd: dir })).code,
+		(
+			await invoke(
+				api.newAction,
+				{ pattern: "classify-count", name: "d" },
+				{ cwd: dir },
+			)
+		).code,
 		0,
 	);
 	const helper = (
@@ -834,7 +889,11 @@ test("Windows-reserved workflow names are a usage error, any case, with or witho
 		"con.txt",
 		"NUL.v2",
 	]) {
-		const result = await run(["new", "single", name], { cwd: dir });
+		const result = await invoke(
+			api.newAction,
+			{ pattern: "single", name },
+			{ cwd: dir },
+		);
 		assert.equal(result.code, 2, `${name}: ${result.out}${result.err}`);
 		assert.match(result.err, /reserved/iu);
 	}
@@ -848,7 +907,8 @@ test("Windows-reserved workflow names are a usage error, any case, with or witho
 		"con-1",
 	]) {
 		assert.equal(
-			(await run(["new", "single", name], { cwd: dir })).code,
+			(await invoke(api.newAction, { pattern: "single", name }, { cwd: dir }))
+				.code,
 			0,
 			name,
 		);
@@ -868,7 +928,11 @@ test("a write failing part-way leaves nothing behind (all-or-nothing)", {
 	await mkdir(join(target, "helpers"), { recursive: true });
 	chmodSync(join(target, "helpers"), 0o555);
 	try {
-		const failed = await run(["new", "classify-count", "p"], { cwd: dir });
+		const failed = await invoke(
+			api.newAction,
+			{ pattern: "classify-count", name: "p" },
+			{ cwd: dir },
+		);
 		assert.notEqual(failed.code, 0, failed.out);
 		assert.deepEqual(await listFiles(target), []);
 		assert.deepEqual(
@@ -884,7 +948,11 @@ test("a write failing part-way leaves nothing behind (all-or-nothing)", {
 	} finally {
 		chmodSync(join(target, "helpers"), 0o755);
 	}
-	const ok = await run(["new", "classify-count", "p"], { cwd: dir });
+	const ok = await invoke(
+		api.newAction,
+		{ pattern: "classify-count", name: "p" },
+		{ cwd: dir },
+	);
 	assert.equal(ok.code, 0, ok.err);
 	assert.deepEqual((await readdir(workflows)).sort(), ["p"]);
 });
@@ -896,7 +964,13 @@ test("a failing --force restores the files it had already replaced", {
 	await mkdir(join(dir, ".agent-workflow"), { recursive: true });
 	const target = join(dir, ".agent-workflow/workflows/q");
 	assert.equal(
-		(await run(["new", "classify-count", "q"], { cwd: dir })).code,
+		(
+			await invoke(
+				api.newAction,
+				{ pattern: "classify-count", name: "q" },
+				{ cwd: dir },
+			)
+		).code,
 		0,
 	);
 	await writeFile(join(target, "spec.json"), "edited by the author\n");
@@ -904,9 +978,11 @@ test("a failing --force restores the files it had already replaced", {
 	const before = await readTree(target);
 	chmodSync(join(target, "helpers"), 0o555);
 	try {
-		const failed = await run(["new", "classify-count", "q", "--force"], {
-			cwd: dir,
-		});
+		const failed = await invoke(
+			api.newAction,
+			{ pattern: "classify-count", force: true, name: "q" },
+			{ cwd: dir },
+		);
 		assert.notEqual(failed.code, 0, failed.out);
 	} finally {
 		chmodSync(join(target, "helpers"), 0o755);
@@ -936,7 +1012,10 @@ function git(dir, ...args) {
 
 async function withHelper(pattern, name, helperFile) {
 	const dir = await projectFor(pattern, `${pattern}-`);
-	assert.equal((await run(["new", pattern, name], { cwd: dir })).code, 0);
+	assert.equal(
+		(await invoke(api.newAction, { pattern, name }, { cwd: dir })).code,
+		0,
+	);
 	const bundle = join(dir, ".agent-workflow/workflows", name);
 	const module = await import(
 		`${pathToFileURL(join(bundle, "helpers", helperFile)).href}?${Math.random()}`
@@ -946,7 +1025,11 @@ async function withHelper(pattern, name, helperFile) {
 
 test("write-verify: the writer is write-capable in a worktree, has a bundle-local agent, and nothing merges", async () => {
 	const dir = await projectFor("write-verify", "wv-shape-");
-	const created = await run(["new", "write-verify", "wv.shape"], { cwd: dir });
+	const created = await invoke(
+		api.newAction,
+		{ pattern: "write-verify", name: "wv.shape" },
+		{ cwd: dir },
+	);
 	assert.equal(created.code, 0, created.err);
 	const spec = JSON.parse(
 		await readFile(
@@ -977,7 +1060,11 @@ test("write-verify: the writer is write-capable in a worktree, has a bundle-loca
 	// No merge, no commit instruction anywhere.
 	assert.match(agent, /Never commit, stage, push/u);
 	assert.equal(JSON.stringify(spec).includes("merge"), false);
-	const listed = await run(["agents", "--json"], { cwd: dir });
+	const listed = await invoke(
+		api.listAgentsAction,
+		{},
+		{ cwd: dir, json: true },
+	);
 	assert.match(listed.out, /wv-shape-writer/u);
 });
 
@@ -985,20 +1072,21 @@ test("write-verify: the agent follows the scope and is never overwritten without
 	const dir = await projectFor("write-verify", "wv-scope-");
 	const agentFile = join(dir, ".agent-workflow/agents/wv-writer.md");
 	const globalAgent = join(home, "agents/wvg-writer.md");
-	const shared = await run(["new", "write-verify", "wv", "--scope", "shared"], {
-		cwd: dir,
-	});
+	const shared = await invoke(
+		api.newAction,
+		{ pattern: "write-verify", scope: "shared", name: "wv" },
+		{ cwd: dir },
+	);
 	assert.equal(shared.code, 0, shared.err);
 	assert.ok(existsSync(join(dir, "workflows/wv/spec.json")));
 	assert.ok(existsSync(agentFile));
 	assert.match(shared.out, /the writer agent is project-private/u);
 	const mine = "my edited agent\n";
 	await writeFile(agentFile, mine);
-	const refused = await run(
-		["new", "write-verify", "wv", "--scope", "shared"],
-		{
-			cwd: dir,
-		},
+	const refused = await invoke(
+		api.newAction,
+		{ pattern: "write-verify", scope: "shared", name: "wv" },
+		{ cwd: dir },
 	);
 	assert.equal(refused.code, 2);
 	assert.match(refused.err, /agents\/wv-writer\.md/u);
@@ -1006,32 +1094,42 @@ test("write-verify: the agent follows the scope and is never overwritten without
 	// A foreign agent alone blocks the whole call: nothing else is written for a new name.
 	await mkdir(join(dir, ".agent-workflow/agents"), { recursive: true });
 	await writeFile(join(dir, ".agent-workflow/agents/z-writer.md"), mine);
-	const blocked = await run(["new", "write-verify", "z"], { cwd: dir });
+	const blocked = await invoke(
+		api.newAction,
+		{ pattern: "write-verify", name: "z" },
+		{ cwd: dir },
+	);
 	assert.equal(blocked.code, 2);
 	assert.equal(
 		existsSync(join(dir, ".agent-workflow/workflows/z")),
 		false,
 		"nothing written when the agent file is refused",
 	);
-	const forced = await run(
-		["new", "write-verify", "wv", "--scope", "shared", "--force"],
+	const forced = await invoke(
+		api.newAction,
+		{ pattern: "write-verify", scope: "shared", force: true, name: "wv" },
 		{ cwd: dir },
 	);
 	assert.equal(forced.code, 0, forced.err);
 	assert.notEqual(await readFile(agentFile, "utf8"), mine);
 	assert.match(forced.out, /\(agent, overwritten\)/u);
 	// Global scope: the user's agents directory.
-	const global = await run(
-		["new", "write-verify", "wvg", "--scope", "global"],
-		{
-			cwd: dir,
-		},
+	const global = await invoke(
+		api.newAction,
+		{ pattern: "write-verify", scope: "global", name: "wvg" },
+		{ cwd: dir },
 	);
 	assert.equal(global.code, 0, global.err);
 	assert.ok(existsSync(globalAgent));
 	assert.equal(
 		JSON.parse(
-			(await run(["new", "write-verify", "wvj", "--json"], { cwd: dir })).out,
+			(
+				await invoke(
+					api.newAction,
+					{ pattern: "write-verify", name: "wvj" },
+					{ cwd: dir, json: true },
+				)
+			).out,
 		).data.agentFiles[0],
 		join(dir, ".agent-workflow/agents/wvj-writer.md"),
 	);
@@ -1185,14 +1283,24 @@ test("write-verify: the verify helper checks existence, content and markers in t
 test("rehearse of write-verify with a misspelled support.options.writer is a wiring error (exit 1)", async () => {
 	const dir = await projectFor("write-verify", "wv-typo-");
 	assert.equal(
-		(await run(["new", "write-verify", "typo"], { cwd: dir })).code,
+		(
+			await invoke(
+				api.newAction,
+				{ pattern: "write-verify", name: "typo" },
+				{ cwd: dir },
+			)
+		).code,
 		0,
 	);
 	const specPath = join(dir, ".agent-workflow/workflows/typo/spec.json");
 	const spec = JSON.parse(await readFile(specPath, "utf8"));
 	spec.artifactGraph.stages[1].support.options.writer = "wirte";
 	await writeFile(specPath, JSON.stringify(spec, null, 2));
-	const result = await run(["rehearse", "typo"], { cwd: dir });
+	const result = await invoke(
+		api.rehearseAction,
+		{ workflow: "typo" },
+		{ cwd: dir },
+	);
 	assert.equal(result.code, 1, result.out + result.err);
 	assert.match(result.out, /no task of the writer stage wirte/u);
 	assert.doesNotMatch(
@@ -1204,8 +1312,20 @@ test("rehearse of write-verify with a misspelled support.options.writer is a wir
 test("rehearse sets AGENT_WORKFLOW_REHEARSAL only while it runs", async () => {
 	const dir = await projectFor("write-verify", "wv-env-");
 	delete process.env.AGENT_WORKFLOW_REHEARSAL;
-	assert.equal((await run(["new", "write-verify", "e"], { cwd: dir })).code, 0);
-	assert.equal((await run(["rehearse", "e"], { cwd: dir })).code, 0);
+	assert.equal(
+		(
+			await invoke(
+				api.newAction,
+				{ pattern: "write-verify", name: "e" },
+				{ cwd: dir },
+			)
+		).code,
+		0,
+	);
+	assert.equal(
+		(await invoke(api.rehearseAction, { workflow: "e" }, { cwd: dir })).code,
+		0,
+	);
 	assert.equal(process.env.AGENT_WORKFLOW_REHEARSAL, undefined);
 });
 
@@ -1228,7 +1348,13 @@ function repoState(dir) {
 test("rehearse of a write-capable workflow leaves the project's git repository untouched (R3)", async () => {
 	const dir = await projectFor("write-verify", "wv-iso-");
 	assert.equal(
-		(await run(["new", "write-verify", "iso"], { cwd: dir })).code,
+		(
+			await invoke(
+				api.newAction,
+				{ pattern: "write-verify", name: "iso" },
+				{ cwd: dir },
+			)
+		).code,
 		0,
 	);
 	const commit = (...args) =>
@@ -1247,10 +1373,12 @@ test("rehearse of a write-capable workflow leaves the project's git repository u
 	const before = repoState(dir);
 	assert.equal(before.status, "", "the working tree starts clean");
 	assert.equal(before.registered, "");
-	for (const extra of [[], ["--keep"]]) {
-		const result = await run(["rehearse", "iso", "--json", ...extra], {
-			cwd: dir,
-		});
+	for (const extra of [{}, { keep: true }]) {
+		const result = await invoke(
+			api.rehearseAction,
+			{ workflow: "iso", ...extra },
+			{ cwd: dir, json: true },
+		);
 		assert.equal(result.code, 0, result.out + result.err);
 		const report = JSON.parse(result.out).data;
 		const write = report.stages.find((stage) => stage.stage === "write");
@@ -1427,19 +1555,33 @@ test("collect-render: render groups by type, escapes untrusted text and is deter
 test("collect-render: rehearses clean in a repository with history", async () => {
 	const repo = await historyRepo(["feat: alpha", "fix: beta"]);
 	assert.equal(
-		(await run(["new", "collect-render", "cl"], { cwd: repo })).code,
+		(
+			await invoke(
+				api.newAction,
+				{ pattern: "collect-render", name: "cl" },
+				{ cwd: repo },
+			)
+		).code,
 		0,
 	);
 	const rehearsed = JSON.parse(
-		(await run(["rehearse", "cl", "--json"], { cwd: repo })).out,
+		(
+			await invoke(
+				api.rehearseAction,
+				{ workflow: "cl" },
+				{ cwd: repo, json: true },
+			)
+		).out,
 	).data;
 	assert.deepEqual(rehearsed.findings, []);
 });
 
 // ------------------------------------------------------------ inventory-foreach
 
-test("inventory-foreach: new --list says in one line which pattern is for items found in files", async () => {
-	const json = JSON.parse((await run(["new", "--list", "--json"])).out);
+test("inventory-foreach: newAction list says in one line which pattern is for items found in files", async () => {
+	const json = JSON.parse(
+		(await invoke(api.newAction, { list: true }, { json: true })).out,
+	);
 	const byId = Object.fromEntries(
 		json.data.patterns.map((pattern) => [pattern.id, pattern.description]),
 	);
@@ -1923,10 +2065,20 @@ test("inventory-foreach: under rehearsal the check passes every row on and reads
 test("inventory-foreach: rehearsal fans the foreach out over the verified list and exits 0", async () => {
 	const dir = await projectFor("inventory-foreach", "inv-run-");
 	assert.equal(
-		(await run(["new", "inventory-foreach", "g"], { cwd: dir })).code,
+		(
+			await invoke(
+				api.newAction,
+				{ pattern: "inventory-foreach", name: "g" },
+				{ cwd: dir },
+			)
+		).code,
 		0,
 	);
-	const rehearsed = await run(["rehearse", "g", "--json"], { cwd: dir });
+	const rehearsed = await invoke(
+		api.rehearseAction,
+		{ workflow: "g" },
+		{ cwd: dir, json: true },
+	);
 	assert.equal(rehearsed.code, 0, rehearsed.out);
 	const report = JSON.parse(rehearsed.out).data;
 	assert.equal(report.status, "completed");

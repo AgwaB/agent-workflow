@@ -137,8 +137,8 @@ Web tools require **pi-web-access**, explicitly loaded under isolation. Set `con
 or let `pi list` discover it. Install with `pi install npm:pi-web-access` (`PI_WEB_ACCESS_INSTALL`).
 Missing packages or disabled tools are reported by the probe and refused before consume with
 `CAPABILITY_MISSING:webTools`. The registered-tool check detects tools disabled in `web-search.json`,
-sets `unavailableTools`, and reduces `webTools` to `search` or `none`. `agent-workflow doctor --fix`
-can re-enable a tool after asking. URL/IP/redaction safety controls are unaudited (`safetyPolicy: unknown`).
+sets `unavailableTools`, and reduces `webTools` to `search` or `none`. MCP `workflow_doctor` reports disabled tools;
+review and re-enable them in pi-web-access's configuration. URL/IP/redaction safety controls are unaudited (`safetyPolicy: unknown`).
 
 `inheritHostTools` is a host-level, per-task descriptor opt-in, honored only for Pi tasks and ignored
 for safe readOnly requests. It adds `codemode`, `tool_search`, `mcp__*`, `list_mcp_resources`,
@@ -266,7 +266,7 @@ Records live at `<stateDir>/attempts/<sha256(attemptKey)>.json`, default
 
 Unreadable or mismatched records mean `unknown`, not absence; submit refuses the key and cancel is
 `uncertain`. Exited/revoked records and spawned records with a dead process are eligible for pruning
-after 7 days, on submit at most every 6 h and by `agent-workflow prune`. Launched records become
+after 7 days, on submit at most every 6 h and by MCP `workflow_prune` / SDK `pruneAction`. Launched records become
 permanent `agent-workflow-attempt-tombstone-v1` tombstones (attemptKey, outcome, finishedAt, prunedAt);
 reconcile reports `unknown` and resubmission is refused. Never-launched revoked records can be deleted.
 Owned run directories are removed only through real-directory ancestors resolving inside stateDir.
@@ -379,7 +379,7 @@ older agent-workflow process runs.
 Codex writes refreshed tokens in place, so the linked `auth.json` stays the one credential file every
 Codex process shares. Should a Codex version replace the link with a file of its own, the user's
 `auth.json` is never overwritten: that file is moved to `<stateDir>/replaced-auth/` (mode 0600) when
-the home is removed, and the probe (`agent-workflow doctor`) reports it; if Codex then asks you to sign
+the home is removed, and the probe (MCP `workflow_doctor`) reports it; if Codex then asks you to sign
 in again, run `codex login` and delete the kept files. The user's
 home is kept instead (and the probe says why) when the stage inherits user context, when
 `cli_auth_credentials_store` is not `file` (the keyring store keys credentials by the home path), or
@@ -607,7 +607,7 @@ Expired-token, rate-limit and context-overflow cases have protocol coverage, not
   sign in again after a parallel run, run `codex login`.
 - Hosted web search safety controls are unconfirmed (`safetyPolicy: unknown`).
 - Terminal/revoked records, or spawned records with a dead server, are eligible for pruning after
-  7 days, on submit at most every 6 h and by `agent-workflow prune`, with `.events.jsonl` and `.log/`.
+  7 days, on submit at most every 6 h and by MCP `workflow_prune` / SDK `pruneAction`, with `.events.jsonl` and `.log/`.
   Launched records become permanent `agent-workflow-attempt-tombstone-v1` tombstones (attemptKey,
   terminal outcome, finishedAt, prunedAt). Reconcile reports `unknown`, never `absent`, and submit
   refuses the key. Only never-launched revoked records are removed.
@@ -870,7 +870,7 @@ records mean unknown, refuse resubmission with `AUTHORITY_ALREADY_CONSUMED`, and
   adapter-enforced; runtime timeouts apply. Web safety controls are undocumented.
 - Three parallel attempts are verified; higher concurrency is unverified.
 - Revoked or dead-process spawned records older than 7 days are pruned with their attempt directory,
-  on submit at most every 6 h and by `agent-workflow prune`. Launched records become permanent
+  on submit at most every 6 h and by MCP `workflow_prune` / SDK `pruneAction`. Launched records become permanent
   `agent-workflow-attempt-tombstone-v1` tombstones (attemptKey, finishedAt, prunedAt; no outcome).
   Reconcile reports `unknown`, never `absent`; submit refuses the key. Only never-launched revoked
   records are removed.

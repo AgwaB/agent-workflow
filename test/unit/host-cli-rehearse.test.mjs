@@ -1,6 +1,6 @@
 // test-tier: integration
-// `agent-workflow rehearse`: argv parsing, exit codes (0 sound, 1 problems or invalid spec, 2 usage), --json,
-// --keep, help. In-process through runAgentWorkflowCli plus one spawn of the real bin. No model, no network.
+// Retained rehearseAction API: sound/invalid wiring, structured results, and kept roots.
+// Public CLI rejects the retired command; synthetic executors are never selectable. No model, no network.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-const cli = await import("../../dist/hosts/cli/index.js");
+const api = await import("../../dist/hosts/api.js");
 const { setRehearsalPsForTests, setRehearsalRemoveForTests } = await import(
 	"../../dist/core/rehearsal-settle.js"
 );
@@ -84,21 +84,32 @@ after(async () => {
 	});
 });
 
-async function run(argv) {
-	const out = [];
-	const err = [];
-	const code = await cli.runAgentWorkflowCli(argv, {
-		cwd,
-		env: process.env,
-		stdout: (text) => out.push(text),
-		stderr: (text) => err.push(text),
-		isTTY: false,
-	});
-	return { code, out: out.join(""), err: err.join("") };
+/** Exercise retained authoring APIs directly; these are not public CLI commands. */
+async function invoke(action, request, options = {}) {
+	try {
+		const result = await action(
+			{
+				cwd: options.cwd ?? cwd,
+				env: { ...process.env, AGENT_WORKFLOW_HOME: join(root, "home") },
+			},
+			request,
+		);
+		return {
+			code: result.ok ? 0 : 1,
+			out: options.json ? JSON.stringify(result) : result.text,
+			err: "",
+		};
+	} catch (error) {
+		return {
+			code: error instanceof api.HostUsageError ? 2 : 1,
+			out: "",
+			err: String(error),
+		};
+	}
 }
 
-test("a sound workflow exits 0 and the text names the stages", async () => {
-	const result = await run(["rehearse", "good.json"]);
+test("a sound workflow succeeds and the text names the stages", async () => {
+	const result = await invoke(api.rehearseAction, { workflow: "good.json" });
 	assert.equal(result.code, 0, result.out + result.err);
 	assert.match(result.out, /Rehearsal of good\.json: wiring OK/u);
 	assert.match(result.out, /The synthetic worker made no model call/u);
@@ -110,8 +121,8 @@ test("a sound workflow exits 0 and the text names the stages", async () => {
 	assert.match(result.out, /Final report: rendered/u);
 });
 
-test("a wiring problem exits 1 and names the stage, the read and the tool's message", async () => {
-	const result = await run(["rehearse", "bad.json"]);
+test("a wiring problem fails and names the stage, the read and the tool's message", async () => {
+	const result = await invoke(api.rehearseAction, { workflow: "bad.json" });
 	assert.equal(result.code, 1);
 	assert.match(result.out, /wiring problems found/u);
 	assert.match(
@@ -147,7 +158,7 @@ for (const declared of ["failed", "blocked"]) {
 			`gated-${declared}`,
 			`export default async () => ({ schema: "g-v1", status: "${declared}", digest: "0 of 20 tickets classified" });\n`,
 		);
-		const result = await run(["rehearse", file]);
+		const result = await invoke(api.rehearseAction, { workflow: file });
 		assert.equal(result.code, 0, result.out + result.err);
 		assert.match(
 			result.out,
@@ -168,7 +179,11 @@ for (const declared of ["failed", "blocked"]) {
 		);
 		assert.match(result.out, /Stages skipped after the gate: c\./u);
 		assert.doesNotMatch(result.out, /Findings:/u);
-		const json = await run(["rehearse", file, "--json"]);
+		const json = await invoke(
+			api.rehearseAction,
+			{ workflow: file },
+			{ json: true },
+		);
 		assert.equal(json.code, 0);
 		const parsed = JSON.parse(json.out);
 		assert.equal(parsed.ok, true);
@@ -177,19 +192,23 @@ for (const declared of ["failed", "blocked"]) {
 	});
 }
 
-test("a helper that looks up a source it does not have is an advisory warning: exit stays 0", async () => {
+test("a helper that looks up a source it does not have is an advisory warning: rehearsal still succeeds", async () => {
 	const file = await gateWorkflow(
 		"wrong-lookup",
 		'export default async ({ sources }) => sources.extract ? { schema: "g-v1", status: "passed", digest: "ok" } : { schema: "g-v1", status: "blocked", digest: "source extract is missing" };\n',
 	);
-	const result = await run(["rehearse", file]);
+	const result = await invoke(api.rehearseAction, { workflow: file });
 	assert.equal(result.code, 0, result.out + result.err);
 	assert.doesNotMatch(result.out, /wiring problems found/u);
 	assert.match(
 		result.out,
 		/support helper "\.\/helpers\/wrong-lookup\.mjs" looks up source "extract", which is not one of its sources \(a\)/u,
 	);
-	const json = await run(["rehearse", file, "--json"]);
+	const json = await invoke(
+		api.rehearseAction,
+		{ workflow: file },
+		{ json: true },
+	);
 	assert.equal(json.code, 0);
 	const parsed = JSON.parse(json.out);
 	assert.equal(parsed.ok, true);
@@ -197,12 +216,12 @@ test("a helper that looks up a source it does not have is an advisory warning: e
 	assert.match(parsed.data.warnings.join("\n"), /looks up source "extract"/u);
 });
 
-test("a helper that throws stays a wiring finding (exit 1), not a content gate", async () => {
+test("a helper that throws stays a wiring finding, not a content gate", async () => {
 	const file = await gateWorkflow(
 		"thrower",
 		'export default async () => { throw new Error("helper exploded on purpose"); };\n',
 	);
-	const result = await run(["rehearse", file]);
+	const result = await invoke(api.rehearseAction, { workflow: file });
 	assert.equal(result.code, 1);
 	assert.match(result.out, /wiring problems found/u);
 	assert.match(result.out, /helper exploded on purpose/u);
@@ -212,16 +231,12 @@ test("a helper that throws stays a wiring finding (exit 1), not a content gate",
 	);
 });
 
-test("--json prints the same data as one object with the rehearsal schema", async () => {
-	const result = await run([
-		"rehearse",
-		"bad.json",
-		"--json",
-		"--items",
-		"3",
-		"--loop",
-		"exhaust",
-	]);
+test("rehearseAction returns structured data with the rehearsal schema", async () => {
+	const result = await invoke(
+		api.rehearseAction,
+		{ workflow: "bad.json", items: 3, loop: "exhaust" },
+		{ json: true },
+	);
 	assert.equal(result.code, 1);
 	const parsed = JSON.parse(result.out);
 	assert.equal(parsed.action, "rehearse");
@@ -235,18 +250,30 @@ test("--json prints the same data as one object with the rehearsal schema", asyn
 	);
 	assert.ok(parsed.data.findings.length > 0);
 
-	const good = JSON.parse((await run(["rehearse", "good.json", "--json"])).out);
+	const good = JSON.parse(
+		(
+			await invoke(
+				api.rehearseAction,
+				{ workflow: "good.json" },
+				{ json: true },
+			)
+		).out,
+	);
 	assert.equal(good.ok, true);
 	assert.equal(good.data.status, "completed");
 });
 
-test("an invalid spec exits 1 with the validation message; an unknown workflow likewise", async () => {
+test("an invalid spec reports failure with the validation message; an unknown workflow likewise", async () => {
 	await writeFile(
 		join(cwd, "invalid.json"),
 		JSON.stringify({ schemaVersion: 1, name: "x" }),
 	);
 	for (const name of ["invalid.json", "no-such-workflow"]) {
-		const result = await run(["rehearse", name, "--json"]);
+		const result = await invoke(
+			api.rehearseAction,
+			{ workflow: name },
+			{ json: true },
+		);
 		assert.equal(result.code, 1, name);
 		const parsed = JSON.parse(result.out);
 		assert.equal(parsed.data.status, "invalid-spec");
@@ -254,26 +281,24 @@ test("an invalid spec exits 1 with the validation message; an unknown workflow l
 	}
 });
 
-test("usage errors exit 2", async () => {
-	for (const argv of [
-		["rehearse"],
-		["rehearse", "good.json", "--loop", "maybe"],
-		["rehearse", "good.json", "--items", "x"],
-		["rehearse", "good.json", "--items", "99"],
-		["rehearse", "good.json", "--bogus"],
-		["rehearse", "good.json", "--keep", "--keep"],
-	]) {
-		const result = await run(argv);
-		assert.equal(
-			result.code,
-			2,
-			`${argv.join(" ")}: ${result.out}${result.err}`,
+test("rehearseAction rejects invalid rehearsal options", async () => {
+	for (const request of [
+		{ workflow: "good.json", loop: "maybe" },
+		{ workflow: "good.json", items: NaN },
+		{ workflow: "good.json", items: 99 },
+	])
+		await assert.rejects(
+			api.rehearseAction({ cwd }, request),
+			api.HostUsageError,
 		);
-	}
 });
 
-test("--keep prints the kept state root; without it nothing is kept", async () => {
-	const kept = await run(["rehearse", "good.json", "--keep", "--json"]);
+test("keep returns the retained state root; without it nothing is kept", async () => {
+	const kept = await invoke(
+		api.rehearseAction,
+		{ workflow: "good.json", keep: true },
+		{ json: true },
+	);
 	const { stateRoot } = JSON.parse(kept.out).data;
 	try {
 		assert.ok(stateRoot && existsSync(stateRoot));
@@ -287,34 +312,26 @@ test("--keep prints the kept state root; without it nothing is kept", async () =
 			});
 	}
 	const plain = JSON.parse(
-		(await run(["rehearse", "good.json", "--json"])).out,
+		(
+			await invoke(
+				api.rehearseAction,
+				{ workflow: "good.json" },
+				{ json: true },
+			)
+		).out,
 	);
 	assert.equal(plain.data.stateRoot, undefined);
 });
 
-test("help lists the command and its options", async () => {
-	const help = await run(["help", "rehearse"]);
-	assert.equal(help.code, 0);
-	assert.match(help.out, /Usage: agent-workflow rehearse/u);
-	assert.match(help.out, /--items N/u);
-	assert.match(help.out, /--loop pass\|exhaust/u);
-	// R4: the entry point states what the synthetic worker confines and what exit 0 means.
-	assert.match(help.out, /synthetic worker makes no model call/u);
-	assert.match(help.out, /helpers .*trusted/su);
-	assert.match(help.out, /removed only when/u);
-	assert.match(help.out, /no wiring fault was diagnosed/u);
-	assert.doesNotMatch(help.out, /when the wiring\s+is sound|removed unless/u);
-	assert.match((await run(["help"])).out, /rehearse <workflow>/u);
-});
-
-test("the real bin: exit codes 0 and 2, and the synthetic executor is not selectable for a real run", () => {
+test("the real bin rejects rehearse, and the synthetic executor is not selectable for a real run", () => {
 	const env = { ...process.env, AGENT_WORKFLOW_HOME: join(root, "bin-home") };
 	const ok = spawnSync(process.execPath, [BIN, "rehearse", SCAFFOLD], {
 		cwd,
 		env,
 		encoding: "utf8",
 	});
-	assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+	assert.equal(ok.status, 2, ok.stdout + ok.stderr);
+	assert.match(ok.stderr, /Unknown command "rehearse"/u);
 	const usage = spawnSync(process.execPath, [BIN, "rehearse"], {
 		cwd,
 		env,
@@ -338,19 +355,25 @@ test("the real bin: exit codes 0 and 2, and the synthetic executor is not select
 	assert.match(real.stdout + real.stderr, /aw-rehearsal-synthetic/u);
 });
 
-test("a temporary root that cannot be removed does not fail the command; the text and --json name it", async () => {
+test("a temporary root that cannot be removed does not fail rehearsal; text and data name it", async () => {
 	setRehearsalRemoveForTests(() => {
 		throw Object.assign(new Error("ENOTEMPTY"), { code: "ENOTEMPTY" });
 	});
 	const leftovers = [];
 	try {
-		const text = await run(["rehearse", "good.json"]);
+		const text = await invoke(api.rehearseAction, { workflow: "good.json" });
 		assert.equal(text.code, 0, text.out + text.err);
 		const named = /could not be fully removed: (\S+)/u.exec(text.out);
 		assert.ok(named, text.out);
 		leftovers.push(named[1]);
 		const json = JSON.parse(
-			(await run(["rehearse", "good.json", "--json"])).out,
+			(
+				await invoke(
+					api.rehearseAction,
+					{ workflow: "good.json" },
+					{ json: true },
+				)
+			).out,
 		);
 		assert.equal(json.ok, true);
 		assert.match(json.data.leftover, /aw-rehearse-/u);
@@ -381,7 +404,7 @@ test("R3-3: a root kept because a worker may still use it says to wait, not that
 		]) {
 			setRehearsalPsForTests(ps);
 			setRehearsalSettleWaitForTests(150);
-			const text = await run(["rehearse", "good.json"]);
+			const text = await invoke(api.rehearseAction, { workflow: "good.json" });
 			assert.equal(text.code, 0, `${label}: ${text.out}${text.err}`);
 			const line = text.out
 				.split("\n")
@@ -393,7 +416,13 @@ test("R3-3: a root kept because a worker may still use it says to wait, not that
 			const path = /(\S*aw-rehearse-\w+)/u.exec(line)?.[1];
 			leftovers.push(path);
 			const json = JSON.parse(
-				(await run(["rehearse", "good.json", "--json"])).out,
+				(
+					await invoke(
+						api.rehearseAction,
+						{ workflow: "good.json" },
+						{ json: true },
+					)
+				).out,
 			);
 			assert.match(json.data.leftover, /aw-rehearse-/u);
 			assert.equal(json.data.leftoverState, label);

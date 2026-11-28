@@ -210,13 +210,13 @@ export function formatRunStallWarning(
 	const stall = detectRunStall(run, supervisor, nowMs);
 	if (!stall) return undefined;
 	if (stall.kind === "heartbeat-lost")
-		return `⚠ supervisor heartbeat lost (last heartbeat ${formatStallAge(stall.ageMs)} ago while run says running; inspect ${hints.logs(run.runId)})`;
+		return `⚠ supervisor heartbeat lost (last heartbeat ${formatStallAge(stall.ageMs)} ago while run says running; inspect ${hints.logs?.(run.runId) ?? hints.status(run.runId)})`;
 	const retry = scheduledRetryWait(run, nowMs);
 	if (retry)
 		return `⏳ ${formatScheduledRetryWait(retry)}; no task progress for ${formatStallAge(stall.ageMs)} is expected until then`;
 	// A provider pause is shown on its own line; no task progress is expected while it lasts.
 	if (formatProviderPauseLine(run, nowMs)) return undefined;
-	return `⚠ no task progress for ${formatStallAge(stall.ageMs)} (heartbeat alive — possible stall; inspect ${hints.logs(run.runId)})`;
+	return `⚠ no task progress for ${formatStallAge(stall.ageMs)} (heartbeat alive — possible stall; inspect ${hints.logs?.(run.runId) ?? hints.status(run.runId)})`;
 }
 
 /** Options of the human run cards (WP18b: `hints` = the host's command vocabulary). */
@@ -577,8 +577,9 @@ function formatHumanRunCard(
 	if (["failed", "blocked", "interrupted"].includes(run.status))
 		lines.push(`Resume: ${hints.resume(run.runId)}`);
 	if (options.mode === "details") {
-		lines.push(`Logs: ${hints.logs(run.runId, "<task-or-spec-id>")}`);
-		lines.push(`Raw: ${hints.raw(run.runId)}`);
+		if (hints.logs)
+			lines.push(`Logs: ${hints.logs(run.runId, "<task-or-spec-id>")}`);
+		if (hints.raw) lines.push(`Raw: ${hints.raw(run.runId)}`);
 	}
 	return lines.join("\n");
 }
@@ -1248,7 +1249,7 @@ export function formatRunWorktreeLines(run: WorkflowRunRecord): string[] {
 	if (lines.length === 0) return [];
 	return [
 		"",
-		"Worktrees (kept after the run; review and merge, or remove with git worktree remove / agent-workflow prune):",
+		"Worktrees (kept after the run; review and merge, or remove with the dashboard or git worktree remove):",
 		...lines,
 	];
 }

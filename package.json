@@ -8,6 +8,7 @@
   "files": [
     "dist",
     "src/hosts/cli/cli.mjs",
+    "src/hosts/cli/service.mjs",
     "src/mcp/host-server/bin.mjs",
     "agents",
     "workflows",

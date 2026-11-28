@@ -4151,7 +4151,6 @@ function plannedModels(configuration) {
 		shadowed.length ? element("ul", { class: "muted" }, ...shadowed) : null,
 	);
 }
-const shellArg = (text) => `'${String(text).replaceAll("'", "'\\''")}'`;
 /** No task is shown: its log and result requests stop. */
 function stopTaskLoads() {
 	logController?.abort();
@@ -4194,9 +4193,6 @@ function blockedSamples(task) {
 				{},
 				`${sample.tool}${sample.command ? `: ${sample.command}` : ""}, ${sample.reason}${sample.source ? ` (${sample.source} policy)` : " (source unknown)"}`,
 			),
-		),
-		commandBlock(
-			`agent-workflow logs ${shellArg(run.runId)} --task ${shellArg(task.taskId)} --stream events`,
 		),
 	);
 }
@@ -4471,10 +4467,6 @@ function renderSelection() {
 						]
 					: null,
 			]),
-			element("h3", {}, "Logs in terminal"),
-			commandBlock(
-				`agent-workflow logs ${shellArg(run.runId)} --task ${shellArg(task.specId)} --stream ${tab === "result" ? "output" : tab}`,
-			),
 		);
 		details.open = !!detailsOpen;
 		inspector.append(details);

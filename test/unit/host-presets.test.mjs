@@ -13,7 +13,6 @@ import {
 } from "../helpers/workflow-executor-fixture.mjs";
 import { runDiagnostics } from "../helpers/run-diagnostics.mjs";
 
-const cli = await import("../../dist/hosts/cli/index.js");
 const api = await import("../../dist/hosts/api.js");
 const core = await import("../../dist/core/index.js");
 const presets = await import("../../dist/core/executor-presets.js");
@@ -147,43 +146,26 @@ test("every preset is a valid role profile with executor-valid reference values"
 	);
 });
 
-test("profile set --preset saves the preset; explicit flags win; profile presets lists them", async () => {
-	const { cwd, env } = await project();
-	const io = () => {
-		const out = [];
-		return {
-			out,
-			io: {
-				cwd,
-				env,
-				stdout: (text) => out.push(text),
-				stderr: (text) => out.push(text),
-				isTTY: false,
+test("profile API saves presets, explicit values win, and presets remain listed", async () => {
+	const { ctx } = await project();
+	const saved = (
+		await api.profileAction(ctx, {
+			op: "set",
+			name: "team",
+			preset: "mixed",
+			makeDefault: true,
+			values: {
+				permissionMode: "safe",
+				roles: {
+					verification: {
+						executor: "codex",
+						model: "gpt-5.6-luna",
+						effort: "high",
+					},
+				},
 			},
-		};
-	};
-	let run = io();
-	assert.equal(
-		await cli.runAgentWorkflowCli(
-			[
-				"profile",
-				"set",
-				"team",
-				"--preset",
-				"mixed",
-				"--role",
-				"verification=codex:gpt-5.6-luna:high",
-				"--permission-mode",
-				"safe",
-				"--default",
-				"--json",
-			],
-			run.io,
-		),
-		0,
-		run.out.join(""),
-	);
-	const saved = JSON.parse(run.out.join("")).data.profile;
+		})
+	).data.profile;
 	assert.equal(saved.executor, "codex");
 	assert.equal(saved.permissionMode, "safe");
 	assert.deepEqual(saved.roles.verification, {
@@ -196,73 +178,46 @@ test("profile set --preset saves the preset; explicit flags win; profile presets
 		model: "claude-opus-5-5",
 		effort: "high",
 	});
-	// A preset replaces executor and roles; other fields stay.
-	run = io();
-	assert.equal(
-		await cli.runAgentWorkflowCli(
-			["profile", "set", "team", "--preset", "codex", "--json"],
-			run.io,
-		),
-		0,
-	);
-	const replaced = JSON.parse(run.out.join("")).data.profile;
+	const replaced = (
+		await api.profileAction(ctx, {
+			op: "set",
+			name: "team",
+			preset: "codex",
+			values: {},
+		})
+	).data.profile;
 	assert.equal(replaced.executor, "codex");
 	assert.equal(replaced.permissionMode, "safe");
 	assert.deepEqual(
 		[...new Set(Object.values(replaced.roles).map((role) => role.executor))],
 		["codex"],
 	);
-	// --unset roles.<role> removes one role.
-	run = io();
-	await cli.runAgentWorkflowCli(
-		["profile", "set", "team", "--unset", "roles.planning", "--json"],
-		run.io,
-	);
-	assert.equal(
-		JSON.parse(run.out.join("")).data.profile.roles.planning,
-		undefined,
-	);
-	run = io();
-	assert.equal(
-		await cli.runAgentWorkflowCli(["profile", "show", "team"], run.io),
-		0,
-	);
+	const unset = await api.profileAction(ctx, {
+		op: "set",
+		name: "team",
+		values: {},
+		unset: ["roles.planning"],
+	});
+	assert.equal(unset.data.profile.roles.planning, undefined);
 	assert.match(
-		run.out.join(""),
+		(await api.profileAction(ctx, { op: "show", name: "team" })).text,
 		/roles:\n {4}default +codex:gpt-6-luna:medium/,
 	);
-	run = io();
-	assert.equal(
-		await cli.runAgentWorkflowCli(["profile", "presets"], run.io),
-		0,
-	);
-	assert.match(run.out.join(""), /^codex — every role on codex/m);
+	const listed = await api.profileAction(ctx, { op: "presets" });
+	assert.match(listed.text, /^codex — every role on codex/m);
 	assert.match(
-		run.out.join(""),
+		listed.text,
 		/^mixed — planning, synthesis and final judgment on claude/m,
 	);
-	// Usage errors exit 2 with the reason.
-	for (const argv of [
-		["profile", "set", "x", "--preset", "gemini"],
-		["profile", "set", "x", "--role", "boss=codex"],
-		["profile", "set", "x", "--role", "verification=gemini"],
-		[
-			"profile",
-			"set",
-			"x",
-			"--role",
-			"verification=codex",
-			"--role",
-			"verification=claude",
-		],
-	]) {
-		run = io();
-		assert.equal(
-			await cli.runAgentWorkflowCli(argv, run.io),
-			2,
-			argv.join(" "),
-		);
-	}
+	await assert.rejects(
+		api.profileAction(ctx, {
+			op: "set",
+			name: "x",
+			preset: "gemini",
+			values: {},
+		}),
+		/unknown preset/i,
+	);
 });
 
 test("--profile <preset> runs a workflow with the preset when no declared or saved profile has that name", async () => {

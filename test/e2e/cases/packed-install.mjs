@@ -35,7 +35,7 @@ const manifest = JSON.parse(
 );
 assert.deepEqual(manifest.dependencies ?? {}, {}, "no runtime dependencies");
 
-// Compiled code/assets live in dist; only the two bin launchers need source paths.
+// Compiled code/assets live in dist; the bins and private service launcher retain source paths.
 const sourceFiles = (
 	await readdir(join(packageRoot, "src"), {
 		recursive: true,
@@ -52,6 +52,7 @@ const sourceFiles = (
 	.sort();
 assert.deepEqual(sourceFiles, [
 	"src/hosts/cli/cli.mjs",
+	"src/hosts/cli/service.mjs",
 	"src/mcp/host-server/bin.mjs",
 ]);
 for (const entry of Object.values(manifest.exports)) {
@@ -122,7 +123,6 @@ for (const name of officialNames) {
 		await realpath(row.specPath),
 		join(packageRoot, "workflows", name, "spec.json"),
 	);
-	assert.match(aw(["validate", name]), /^Workflow spec valid: /u);
 }
 
 const api = await import(
