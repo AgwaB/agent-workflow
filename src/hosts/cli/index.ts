@@ -14,6 +14,7 @@ import {
 	acquireDashboardStartLock,
 	DASHBOARD_PROTOCOL,
 	readDashboardDiscovery,
+	registerDashboardProject,
 	shutdownDashboard,
 	resetDashboardSession,
 	detectAgentEnvironment,
@@ -855,6 +856,7 @@ async function dispatch(
 					!parsed.flags.has("--auth") &&
 					!parsed.values.has("--port")
 				) {
+					await registerDashboardProject(cwd);
 					if (existing.portReason) io.stderr(`${existing.portReason}\n`);
 					io.stdout(
 						`Dashboard: http://127.0.0.1:${existing.port}/?project=${projectId(cwd)}\n`,
@@ -869,6 +871,7 @@ async function dispatch(
 					!parsed.flags.has("--detached") &&
 					!parsed.values.has("--port")
 				) {
+					await registerDashboardProject(cwd);
 					try {
 						const url = await mintLaunchUrl(existing, {
 							project: projectId(cwd),
@@ -909,6 +912,7 @@ async function dispatch(
 				});
 				// WP43d: sign-in is opt-in (`--auth`, or AGENT_WORKFLOW_DASHBOARD_AUTH=1 so that auto-started
 				// dashboards inherit it).
+				await registerDashboardProject(cwd);
 				const dashboard = await startDashboardServer({
 					cwd,
 					idleExitMs,

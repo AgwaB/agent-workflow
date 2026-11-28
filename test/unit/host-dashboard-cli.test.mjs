@@ -137,6 +137,14 @@ test("dashboard (default, WP43d) prints a plain URL that opens without sign-in",
 	const session = await (await fetch(new URL("/api/session", url))).json();
 	assert.equal(session.auth, false);
 	assert.equal(session.mode, "read-write");
+	const id = url.searchParams.get("project");
+	const catalog = await fetch(new URL(`/api/projects/${id}/workflows`, url));
+	assert.equal(catalog.status, 200);
+	assert.ok(
+		(await catalog.json()).data.workflows.some(
+			({ name }) => name === "deep-review",
+		),
+	);
 	controller.abort();
 	assert.equal((await command).code, 0);
 });
