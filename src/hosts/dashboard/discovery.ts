@@ -21,6 +21,9 @@ import {
 	readPrivateFileText,
 	writePrivateFileAtomic,
 } from "../../core/secure-atomic-write.js";
+import { registerProject } from "../../core/state-location.js";
+import { HostUsageError } from "../args.js";
+import { holdsUserHome } from "../project-root.js";
 import { secureEqual } from "./security.js";
 import { withStoreLock } from "../store-lock.js";
 
@@ -475,6 +478,13 @@ export function setDashboardStartBudgetForTests(ms: number | undefined): void {
 	dashboardStartBudget = ms ?? DASHBOARD_START_BUDGET_MS;
 }
 
+/** Only trusted local launchers supply a path; browser requests still require a registry id. */
+export async function registerDashboardProject(cwd: string): Promise<void> {
+	if (!(await stat(cwd).catch(() => undefined))?.isDirectory())
+		throw new HostUsageError("--project must be an existing directory");
+	if (!holdsUserHome(cwd)) await registerProject(cwd);
+}
+
 /** Serialize discovery, spawn and adoption across processes. Never hold this in the spawned server. */
 export async function ensureDashboard(
 	cwd: string,
@@ -483,11 +493,10 @@ export async function ensureDashboard(
 ): Promise<DashboardDiscovery | undefined> {
 	if (!options.start) return readDashboardDiscovery(cwd);
 	return withDashboardStartLock((owner) =>
-		startEnsuredDashboard(
-			cwd,
-			{ ...env, AGENT_WORKFLOW_DASHBOARD_START_LOCK: owner },
-			options,
-		),
+		startEnsuredDashboard(cwd, {
+			...env,
+			AGENT_WORKFLOW_DASHBOARD_START_LOCK: owner,
+		}),
 	);
 }
 export async function withDashboardStartLock<T>(
@@ -588,19 +597,22 @@ export async function shutdownDashboard(
 async function startEnsuredDashboard(
 	cwd: string,
 	env: NodeJS.ProcessEnv,
-	options: { start: boolean },
 ): Promise<DashboardDiscovery | undefined> {
 	const deadline = Date.now() + dashboardStartBudget;
 	let existing = await readDashboardDiscovery(cwd);
 	let takeoverPort: number | undefined;
-	if (existing && existing.protocol < DASHBOARD_PROTOCOL && options.start) {
+	if (existing && existing.protocol < DASHBOARD_PROTOCOL) {
 		takeoverPort = existing.port;
 		await shutdownDashboard(existing);
 		while (Date.now() < deadline && (await readDashboardDiscovery(cwd)))
 			await sleep(50);
 		existing = await readDashboardDiscovery(cwd);
 	}
-	if (existing || !options.start) return existing;
+	if (existing) {
+		await registerDashboardProject(cwd);
+		return existing;
+	}
+	// The spawned CLI registers its project before releasing the shared start lock.
 	let child: ReturnType<typeof spawn> | undefined;
 	let adopted = false;
 	try {

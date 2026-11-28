@@ -1,5 +1,8 @@
 // test-tier: integration
-import { projectId } from "../../dist/core/state-location.js";
+import {
+	listRegisteredProjects,
+	projectId,
+} from "../../dist/core/state-location.js";
 import { stateDir } from "../helpers/state-dir.mjs";
 // WP43b: `/aw dashboard [<run>]` in the Pi host opens the local web dashboard through a one-time
 // launch URL handed to the browser only; the note the user sees never carries the session token or
@@ -83,7 +86,13 @@ test("/aw dashboard opens a launch URL in the browser (open mode: no credential;
 	const pi = fakePi();
 	ext.createAgentWorkflowPiExtension({ api, env })(pi);
 	const command = pi.commands.get("aw");
-	const ctx = fakeCtx(cwd);
+	// The shared dashboard has never seen this other project, and it has no runs.
+	const fresh = join(root, "first-open");
+	await mkdir(fresh);
+	assert.ok(
+		!(await listRegisteredProjects()).some(({ id }) => id === projectId(fresh)),
+	);
+	const ctx = fakeCtx(fresh);
 	await command.handler("dashboard", ctx);
 	let openRecorded = "";
 	for (let i = 0; i < 30 && !openRecorded; i++) {
@@ -99,6 +108,21 @@ test("/aw dashboard opens a launch URL in the browser (open mode: no credential;
 	const landed = await fetch(openRecorded.trim(), { redirect: "manual" });
 	assert.equal(landed.status, 302);
 	assert.equal(landed.headers.get("set-cookie"), null);
+	assert.equal(landed.headers.get("location"), `/?project=${projectId(fresh)}`);
+	const workflows = await fetch(
+		new URL(`/api/projects/${projectId(fresh)}/workflows`, openRecorded.trim()),
+	);
+	assert.equal(workflows.status, 200);
+	assert.ok(
+		(await workflows.json()).data.workflows.some(
+			({ name }) => name === "deep-review",
+		),
+	);
+	const runs = await fetch(
+		new URL(`/api/projects/${projectId(fresh)}/runs`, openRecorded.trim()),
+	);
+	assert.equal(runs.status, 200);
+	assert.deepEqual((await runs.json()).runs, []);
 	assert.match(ctx.notes.at(-1)?.message ?? "", /Opened the dashboard/);
 	await open.close();
 	await rm(log, { force: true });
@@ -109,7 +133,8 @@ test("/aw dashboard opens a launch URL in the browser (open mode: no credential;
 		auth: true,
 	});
 	t.after(() => server.close());
-	await command.handler("dashboard", ctx);
+	const authCtx = fakeCtx(cwd);
+	await command.handler("dashboard", authCtx);
 	// The recorder is a detached shell; give it a moment to write.
 	let recorded = "";
 	// The BROWSER stand-in writes asynchronously: poll up to 15 s (3 s was too short under load).
@@ -117,7 +142,7 @@ test("/aw dashboard opens a launch URL in the browser (open mode: no credential;
 		await new Promise((r) => setTimeout(r, 100));
 		recorded = await readFile(log, "utf8").catch(() => "");
 	}
-	const note = ctx.notes.at(-1)?.message ?? "";
+	const note = authCtx.notes.at(-1)?.message ?? "";
 	assert.match(
 		note,
 		/Opened the dashboard in your browser \(127\.0\.0\.1:\d+\)\./,
