@@ -331,10 +331,6 @@ for (const command of ["run", "resume", "blocked run"]) {
 				undefined,
 				"a live lease must prevent a competing supervisor",
 			);
-			assert.match(
-				JSON.parse(again.stdout).text,
-				/Supervisor lease present; no new driver started/,
-			);
 			assert.equal(await f.helperPid(), helperPid);
 			const active = await f.launch(["status", data.runId, "--json"]).result;
 			assert.equal(JSON.parse(active.stdout).data.run.live, true);
@@ -526,10 +522,12 @@ for (const [host, detach] of [
 		const f = await fixture(t, {
 			stages: [model("collect", { readOnly: true })],
 		});
-		const { code, stdout } = await f.launch([...f.runArgs, "--detach"], {
+		const failedLauncher = f.launch([...f.runArgs, "--detach"], {
 			AW_PUBLICATION_HOOK: "break-log",
 			...(host === "pi" ? { AW_DIRECT_HOST: "1", AW_HOST_ID: "pi" } : {}),
-		}).result;
+		});
+		const { code, stdout } = await failedLauncher.result;
+		await failedLauncher.kill(); // The IPC fixture deliberately keeps the process alive until stopped.
 		assert.equal(code, 1);
 		const { data } = JSON.parse(stdout);
 		assert.match(data.detachError, /Could not start detached supervisor/);

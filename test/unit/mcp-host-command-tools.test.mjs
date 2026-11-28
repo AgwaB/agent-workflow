@@ -402,7 +402,7 @@ test("resume continues a run (detach default true); supervise starts nothing for
 	assert.deepEqual(calls, [{ runId: "workflow_stub", detach: true }]);
 });
 
-test("changes without elicitation support are refused with dashboard guidance; nothing changes", async () => {
+test("changes without elicitation support are refused without an obsolete CLI fallback; nothing changes", async () => {
 	const { cwd, env, ctx } = await project();
 	const { runId } = await noticeRun(ctx);
 	const sha = (await api.noticesAction(ctx, { argv: ["list"] })).data.notices[0]
@@ -429,33 +429,12 @@ test("changes without elicitation support are refused with dashboard guidance; n
 					strictCapabilities: ["mcp.stdio"],
 					makeDefault: true,
 				},
-				"agent-workflow dashboard --open",
 			],
-			[
-				"workflow_profile",
-				{ op: "delete", name: "fast" },
-				"agent-workflow dashboard --open",
-			],
-			[
-				"workflow_profile",
-				{ op: "default", name: "fast" },
-				"agent-workflow dashboard --open",
-			],
-			[
-				"workflow_profile",
-				{ op: "clear-default" },
-				"agent-workflow dashboard --open",
-			],
-			[
-				"workflow_prune",
-				{ dryRun: false, keep: 0 },
-				"agent-workflow dashboard --open",
-			],
-			[
-				"workflow_prune",
-				{ dryRun: false, cwd: "sub" },
-				`cd ${join(cwd, "sub")} && agent-workflow dashboard --open`,
-			],
+			["workflow_profile", { op: "delete", name: "fast" }],
+			["workflow_profile", { op: "default", name: "fast" }],
+			["workflow_profile", { op: "clear-default" }],
+			["workflow_prune", { dryRun: false, keep: 0 }],
+			["workflow_prune", { dryRun: false, cwd: "sub" }],
 			[
 				"workflow_notices",
 				{
@@ -464,19 +443,14 @@ test("changes without elicitation support are refused with dashboard guidance; n
 					state: sha,
 					reason: "known flaky run",
 				},
-				"agent-workflow dashboard --open",
 			],
-			[
-				"workflow_notices",
-				{ action: "clear", runId },
-				"agent-workflow dashboard --open",
-			],
+			["workflow_notices", { action: "clear", runId }],
 		];
-		for (const [tool, args, command] of cases) {
+		for (const [tool, args] of cases) {
 			const refused = await client.call(tool, args);
 			assert.equal(refused.isError, true, `${tool} ${JSON.stringify(args)}`);
 			assert.match(text(refused), /does not support confirmation dialogs/);
-			assert.ok(text(refused).includes(command), `${text(refused)}`);
+			assert.match(text(refused), /Use a client that supports confirmation/);
 			assert.doesNotMatch(
 				text(refused),
 				/agent-workflow (?:profile|prune|notices)\b/,
@@ -493,7 +467,6 @@ test("changes without elicitation support are refused with dashboard guidance; n
 	assert.equal(refused.structuredContent.outcome, "refused");
 	assert.deepEqual(refused.structuredContent.data, {
 		confirmation: "unsupported",
-		command: "agent-workflow dashboard --open",
 		changed: false,
 	});
 	// Nothing changed.
