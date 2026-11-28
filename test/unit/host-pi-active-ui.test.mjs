@@ -175,7 +175,16 @@ test("print/JSON mode shows no widget, no status and no loader", async () => {
 	try {
 		await command.handler(`run wf.json "headless" --executor ${executor}`, ctx);
 		const runId = (await api.statusAction({ cwd, env })).data.runs[0].runId;
-		await command.handler(`wait ${runId} 60s`, ctx);
+		await ui.withForegroundLoader(
+			ctx,
+			`Waiting for ${runId}`,
+			(signal) =>
+				api.waitAction(
+					{ cwd, env, host: "pi" },
+					{ runId, signal, timeoutMs: 10_000 },
+				),
+			loaders.factory,
+		);
 	} finally {
 		process.stdout.write = write;
 	}
@@ -185,33 +194,40 @@ test("print/JSON mode shows no widget, no status and no loader", async () => {
 	assert.equal(loaders.created.length, 0);
 });
 
-test("/aw wait in the TUI runs behind a loader; Escape cancels only the wait", async () => {
+test("the internal TUI loader cancels only its wait, not the run", async () => {
 	const { cwd, env, executor } = await project(1_500);
 	const loaders = fakeLoaders();
 	const { command } = install(env, { foregroundLoader: loaders.factory });
 	const ctx = fakeCtx(cwd, { mode: "tui", custom: true });
 	await command.handler(`run wf.json "loader" --executor ${executor}`, ctx);
 	const runId = (await api.statusAction({ cwd, env })).data.runs[0].runId;
-	const waiting = command.handler(`wait ${runId} 2m`, ctx);
+	const wait = () =>
+		ui.withForegroundLoader(
+			ctx,
+			`Waiting for ${runId}`,
+			(signal) =>
+				api.waitAction(
+					{ cwd, env, host: "pi" },
+					{ runId, signal, timeoutMs: 10_000 },
+				),
+			loaders.factory,
+		);
+	const waiting = wait();
 	await eventually(() => loaders.created.length === 1, "the loader");
 	assert.match(loaders.created[0].label, new RegExp(`^Waiting for ${runId}`));
 	assert.equal(ctx.customs.length, 1);
 	loaders.created[0].cancel();
-	await waiting;
-	assert.match(
-		ctx.notes.at(-1).message,
-		/^Stopped waiting for .*; the run continues/,
-	);
-	assert.equal(ctx.notes.at(-1).type, "info");
+	assert.equal(await waiting, ui.FOREGROUND_CANCELLED);
 	assert.equal(
 		(await api.statusAction({ cwd, env }, { runId })).data.run.status,
 		"running",
 		"the run continues",
 	);
-	// Not cancelled: the loader closes with the wait result.
-	await command.handler(`wait ${runId} 2m`, ctx);
+	// Not cancelled: the loader closes with the internal wait result.
+	const result = await wait();
 	assert.equal(loaders.created.length, 2);
-	assert.match(ctx.notes.at(-1).message, /task-1 done/, "the wait result");
+	assert.equal(result.data.terminal, true);
+	assert.match(result.text, /task-1 done/, "the wait result");
 	assert.equal(
 		(await api.statusAction({ cwd, env }, { runId })).data.run.status,
 		"completed",
@@ -225,8 +241,17 @@ test("RPC mode (no TUI) waits without a loader", async () => {
 	const ctx = fakeCtx(cwd, { mode: "rpc", custom: true });
 	await command.handler(`run wf.json "rpc" --executor ${executor}`, ctx);
 	const runId = (await api.statusAction({ cwd, env })).data.runs[0].runId;
-	await command.handler(`wait ${runId} 60s`, ctx);
+	const result = await ui.withForegroundLoader(
+		ctx,
+		`Waiting for ${runId}`,
+		(signal) =>
+			api.waitAction(
+				{ cwd, env, host: "pi" },
+				{ runId, signal, timeoutMs: 10_000 },
+			),
+		loaders.factory,
+	);
 	assert.equal(loaders.created.length, 0);
 	assert.equal(ctx.customs.length, 0);
-	assert.match(ctx.notes.at(-1).message, /task-1 done/, "the wait result");
+	assert.match(result.text, /task-1 done/, "the wait result");
 });

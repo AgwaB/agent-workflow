@@ -146,6 +146,7 @@ function assertTranscript(records) {
 			.at(-1);
 	};
 	assert.match(noteBefore("aw-help").message, /^\/aw — agent-workflow in Pi\./);
+	assert.doesNotMatch(noteBefore("aw-help").message, /\/aw wait\b/);
 	assert.match(
 		noteBefore("aw-help").message,
 		/aw_list, aw_run, aw_dynamic, aw_wait/,

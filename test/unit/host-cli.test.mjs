@@ -3,7 +3,7 @@ import { stateDir } from "../helpers/state-dir.mjs";
 // New in agent-workflow (WP11a): the `agent-workflow` CLI (src/hosts/cli). In-process tests drive
 // runAgentWorkflowCli with a captured io (argv parsing, exit codes, TTY vs non-TTY confirmation,
 // the bounded wait loop, profiles); spawned tests run the real bin in fresh processes with the
-// guarded test-executor hook (detach + later status/wait, stop of a detached run, hook guards).
+// guarded test-executor hook (detach + later watch/status, stop of a detached run, hook guards).
 // No model or agent-CLI calls.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -139,7 +139,7 @@ test("argv parsing and exit codes: help/version 0, usage errors 2, failures 1", 
 		assert.equal(result.code, 0, argv.join(" "));
 		assert.match(result.out(), /Usage: agent-workflow/);
 	}
-	assert.match((await runCli(cwd, ["wait", "-h"])).out(), /bounded to 45 s/);
+	assert.doesNotMatch((await runCli(cwd, ["help"])).out(), /\bwait\b/);
 	const version = await runCli(cwd, ["--version"]);
 	assert.equal(version.code, 0);
 	assert.match(version.out(), /^\d+\.\d+\.\d+/);
@@ -181,10 +181,10 @@ test("argv parsing and exit codes: help/version 0, usage errors 2, failures 1", 
 			/cannot be combined/,
 		],
 		[
-			["wait", "workflow_x", "--timeout", "soon"],
+			["run", "wf.json", "t", "--timeout", "soon"],
 			/--timeout requires a duration/,
 		],
-		[["wait", "workflow_x", "--timeout", "10ms"], /between 1s/],
+		[["run", "wf.json", "t", "--timeout", "10ms"], /between 1s/],
 		[["supervise"], /Missing run id/],
 		[["supervise", "--all", "--poll-ms", "1"], /--poll-ms requires an integer/],
 		[["prune", "--keep", "-1"], /--keep requires a numeric value|non-negative/],
@@ -312,35 +312,57 @@ test("degraded launches never prompt on terminal or non-terminal CLI hosts", asy
 	}
 });
 
-test("wait: --timeout returns still running (exit 1); without it the CLI loops bounded waits until terminal", async () => {
+test("wait is not a CLI command or help topic, including JSON and help flags", async () => {
+	const cwd = await project();
+	for (const argv of [
+		["wait"],
+		["wait", "workflow_x"],
+		["wait", "workflow_x", "--timeout", "1s"],
+		["wait", "--help"],
+		["help", "wait"],
+		["wait", "workflow_x", "--json"],
+	]) {
+		const result = await runCli(cwd, argv);
+		assert.equal(result.code, 2, argv.join(" "));
+		if (argv.includes("--json")) {
+			const parsed = JSON.parse(result.out());
+			assert.equal(parsed.ok, false);
+			assert.equal(parsed.outcome, "usage");
+			assert.match(parsed.error, /Unknown command "wait"/);
+		} else assert.match(result.err(), /Unknown command "wait"/);
+	}
+});
+
+test("run: --timeout returns still running; foreground run repeats bounded waits until terminal", async () => {
 	const cwd = await project();
 	const id = fixture({ stepDelayMs: 1_000 });
-	const ctx = {
-		cwd,
-		env: { ...process.env, AGENT_WORKFLOW_HOME: join(cwd, "home") },
-	};
-	const launched = await api.runWorkflowAction(ctx, {
-		workflow: "wf.json",
-		task: "slow",
-		executor: id,
-	});
-	const runId = launched.data.runId;
 	const bounded = await runCli(cwd, [
-		"wait",
-		runId,
+		"run",
+		"wf.json",
+		"slow bounded",
+		"--executor",
+		id,
 		"--timeout",
 		"1s",
 		"--json",
 	]);
 	assert.equal(bounded.code, 1);
 	const boundedJson = JSON.parse(bounded.out());
-	assert.equal(boundedJson.data.stillRunning, true);
-	assert.equal(boundedJson.data.terminal, false);
+	assert.equal(boundedJson.data.wait.stillRunning, true);
+	assert.equal(boundedJson.data.wait.terminal, false);
 	assert.equal(boundedJson.outcome, "running");
+	// Finish the first run before cleanup; the internal API retains bounded-wait support.
+	const settled = await api.waitAction(
+		{ cwd, env: { ...process.env, AGENT_WORKFLOW_HOME: join(cwd, "home") } },
+		{ runId: boundedJson.data.runId, timeoutMs: 10_000 },
+	);
+	assert.equal(settled.data.terminal, true, settled.text);
 
-	const looped = await runCli(cwd, ["wait", runId.slice(0, 20)], {
-		waitSliceMs: 1_000,
-	});
+	const looped = await runCli(
+		cwd,
+		["run", "wf.json", "slow foreground", "--executor", id],
+		{ waitSliceMs: 1_000 },
+	);
 	assert.equal(looped.code, 0, looped.err());
 	assert.ok(
 		(
@@ -458,7 +480,7 @@ async function eventually(check, what, timeoutMs = 20_000) {
 	assert.fail(`timed out waiting for ${what}`);
 }
 
-test("detach: the bin returns a running run; fresh processes read status and wait to completion", async () => {
+test("detach: the bin returns a running run; fresh processes watch and read terminal status", async () => {
 	const cwd = await project();
 	const env = hookEnv(cwd);
 	const launched = await bin(
@@ -482,11 +504,12 @@ test("detach: the bin returns a running run; fresh processes read status and wai
 	const status = await bin(cwd, ["status", data.runId, "--json"], env);
 	assert.equal(status.code, 0, status.stderr);
 	assert.equal(JSON.parse(status.stdout).data.run.runId, data.runId);
-	const waited = await bin(cwd, ["wait", data.runId, "--json"], env);
-	assert.equal(waited.code, 0, waited.stderr);
-	const result = JSON.parse(waited.stdout);
-	assert.equal(result.outcome, "completed");
-	assert.equal(result.data.terminal, true);
+	const watched = await bin(cwd, ["watch", data.runId, "--interval", "1"], env);
+	assert.equal(watched.code, 0, watched.stderr);
+	assert.match(watched.stdout, /completed/);
+	const final = await bin(cwd, ["status", data.runId, "--json"], env);
+	assert.equal(final.code, 0, final.stderr);
+	assert.equal(JSON.parse(final.stdout).data.run.status, "completed");
 	const log = data.detached.logPath;
 	await eventually(
 		() =>
@@ -519,8 +542,8 @@ test("stop: a fresh process stops a running detached run; its supervisor exits",
 	assert.equal(JSON.parse(stopped.stdout).data.status, "interrupted");
 	const status = await bin(cwd, ["status", runId, "--json"], env);
 	assert.equal(JSON.parse(status.stdout).data.run.status, "interrupted");
-	const waited = await bin(cwd, ["wait", runId], env);
-	assert.equal(waited.code, 1, "an interrupted run is not a success");
+	const watched = await bin(cwd, ["watch", runId, "--interval", "1"], env);
+	assert.equal(watched.code, 1, "an interrupted run is not a success");
 	await eventually(
 		() =>
 			existsSync(detached.logPath) &&
@@ -596,15 +619,19 @@ test("terminal completion strips controls without changing JSON or the stored su
 	assert.equal(foreground.code, 0, foreground.err());
 	const runId = foreground.out().match(/workflow_[a-z\d]+_[a-f\d]{6}/u)?.[0];
 	assert.ok(runId);
-	const humanWait = await runCli(cwd, ["wait", runId]);
-	for (const result of [foreground, humanWait]) {
-		assert.equal(result.code, 0, result.err());
-		assert.match(result.out(), /First line\nSecond\tline/);
-		assert.doesNotMatch(result.out(), /[\x07\x08\r\x1b\x7f\x9b]/u);
-	}
-	const machine = await runCli(cwd, ["wait", runId, "--json"]);
+	assert.match(foreground.out(), /First line\nSecond\tline/);
+	assert.doesNotMatch(foreground.out(), /[\x07\x08\r\x1b\x7f\x9b]/u);
+	const machine = await runCli(cwd, [
+		"run",
+		"wf.json",
+		"collect facts for JSON",
+		"--executor",
+		id,
+		"--json",
+	]);
+	assert.equal(machine.code, 0, machine.err());
 	assert.ok(
-		JSON.stringify(JSON.parse(machine.out()).data).includes(
+		JSON.stringify(JSON.parse(machine.out()).data.wait).includes(
 			JSON.stringify(summary),
 		),
 	);

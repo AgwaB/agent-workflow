@@ -25,7 +25,6 @@ test("workflow command completions and run arg parsing preserve task text", () =
 			"show",
 			"inspect",
 			"logs",
-			"wait",
 			"resume",
 			"stop",
 			"prune",
@@ -37,6 +36,8 @@ test("workflow command completions and run arg parsing preserve task text", () =
 		awArgumentCompletions("l")?.map((item) => item.value),
 		["list", "logs"],
 	);
+	assert.equal(awArgumentCompletions("wa"), null);
+	assert.equal(awArgumentCompletions("wait"), null);
 	assert.equal(awArgumentCompletions("run re"), null);
 	assert.deepEqual(
 		parseWorkflowRunArgs("run review Fix this:\n  const x = 1;"),

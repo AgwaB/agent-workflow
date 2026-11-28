@@ -63,7 +63,11 @@ import type {
 	WorkflowRunRecord,
 } from "../core/types.js";
 import type { WorkflowRuntimeDefaults } from "../core/workflow-runtime.js";
-import { hostCommandHints, type WorkflowCommandHints } from "./hints.js";
+import {
+	hostCommandHints,
+	resultFollowup,
+	type WorkflowCommandHints,
+} from "./hints.js";
 import { SUPERVISOR_PROJECT_FROM_CWD_ENV } from "./project-root.js";
 import { HostUsageError, isEffortLevel, parseCapabilityList } from "./args.js";
 import {
@@ -743,7 +747,7 @@ function existingRunText(
 	const what = action === "dynamic" ? "dynamic task" : "workflow, task";
 	return [
 		`Duplicate launch guard: run ${run.runId} is already active with the same ${what}, inputs and options (${run.status}${startedAgo}).`,
-		`Not starting a new run; returning the existing run ${run.runId}. Check status (${hints.status(run.runId)}) or wait for it (${hints.wait(run.runId)}); launch again with --force-new to really start another run.`,
+		`Not starting a new run; returning the existing run ${run.runId}. ${hints.wait ? `Check status (${hints.status(run.runId)}) or wait for it (${hints.wait(run.runId)})` : `Check status (${hints.status(run.runId)})`}; launch again with --force-new to really start another run.`,
 		formatHumanRunLaunch(run, { hints }),
 	].join("\n");
 }
@@ -885,7 +889,7 @@ export function detachedSupervisorFailure(
 	runId: string,
 	hints: WorkflowCommandHints,
 ): string {
-	return `Could not start detached supervisor for ${runId}: ${formatHostError(error)}\nWait for the result: ${hints.wait(runId)}`;
+	return `Could not start detached supervisor for ${runId}: ${formatHostError(error)}\n${hints.wait ? resultFollowup(hints, runId) : `Continue the run: ${hints.recover(runId)}`}`;
 }
 
 function isRefusal(error: unknown): boolean {
@@ -1543,7 +1547,7 @@ async function launchClaimed(
 	if (detachError && hasActiveSchedulerWork(run))
 		data.detachError = detachError;
 	const detachNote = data.detached
-		? `\nDetached supervisor: pid ${data.detached.pid ?? "unknown"}, log ${toDisplayPath(data.detached.logPath, ctx.cwd)}\nCheck progress: ${hints.status(run.runId)}\nWait for the result: ${hints.wait(run.runId)}`
+		? `\nDetached supervisor: pid ${data.detached.pid ?? "unknown"}, log ${toDisplayPath(data.detached.logPath, ctx.cwd)}\nCheck progress: ${hints.status(run.runId)}${hints.wait ? `\n${resultFollowup(hints, run.runId)}` : ""}`
 		: data.detachError
 			? `\n${data.detachError}`
 			: "";

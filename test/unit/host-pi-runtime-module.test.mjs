@@ -1,5 +1,5 @@
 // Live bundle 5 (WP39), D1/D2: in a real Pi 1.1 TUI (`pi -e <checkout>/dist/hosts/pi/index.js`) the
-// `/aw auto` comparison and `/aw wait` showed no loader (so Escape could not cancel) and the board's
+// `/aw auto` comparison and the former `/aw wait` showed no loader (so Escape could not cancel) and the board's
 // `c` said "Launch command copy failed". Pi resolves its packages for an extension only while it
 // loads the entry; the late `import("@earendil-works/pi-coding-agent")` in active-ui.ts and
 // board-source.ts resolved natively and failed (checked live with a probe extension: entry import

@@ -649,27 +649,6 @@ async function dispatch(
 			return emit(await inspectAction(ctx, inspectRequest(argv, CLI_SYNTAX)));
 		case "logs":
 			return emit(await logsAction(ctx, logsCommandRequest(argv, CLI_SYNTAX)));
-		case "wait": {
-			const parsed = parseCommandArgs(argv, {
-				flags: ["--json"],
-				values: ["--timeout"],
-			});
-			const [runId] = only(
-				parsed,
-				1,
-				"wait <run-id-or-prefix> [--timeout <duration>]",
-			);
-			const timeout = parsed.values.get("--timeout");
-			return emit(
-				await waitUntilSettled(
-					ctx,
-					io,
-					runId!,
-					timeout === undefined ? undefined : parseDuration(timeout),
-					parsed.flags.has("--json"),
-				),
-			);
-		}
 		case "resume": {
 			const parsed = parseCommandArgs(argv, {
 				flags: ["--json", "--detach"],

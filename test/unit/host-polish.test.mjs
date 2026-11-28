@@ -109,10 +109,23 @@ test("hints: every host gets its own vocabulary, MCP hints name real tools", () 
 		hints.hostCommandHints("pi").logs("r1", "t"),
 		"/aw logs r1 --task t",
 	);
+	for (const [host, prefix] of [
+		["cli", "agent-workflow"],
+		["pi", "/aw"],
+	]) {
+		const h = hints.hostCommandHints(host);
+		assert.equal(
+			hints.resultFollowup(h, "r1"),
+			`Check progress: ${prefix} status r1`,
+		);
+		assert.equal(h.recover("r1"), "agent-workflow supervise r1");
+		assert.equal(h.wait, undefined);
+	}
 	for (const host of ["claude-code", "codex", "generic"]) {
 		const h = hints.hostCommandHints(host);
 		assert.equal(h.status("r1"), 'workflow_status {"runId":"r1"}');
 		assert.equal(h.wait("r1"), 'workflow_wait {"runId":"r1"}');
+		assert.equal(h.recover("r1"), 'workflow_wait {"runId":"r1"}');
 	}
 	const toolNames = new Set(mcpTools.HOST_MCP_TOOLS.map((tool) => tool.name));
 	const h = hints.MCP_COMMAND_HINTS;
@@ -480,7 +493,8 @@ test("verdict gate: a run whose only failure is the final verdict is presented a
 		stderr: () => undefined,
 		isTTY: false,
 	};
-	assert.equal(await cli.runAgentWorkflowCli(["wait", runId], io), 1);
+	// Status is a successful query even when the run's verdict gate failed.
+	assert.equal(await cli.runAgentWorkflowCli(["status", runId], io), 0);
 	assert.match(
 		out.join(""),
 		/finished — verdict: PARTIAL_REVIEW \(report ready\)/,

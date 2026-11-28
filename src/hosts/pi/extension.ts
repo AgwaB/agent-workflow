@@ -58,7 +58,7 @@ export function createAgentWorkflowPiExtension(
 						.redriveRunsAction(hostContext(deps, ctx))
 						.catch(() => undefined);
 				} catch {
-					// Re-driving is best effort; a run that is not picked up still has /aw wait.
+					// Re-driving is best effort; an agent can still use aw_wait if the run is not picked up.
 				}
 				try {
 					await deps.ready();

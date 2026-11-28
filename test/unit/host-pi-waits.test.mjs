@@ -1,6 +1,6 @@
 // test-tier: integration
-// Pi tools support long waits: default 30 minutes, maximum four hours; /aw wait defaults
-// to 60 seconds. Cancellation stops only the wait. Awaited results are not delivered
+// Pi tools support long waits: default 30 minutes, maximum four hours.
+// Cancellation stops only the wait. Awaited results are not delivered
 // again; unsettled runs remain tracked. MCP keeps a 45-second cap. Fixture executor only.
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
@@ -109,7 +109,7 @@ test("host API: long waits default to 30 min and cap at 4 h; the 45 s bound stay
 	assert.equal(api.boundedWaitTimeout(90_000, true), 90_000);
 	assert.equal(api.boundedWaitTimeout(20_000_000, true), 14_400_000);
 	assert.equal(api.boundedWaitTimeout(10, true), 1_000);
-	// MCP/CLI: unchanged.
+	// MCP and internal foreground CLI waits: unchanged.
 	assert.equal(api.boundedWaitTimeout(undefined), 45_000);
 	assert.equal(api.boundedWaitTimeout(90_000), 45_000);
 
@@ -326,39 +326,28 @@ test("aw_dynamic awaitTerminal waits for the launched run and validates its para
 		);
 });
 
-test("/aw wait <run> [timeout]: until terminal or the timeout; default 60 s, max 4 h", async () => {
-	const { cwd, env, executor, ctx: apiCtx } = await project(150);
+test("/aw refuses wait and its help topic without invoking the wait API", async () => {
+	const { cwd, env } = await project();
 	const { command, calls } = install(env);
 	const ctx = fakeCtx(cwd);
-	const launched = await api.runWorkflowAction(apiCtx, {
-		workflow: "wf.json",
-		task: "command wait",
-		executor,
-	});
-	const runId = launched.data.runId;
-	await command.handler(`wait ${runId} 2m`, ctx);
-	await command.handler(`wait ${runId}`, ctx);
-	await command.handler(`wait ${runId} --timeout 90s`, ctx);
-	await command.handler(`wait ${runId} 30000`, ctx);
-	const waits = calls
-		.filter((call) => call.name === "waitAction")
-		.map((call) => call.request);
-	assert.deepEqual(waits, [
-		{ runId, longWait: true, timeoutMs: 120_000 },
-		{ runId, longWait: true, timeoutMs: 60_000 },
-		{ runId, longWait: true, timeoutMs: 90_000 },
-		{ runId, longWait: true, timeoutMs: 30_000 },
-	]);
+	for (const args of [
+		"wait",
+		"wait workflow_x",
+		"wait workflow_x 2m",
+		"wait workflow_x --timeout 90s",
+		"help wait",
+	]) {
+		await command.handler(args, ctx);
+		assert.equal(ctx.notes.at(-1).type, "error", args);
+		assert.match(ctx.notes.at(-1).message, /Unknown \/aw action "wait"/, args);
+	}
 	assert.equal(
-		(await api.statusAction(apiCtx, { runId })).data.run.status,
-		"completed",
+		calls.some((call) => call.name === "waitAction"),
+		false,
 	);
-	const before = ctx.notes.length;
-	await command.handler(`wait ${runId} 5h`, ctx);
-	await command.handler(`wait ${runId} 1m --timeout 2m`, ctx);
-	const errors = ctx.notes.slice(before);
-	assert.equal(errors.length, 2);
-	assert.equal(errors[0].type, "error");
-	assert.match(errors[0].message, /at most 14400000ms/);
-	assert.match(errors[1].message, /one timeout, not both/);
+	for (const args of ["help", "help run", "help resume"]) {
+		await command.handler(args, ctx);
+		assert.equal(ctx.notes.at(-1).type, "info", args);
+		assert.doesNotMatch(ctx.notes.at(-1).message, /\/aw wait\b/);
+	}
 });

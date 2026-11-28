@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Run the installed CLI through triage, foreach review, support merge, and report
 // with a required artifact read against the E2E executor, without model or CLI calls.
-// Also cover detached safe-mode runs, fresh-process waits, status, inspect, and stop.
+// Also cover detached safe-mode runs, fresh-process watch, status, inspect, and stop.
 // Usage: node packed-cli-run.mjs <installed-package-root> <consumer-project>
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -242,15 +242,12 @@ assert.equal(detached.code, 0, detached.stdout + detached.stderr);
 const launched = JSON.parse(detached.stdout).data;
 assert.equal(launched.status, "running");
 assert.equal(launched.permissionMode.mode, "safe");
-const waited = await aw([
-	"wait",
-	launched.runId,
-	"--timeout",
-	"120s",
-	"--json",
-]);
-assert.equal(waited.code, 0, waited.stdout + waited.stderr);
-assert.equal(JSON.parse(waited.stdout).outcome, "completed");
+const watched = await aw(["watch", launched.runId, "--interval", "1"]);
+assert.equal(watched.code, 0, watched.stdout + watched.stderr);
+assert.match(watched.stdout, /Finished: completed/);
+const final = await aw(["status", launched.runId, "--json"]);
+assert.equal(final.code, 0, final.stdout + final.stderr);
+assert.equal(JSON.parse(final.stdout).data.run.status, "completed");
 const safeSubmits = (await effects()).filter(
 	(entry) =>
 		entry.type === "submit" && entry.attemptKey.includes(launched.runId),
@@ -288,14 +285,11 @@ while (
 }
 const stopped = await aw(["stop", slowRun.runId, "--json"]);
 assert.equal(stopped.code, 0, stopped.stdout + stopped.stderr);
-const afterStop = await aw([
-	"wait",
-	slowRun.runId,
-	"--timeout",
-	"60s",
-	"--json",
-]);
-const stoppedStatus = JSON.parse(afterStop.stdout).data.status;
+const stopWatch = await aw(["watch", slowRun.runId, "--interval", "1"]);
+assert.equal(stopWatch.code, 1, stopWatch.stdout + stopWatch.stderr);
+const afterStop = await aw(["status", slowRun.runId, "--json"]);
+assert.equal(afterStop.code, 0, afterStop.stdout + afterStop.stderr);
+const stoppedStatus = JSON.parse(afterStop.stdout).data.run.status;
 assert.equal(stoppedStatus, "interrupted", afterStop.stdout);
 assert.ok(
 	(await effects()).some(

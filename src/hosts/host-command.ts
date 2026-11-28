@@ -21,7 +21,7 @@ import {
 	mintLaunchUrl,
 	openInBrowser,
 } from "./dashboard/discovery.js";
-import { hostCommandHints } from "./hints.js";
+import { resultFollowup, hostCommandHints } from "./hints.js";
 import { codexLaunchNotifierCanWake } from "./launch-delivery.js";
 import { hostWakeEnabled } from "./host-wake.js";
 import {
@@ -232,7 +232,7 @@ async function launchText(
 	let status = data.status;
 	let next: string | undefined;
 	const notification = "You'll get the result here when it finishes.";
-	const wait = `Wait for the result: ${hostCommandHints(ctx.host).wait(data.runId)}`;
+	const wait = resultFollowup(hostCommandHints(ctx.host), data.runId);
 	if (ctx.host === "codex" && data.detached) {
 		next = wait;
 		if (

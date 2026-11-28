@@ -403,7 +403,7 @@ test("/aw catalog actions delegate to the host API and show the handler text", a
 	}
 });
 
-test("/aw run, status, show, inspect, wait, resume, stop: delegation with launch options", async () => {
+test("/aw run, status, show, inspect, resume, stop: delegation with launch options", async () => {
 	const { cwd, env } = await project();
 	const { calls, command, pi } = install({ env });
 	const ctx = fakeCtx(cwd);
@@ -439,7 +439,6 @@ test("/aw run, status, show, inspect, wait, resume, stop: delegation with launch
 
 	const sliceFrom = calls.length;
 	for (const args of [
-		`wait ${runId} --timeout 2m`,
 		`status ${runId}`,
 		"status",
 		`show ${runId} --raw`,
@@ -453,8 +452,6 @@ test("/aw run, status, show, inspect, wait, resume, stop: delegation with launch
 		call.args[1],
 	]);
 	assert.deepEqual(made, [
-		// WP28: a long wait (until terminal or the timeout).
-		["waitAction", { runId, longWait: true, timeoutMs: 120_000 }],
 		["statusAction", { runId }],
 		["statusAction", {}],
 		["showAction", { ref: runId, raw: true }],
@@ -462,13 +459,6 @@ test("/aw run, status, show, inspect, wait, resume, stop: delegation with launch
 		["resumeAction", { runId }],
 		["stopAction", { runId }],
 	]);
-	const waitNote = ctx.notes.at(-7);
-	assert.equal(waitNote.type, "info");
-	const direct = await realApi.waitAction(
-		{ cwd, env },
-		{ runId, timeoutMs: 1_000 },
-	);
-	assert.equal(waitNote.message, direct.text);
 	// Run texts carry /aw hints in the Pi host; no core text names a /workflow command.
 	for (const note of ctx.notes)
 		assert.doesNotMatch(note.message, /\/workflow /);

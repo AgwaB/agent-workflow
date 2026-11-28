@@ -12,7 +12,7 @@ agent-workflow run deep-research "Research the current project architecture and 
 agent-workflow run deep-research "Compare the two storage designs." --profile high --executor claude
 ```
 
-In Pi: `/aw list`, `/aw show deep-research`, `/aw validate deep-research`, `/aw run deep-research "<task>" --input depth=max`, then `/aw wait <run>`.
+In Pi: `/aw list`, `/aw show deep-research`, `/aw validate deep-research`, `/aw run deep-research "<task>" --input depth=max`, then `/aw dashboard <run>`.
 
 For spec-less direct dynamic execution, use `agent-workflow dynamic "<task>"` (Pi: `/aw dynamic "<task>"`); it does not select one of the bundled workflow specs below.
 
