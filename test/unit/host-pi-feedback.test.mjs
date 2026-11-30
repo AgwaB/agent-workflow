@@ -254,7 +254,11 @@ test("audience: another session never gets the message, not even for an identica
 	assert.match(ctxB.notes.at(-1).message, /Duplicate launch guard/);
 	assert.equal(ctxB.notes.at(-1).type, "warning");
 	assert.deepEqual(b.tracker.trackedRunIds(), []);
-	assert.equal(ctxB.footer.size, 0);
+	// B still shows the project's running run (owner 2026-11-30), without tracking or delivery.
+	await eventually(
+		() => /^aw: /.test(ctxB.footer.get(feedback.AW_STATUS_KEY) ?? ""),
+		"B's footer shows the project run",
+	);
 	await settle(hostCtx, runId);
 	await eventually(() => completions(a.pi).length === 1, "A's delivery");
 	// B restarts: still nothing for B.

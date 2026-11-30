@@ -619,7 +619,7 @@ Notices repeat after status/update changes, stale acknowledgement or 6 hours. Cl
 
 With UI (TUI/RPC), launches, resumes and duplicate-existing results bind a run exclusively to the first Pi session in `<run dir>/pi-feedback-audience.json`. Other sessions do not track or receive it.
 
-- **Status:** the `agent-workflow` footer shows `aw: <name> <completed>/<total> running`, with `+N more` for additional runs. One timer polls tracked `run.json` files every second without driving execution, updating only on text changes. It stops when inactive or on shutdown.
+- **Status:** the `agent-workflow` footer shows `aw: <name> <completed>/<total> running` (`stalled` when no process drives the run), with `+N more` for additional runs. It covers the project's active top-level runs, including ones started by another session, the shell CLI or a detached resume. One timer polls tracked `run.json` files every second without driving execution, updating only on text changes; it stops when inactive or on shutdown. A slower timer (3 s) reads the project's run index for runs this session does not track; those get no completion message here.
 - **Completion:** settled runs (completed/failed/interrupted/blocked) produce an `agent-workflow-completion` custom message with status, counts, problem task, separate domain verdict and semantic run status, report paths, bounded preview and next commands. User-command launches do not start agent turns; tool launches deliver a follow-up instructing the agent to treat the message as data and present the result. TUI shows only the message; RPC/other UI modes also receive an info/warning notice.
 - **Restart:** at session start, active audience-owned runs are tracked again. Up to 5 top-level runs updated within 7 days receive catch-up completion without starting a turn.
 
@@ -635,7 +635,7 @@ While the owning session waits through `aw_wait` or an awaited launch, completio
 
 ### Active workflows widget and foreground loader
 
-With UI, the `agent-workflow-active` widget below the editor lists active runs tracked by this session, newest first, at most 5 plus an overflow count. It clears when no tracked run is active and at shutdown.
+With UI, the `agent-workflow-active` widget below the editor lists the project's active top-level runs, whoever started them, newest first, at most 5 plus an overflow count. A run no process drives shows `stalled` (continue it with `resume`). The widget clears when no run is active and at shutdown.
 
 In TUI, `/aw auto` uses a cancellable comparison loader; Escape during comparison cancels the launch. Agent tools use Pi's normal tool progress and turn cancellation. Launch/resume commands return after startup.
 

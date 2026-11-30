@@ -1,4 +1,5 @@
-// The active-workflows widget lists only runs tracked by this Pi session.
+// The active-workflows widget lists this project's active top-level runs, whoever started them
+// (owner 2026-11-30, as pi-workflow did); completion delivery stays with the launching session.
 // The TUI foreground loader cancels waits without stopping runs; cancelling auto
 // comparison aborts its request and starts nothing. Load BorderedLoader lazily from Pi;
 // RPC, print, and JSON modes run without a loader.
@@ -9,10 +10,18 @@ import { loadPiRuntimeModule } from "./pi-runtime.js";
 export const AW_ACTIVE_WIDGET_KEY = "agent-workflow-active";
 const ACTIVE_WORKFLOW_LIMIT = 5;
 
-type ActiveRun = Pick<
+export type ActiveRun = Pick<
 	WorkflowRunRecord,
 	"runId" | "name" | "createdAt" | "taskSummary" | "status"
->;
+> & {
+	/** No live process drives the run (it needs `resume`). */
+	stalled?: boolean;
+};
+
+/** The state word shown for a run: its status, or `stalled` when nothing drives it. */
+export function activeRunState(run: ActiveRun): string {
+	return run.stalled ? "stalled" : run.status;
+}
 
 function truncateLabel(value: string, maxCodePoints: number): string {
 	const points = Array.from(value);
@@ -35,7 +44,7 @@ function visibleProgress(run: ActiveRun): number {
 	return (run.taskSummary.completed ?? 0) + (run.taskSummary.running ?? 0);
 }
 
-/** The widget lines for this session's active runs (newest first); [] when none. */
+/** The widget lines for the project's active runs (newest first); [] when none. */
 export function formatActiveWorkflowLines(
 	runs: ActiveRun[],
 	nowMs = Date.now(),
@@ -49,7 +58,7 @@ export function formatActiveWorkflowLines(
 			const elapsed = Number.isFinite(createdAtMs)
 				? ` · ${formatElapsed(nowMs - createdAtMs)}`
 				: "";
-			return `● ${truncateLabel(run.name ?? run.runId, 28)} ${visibleProgress(run)}/${run.taskSummary.total} ${run.status}${elapsed}`;
+			return `● ${truncateLabel(run.name ?? run.runId, 28)} ${visibleProgress(run)}/${run.taskSummary.total} ${activeRunState(run)}${elapsed}`;
 		}),
 	];
 	if (runs.length > visible.length)

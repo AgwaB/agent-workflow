@@ -25,8 +25,11 @@ import {
 import { hostname } from "node:os";
 import { join } from "node:path";
 
+import { runHasNoLiveDriver } from "../../core/engine-format.js";
 import {
+	isWorkflowRunLeaseLive,
 	listRunRecords,
+	readIndex,
 	readRunRecord,
 	workflowRunDir,
 } from "../../core/store.js";
@@ -43,6 +46,7 @@ import {
 } from "../result-presentation.js";
 import { hostTextRedactor } from "../redaction.js";
 import {
+	type ActiveRun,
 	formatActiveWorkflowLines,
 	setActiveWorkflowWidget,
 } from "./active-ui.js";
@@ -64,6 +68,8 @@ const AUDIENCE_SCHEMA = "agent-workflow-pi-feedback-audience-v1";
 const RECEIPT_SCHEMA = "agent-workflow-pi-feedback-receipt-v1";
 const QUEUE_END_SCHEMA = "agent-workflow-pi-feedback-queue-end-v1";
 export const FEEDBACK_POLL_MS = 1_000;
+/** How often an idle session looks for project runs it did not start (reads the run index). */
+export const ACTIVE_DISCOVERY_POLL_MS = 3_000;
 const MAX_DELIVERY_ATTEMPTS = 4;
 const CATCH_UP_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const CATCH_UP_MAX_RUNS = 5;
@@ -1408,24 +1414,30 @@ interface TrackedRun {
 	catchUp?: boolean;
 }
 
-function statusLine(runs: WorkflowRunRecord[]): string | undefined {
+type ShownRun = ActiveRun & { updatedAt: string };
+
+function statusLine(runs: ShownRun[]): string | undefined {
 	if (runs.length === 0) return undefined;
-	const [first] = runs as [WorkflowRunRecord];
+	const [first] = runs as [ShownRun];
 	const label = Array.from(first.name ?? first.runId);
 	const name =
 		label.length > 24 ? `${label.slice(0, 23).join("")}…` : label.join("");
 	const more = runs.length > 1 ? ` +${runs.length - 1} more` : "";
-	return `aw: ${name} ${first.taskSummary.completed}/${first.taskSummary.total} running${more}`;
+	return `aw: ${name} ${first.taskSummary.completed}/${first.taskSummary.total} ${first.stalled ? "stalled" : "running"}${more}`;
 }
 
 export interface PiRunFeedbackOptions {
 	pollMs?: number;
+	/** Interval for finding untracked project runs (default ACTIVE_DISCOVERY_POLL_MS, or pollMs when set). */
+	discoveryPollMs?: number;
 	now?: () => number;
 }
 
 /**
  * Per extension instance: the runs this session launched, the footer status entry and the
- * completion delivery. One timer while a tracked run is active; none when idle.
+ * completion delivery. One timer while a tracked run is active; none when idle. A slower
+ * discovery timer reads the project's run index so the widget also shows runs started
+ * elsewhere (another session, the shell CLI, a detached resume); those get no delivery here.
  */
 export class PiRunFeedback {
 	private readonly runs = new Map<string, TrackedRun>();
@@ -1433,12 +1445,14 @@ export class PiRunFeedback {
 	private readonly presenting = new Map<string, number>();
 	private ctx: PiExtensionContext | undefined;
 	private timer: ReturnType<typeof setInterval> | undefined;
+	private discoveryTimer: ReturnType<typeof setInterval> | undefined;
 	private ticking: Promise<void> | undefined;
 	private shownStatus: string | undefined;
 	/** WP33: the active-workflows widget lines last shown (joined). */
 	private shownWidget: string | undefined;
 	private generation = 0;
 	private readonly pollMs: number;
+	private readonly discoveryMs: number;
 	private readonly now: () => number;
 
 	constructor(
@@ -1449,6 +1463,9 @@ export class PiRunFeedback {
 			FEEDBACK_POLL_MS,
 			options.pollMs ?? FEEDBACK_POLL_MS,
 		);
+		this.discoveryMs =
+			options.discoveryPollMs ??
+			(options.pollMs === undefined ? ACTIVE_DISCOVERY_POLL_MS : this.pollMs);
 		this.now = options.now ?? Date.now;
 	}
 
@@ -1515,6 +1532,7 @@ export class PiRunFeedback {
 			launchedBy: audience.launchedBy,
 			failures: 0,
 		});
+		this.startDiscovery();
 		this.schedule();
 		await this.tick();
 		return true;
@@ -1530,6 +1548,7 @@ export class PiRunFeedback {
 		if (!sessionId) return;
 		const generation = this.generation;
 		this.ctx = ctx;
+		this.startDiscovery();
 		const runs = (await listRunRecords(ctx.cwd).catch(() => []))
 			.filter((run) => {
 				const updatedAtMs = Date.parse(run.updatedAt ?? "");
@@ -1598,8 +1617,9 @@ export class PiRunFeedback {
 			// WP19 round 2 (N7): re-checked right before scheduling (stop() may have run).
 			if (generation !== this.generation || this.ctx !== ctx) return;
 			this.schedule();
-			await this.tick();
 		}
+		// Also shows project runs started elsewhere right away.
+		await this.tick();
 	}
 
 	/**
@@ -1619,10 +1639,44 @@ export class PiRunFeedback {
 		this.generation += 1;
 		if (this.timer) clearInterval(this.timer);
 		this.timer = undefined;
+		if (this.discoveryTimer) clearInterval(this.discoveryTimer);
+		this.discoveryTimer = undefined;
 		this.runs.clear();
 		this.setStatus(undefined);
 		this.setWidget(undefined);
 		this.ctx = undefined;
+	}
+
+	private startDiscovery(): void {
+		if (this.discoveryTimer) return;
+		this.discoveryTimer = setInterval(() => {
+			void this.tick();
+		}, this.discoveryMs);
+		this.discoveryTimer.unref?.();
+	}
+
+	/** Active top-level runs of the project this session does not track (from the run index). */
+	private async discoverProjectRuns(
+		ctx: PiExtensionContext,
+	): Promise<ShownRun[]> {
+		const index = await readIndex(ctx.cwd).catch(() => undefined);
+		const found: ShownRun[] = [];
+		for (const entry of index?.runs ?? []) {
+			if (
+				entry.parentRunId ||
+				!ACTIVE_STATUSES.has(entry.status) ||
+				this.runs.has(`${ctx.cwd}\0${entry.runId}`)
+			)
+				continue;
+			const live = await isWorkflowRunLeaseLive(ctx.cwd, entry.runId).catch(
+				() => undefined,
+			);
+			found.push({
+				...entry,
+				stalled: runHasNoLiveDriver(entry, live, this.now()),
+			});
+		}
+		return found;
 	}
 
 	private schedule(): void {
@@ -1672,7 +1726,7 @@ export class PiRunFeedback {
 			this.timer = undefined;
 			return;
 		}
-		const active: WorkflowRunRecord[] = [];
+		const active: ShownRun[] = [];
 		for (const [key, tracked] of [...this.runs]) {
 			const run = await readRunRecord(tracked.cwd, tracked.runId).catch(
 				() => undefined,
@@ -1721,6 +1775,12 @@ export class PiRunFeedback {
 			}
 		}
 		if (generation !== this.generation) return;
+		const discovered = await this.discoverProjectRuns(ctx);
+		if (generation !== this.generation) return;
+		active.push(...discovered);
+		// Smooth progress while a discovered run is driven; a stalled one changes only on resume.
+		const discoveredLive = discovered.some((run) => !run.stalled);
+		if (discoveredLive) this.schedule();
 		active.sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
 		this.setStatus(statusLine(active));
 		this.setWidget(formatActiveWorkflowLines(active, this.now()));
@@ -1729,7 +1789,12 @@ export class PiRunFeedback {
 			() => 0,
 		);
 		if (generation !== this.generation) return;
-		if (this.runs.size === 0 && watching === 0 && this.timer) {
+		if (
+			this.runs.size === 0 &&
+			watching === 0 &&
+			!discoveredLive &&
+			this.timer
+		) {
 			clearInterval(this.timer);
 			this.timer = undefined;
 		}
