@@ -223,7 +223,7 @@ test("TUI: the run shows in the pi-subagent-style widget, with no footer entry",
 		{ workflow: "wf.json", task: "tui", executor },
 	);
 	await eventually(
-		() => /^ \S 1 workflow running {2}↓ to view$/.test(render()[0] ?? ""),
+		() => /^ {2}\S 1 workflow running {2}↓ to select$/.test(render()[0] ?? ""),
 		"the summary line",
 	);
 	assert.equal(listeners.size, 1, "↓ opens the list");
@@ -234,7 +234,9 @@ test("TUI: the run shows in the pi-subagent-style widget, with no footer entry",
 	);
 	await eventually(
 		() =>
-			/^ ● 1 workflow finished · 1 done {2}↓ to view$/.test(render()[0] ?? ""),
+			/^ {2}● 1 workflow finished · 1 done {2}↓ to select$/.test(
+				render()[0] ?? "",
+			),
 		"the settled run stays briefly",
 	);
 	assert.equal(ctx.footer.has("agent-workflow"), false);

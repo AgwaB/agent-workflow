@@ -1706,6 +1706,7 @@ export class PiRunFeedback {
 	/** TUI: show runs in the widget (no footer entry, as pi-subagent). False in other modes. */
 	private showInWidget(ctx: PiExtensionContext, runs: ShownRun[]): boolean {
 		if (!activeWidgetAvailable(ctx)) return false;
+		// SAFETY: activeWidgetAvailable() just checked that this ui has the TUI widget methods.
 		this.widget ??= new ActiveWorkflowWidget(ctx.ui as unknown as WidgetUi, {
 			now: this.now,
 			openRun: async (runId) => {

@@ -637,7 +637,7 @@ While the owning session waits through `aw_wait` or an awaited launch, completio
 
 The `agent-workflow-active` widget below the editor lists the project's top-level runs, whoever started them. A run no process drives shows `stalled` (continue it with `resume`).
 
-- **TUI:** it looks like pi-subagent's activity widget and sits below it: one line such as `⠋ 2 workflows running · 1 done  ↓ to view`. With an empty editor, ↓ opens the list (oldest running first, then runs that settled in the last 30 s) and the selected run's status, task progress and elapsed time; ↑↓ select, Enter opens the run on the `/aw` board, Esc closes. There is no footer entry.
+- **TUI:** it looks like pi-subagent's activity widget and sits below it: one line such as `⠋ 2 workflows running · 1 done`. With an empty editor, ↓ selects the first line, ↓/↑ move between pi-subagent's line and this one (the selection is shared through `Symbol.for("pi.belowEditorFocus.v1")`; ↑ past the first line returns to the editor), and Enter opens the selected one. This widget opens as a list (oldest running first, then runs that settled in the last 30 s) with the selected run's status, task progress and elapsed time; ↑↓ select, Enter opens the run on the `/aw` board, Esc returns to the editor. There is no footer entry. With a pi-subagent that does not share the selection (0.8.1 and earlier), its ↓ opens its own list first.
 - **RPC:** text lines, newest first, at most 5 plus an overflow count, and the footer entry above.
 
 The widget clears when no run is shown and at shutdown.

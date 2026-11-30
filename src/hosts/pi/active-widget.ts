@@ -1,10 +1,19 @@
 // TUI widget below the editor for the project's workflow runs, styled like pi-subagent's
-// activity widget (owner 2026-11-30): one summary line; with an empty editor, ↓ opens a list and
-// the selected run's details, ↑↓ select, Enter opens the run on the /aw board, Esc closes.
-// Re-installed on every update so it sits below widgets installed later (pi-subagent's first).
+// activity widget (owner 2026-11-30): one summary line; with an empty editor ↓ selects a line
+// (shared with pi-subagent's through below-editor-focus.ts, so ↓/↑ move between the two), Enter
+// opens the list and the selected run's details, ↑↓ select, Enter opens the run on the /aw board,
+// Esc returns to the editor. Re-installed on every update so it sits below pi-subagent's widget.
 // RPC, print and JSON modes keep the text lines of active-ui.ts.
 import type { WorkflowRunRecord } from "../../core/types.js";
 import { AW_ACTIVE_WIDGET_KEY } from "./active-ui.js";
+import {
+	firstFocusKey,
+	focusedKey,
+	joinFocus,
+	leaveFocus,
+	moveFocus,
+	setFocus,
+} from "./below-editor-focus.js";
 import type { PiExtensionContext } from "./pi-types.js";
 import {
 	matchesKey,
@@ -14,6 +23,8 @@ import {
 } from "./tui-kit.js";
 
 const SPINNER_MS = 120;
+/** Below pi-subagent's line (rank 100) in the shared selection. */
+const FOCUS_RANK = 200;
 /** Finished runs stay in the widget this long after they settle. */
 export const RECENT_TERMINAL_MS = 30_000;
 const MAX_LIST_ROWS = 6;
@@ -52,6 +63,8 @@ export interface WidgetUi {
 
 /** The TUI widget needs component widgets and terminal input (Pi TUI mode). */
 export function activeWidgetAvailable(ctx: PiExtensionContext): boolean {
+	// SAFETY: Pi's TUI ui object has setWidget/onTerminalInput with these shapes; both are
+	// checked to be functions below before anything is called.
 	const ui = ctx.ui as unknown as WidgetUi;
 	return (
 		ctx.hasUI === true &&
@@ -146,23 +159,54 @@ export class ActiveWorkflowWidget {
 			return undefined;
 		if (isKeyRelease(data)) return undefined;
 		const editor = this.focusedEditor();
-		if (!this.expanded) {
+		if (this.expanded) return this.handleDrawerInput(data, editor);
+		const focused = focusedKey();
+		if (focused === undefined) {
 			if (
 				editor !== undefined &&
 				matchesKey(data, "down") &&
 				editor.getText().length === 0 &&
 				editor.isShowingAutocomplete?.() !== true
 			) {
-				this.expanded = true;
-				this.selectedId = this.shown[0]?.runId;
-				this.requestRender();
+				setFocus(firstFocusKey());
 				return { consume: true };
 			}
 			return undefined;
 		}
+		// Another widget's line is selected: its listener handles the keys.
+		if (focused !== AW_ACTIVE_WIDGET_KEY) return undefined;
+		// A dialog or the board took focus: give the selection back and leave its keys alone.
+		if (editor === undefined) {
+			setFocus(undefined);
+			return undefined;
+		}
+		if (matchesKey(data, "down") || matchesKey(data, "up")) {
+			moveFocus(AW_ACTIVE_WIDGET_KEY, matchesKey(data, "down") ? "down" : "up");
+			return { consume: true };
+		}
+		if (matchesKey(data, "enter")) {
+			this.expanded = true;
+			this.selectedId = this.shown[0]?.runId;
+			this.requestRender();
+			return { consume: true };
+		}
+		if (matchesKey(data, "escape")) {
+			setFocus(undefined);
+			return { consume: true };
+		}
+		// Any other key goes back to the editor.
+		setFocus(undefined);
+		return undefined;
+	}
+
+	private handleDrawerInput(
+		data: string,
+		editor: EditorLike | undefined,
+	): InputResult {
 		// A dialog or the board took focus: fold away and leave its keys alone.
 		if (editor === undefined) {
 			this.collapse();
+			setFocus(undefined);
 			return undefined;
 		}
 		const index = Math.max(
@@ -170,6 +214,7 @@ export class ActiveWorkflowWidget {
 			this.shown.findIndex((run) => run.runId === this.selectedId),
 		);
 		if (matchesKey(data, "up")) {
+			// Past the first row: back to this widget's line.
 			if (index === 0) this.collapse();
 			else this.select(index - 1);
 			return { consume: true };
@@ -181,16 +226,19 @@ export class ActiveWorkflowWidget {
 		if (matchesKey(data, "enter")) {
 			const run = this.shown[index];
 			this.collapse();
+			setFocus(undefined);
 			if (run !== undefined)
 				void this.options.openRun(run.runId).catch(() => undefined);
 			return { consume: true };
 		}
 		if (matchesKey(data, "escape")) {
 			this.collapse();
+			setFocus(undefined);
 			return { consume: true };
 		}
 		// Any other key goes back to the editor.
 		this.collapse();
+		setFocus(undefined);
 		return undefined;
 	}
 
@@ -289,6 +337,10 @@ export class ActiveWorkflowWidget {
 		const set = this.ui.setWidget;
 		if (typeof set !== "function") return;
 		this.installed = true;
+		joinFocus(AW_ACTIVE_WIDGET_KEY, {
+			rank: FOCUS_RANK,
+			requestRender: () => this.requestRender(),
+		});
 		try {
 			set.call(
 				this.ui,
@@ -318,6 +370,7 @@ export class ActiveWorkflowWidget {
 		this.unsubscribeInput = undefined;
 		if (!this.installed) return;
 		this.installed = false;
+		leaveFocus(AW_ACTIVE_WIDGET_KEY);
 		this.tui = undefined;
 		try {
 			this.ui.setWidget?.call(this.ui, AW_ACTIVE_WIDGET_KEY, undefined, {
@@ -396,7 +449,15 @@ export class ActiveWorkflowWidget {
 			counts.length > 0
 				? ` ${this.style("muted", "·")} ${counts.join(this.style("muted", " · "))}`
 				: "";
-		return ` ${head}${tail}  ${this.style("dim", "↓")} ${this.style("muted", "to view")}`;
+		const focused = focusedKey();
+		const selected = focused === AW_ACTIVE_WIDGET_KEY;
+		const marker = selected ? this.style("accent", "▸") : " ";
+		const hint = selected
+			? `${this.style("dim", "enter")} ${this.style("muted", "to view")}`
+			: focused === undefined && firstFocusKey() === AW_ACTIVE_WIDGET_KEY
+				? `${this.style("dim", "↓")} ${this.style("muted", "to select")}`
+				: "";
+		return `${marker} ${head}${tail}${hint ? `  ${hint}` : ""}`;
 	}
 
 	private listWindow(): { runs: WidgetRun[]; start: number } {
