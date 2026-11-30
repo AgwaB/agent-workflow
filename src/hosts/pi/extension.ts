@@ -3,7 +3,11 @@
 // live driver before showing notices. Runtime Pi presence checks belong to index.ts.
 import { isWorkflowSupervisorEnabled } from "../../core/process-role.js";
 import { listWorkflows } from "../../core/workflow-specs.js";
-import { awArgumentCompletions, handleAwCommand } from "./command.js";
+import {
+	awArgumentCompletions,
+	handleAwCommand,
+	openRunBoard,
+} from "./command.js";
 import type { PiRunFeedback } from "./feedback.js";
 import { createPiHostDeps, hostContext, type PiHostOptions } from "./host.js";
 import { AW_COMMAND } from "./names.js";
@@ -26,6 +30,7 @@ export function createAgentWorkflowPiExtension(
 	return (piApi) => {
 		const deps = createPiHostDeps(piApi, options);
 		feedbackByPi.set(piApi, deps.feedback);
+		deps.feedback.setRunOpener((ctx, runId) => openRunBoard(deps, ctx, runId));
 		// 2026-11-04: handlers see the run project as ctx.cwd (never ~ itself; project-context.ts).
 		const pi = withProjectContext(piApi, deps.env);
 		// Worker or disabled processes (AGENT_WORKFLOW_ROLE) get no agent tools and no notices, so a

@@ -51,6 +51,12 @@ import {
 	setActiveWorkflowWidget,
 } from "./active-ui.js";
 import {
+	ActiveWorkflowWidget,
+	activeWidgetAvailable,
+	RECENT_TERMINAL_MS,
+	type WidgetUi,
+} from "./active-widget.js";
+import {
 	AW_COMMAND,
 	AW_DYNAMIC_TOOL,
 	AW_RUN_TOOL,
@@ -1446,6 +1452,11 @@ export class PiRunFeedback {
 	private ctx: PiExtensionContext | undefined;
 	private timer: ReturnType<typeof setInterval> | undefined;
 	private discoveryTimer: ReturnType<typeof setInterval> | undefined;
+	/** TUI: the pi-subagent-style widget (RPC and other UI modes get text lines). */
+	private widget: ActiveWorkflowWidget | undefined;
+	private runOpener:
+		| ((ctx: PiExtensionContext, runId: string) => Promise<void>)
+		| undefined;
 	private ticking: Promise<void> | undefined;
 	private shownStatus: string | undefined;
 	/** WP33: the active-workflows widget lines last shown (joined). */
@@ -1467,6 +1478,13 @@ export class PiRunFeedback {
 			options.discoveryPollMs ??
 			(options.pollMs === undefined ? ACTIVE_DISCOVERY_POLL_MS : this.pollMs);
 		this.now = options.now ?? Date.now;
+	}
+
+	/** Enter on a widget row opens that run (the /aw board). */
+	setRunOpener(
+		open: (ctx: PiExtensionContext, runId: string) => Promise<void>,
+	): void {
+		this.runOpener = open;
 	}
 
 	/** Runs tracked right now (tests). */
@@ -1644,6 +1662,8 @@ export class PiRunFeedback {
 		this.runs.clear();
 		this.setStatus(undefined);
 		this.setWidget(undefined);
+		this.widget?.dispose();
+		this.widget = undefined;
 		this.ctx = undefined;
 	}
 
@@ -1658,16 +1678,20 @@ export class PiRunFeedback {
 	/** Active top-level runs of the project this session does not track (from the run index). */
 	private async discoverProjectRuns(
 		ctx: PiExtensionContext,
-	): Promise<ShownRun[]> {
+	): Promise<{ active: ShownRun[]; finished: ShownRun[] }> {
 		const index = await readIndex(ctx.cwd).catch(() => undefined);
 		const found: ShownRun[] = [];
+		const finished: ShownRun[] = [];
 		for (const entry of index?.runs ?? []) {
-			if (
-				entry.parentRunId ||
-				!ACTIVE_STATUSES.has(entry.status) ||
-				this.runs.has(`${ctx.cwd}\0${entry.runId}`)
-			)
+			if (entry.parentRunId || this.runs.has(`${ctx.cwd}\0${entry.runId}`))
 				continue;
+			if (!ACTIVE_STATUSES.has(entry.status)) {
+				// The TUI widget keeps a settled run for a short while (like pi-subagent).
+				const at = Date.parse(entry.updatedAt);
+				if (Number.isFinite(at) && this.now() - at <= RECENT_TERMINAL_MS)
+					finished.push(entry);
+				continue;
+			}
 			const live = await isWorkflowRunLeaseLive(ctx.cwd, entry.runId).catch(
 				() => undefined,
 			);
@@ -1676,7 +1700,21 @@ export class PiRunFeedback {
 				stalled: runHasNoLiveDriver(entry, live, this.now()),
 			});
 		}
-		return found;
+		return { active: found, finished };
+	}
+
+	/** TUI: show runs in the widget (no footer entry, as pi-subagent). False in other modes. */
+	private showInWidget(ctx: PiExtensionContext, runs: ShownRun[]): boolean {
+		if (!activeWidgetAvailable(ctx)) return false;
+		this.widget ??= new ActiveWorkflowWidget(ctx.ui as unknown as WidgetUi, {
+			now: this.now,
+			openRun: async (runId) => {
+				await this.runOpener?.(ctx, runId);
+			},
+		});
+		this.widget.update(runs);
+		this.setStatus(undefined);
+		return true;
 	}
 
 	private schedule(): void {
@@ -1777,13 +1815,15 @@ export class PiRunFeedback {
 		if (generation !== this.generation) return;
 		const discovered = await this.discoverProjectRuns(ctx);
 		if (generation !== this.generation) return;
-		active.push(...discovered);
+		active.push(...discovered.active);
 		// Smooth progress while a discovered run is driven; a stalled one changes only on resume.
-		const discoveredLive = discovered.some((run) => !run.stalled);
+		const discoveredLive = discovered.active.some((run) => !run.stalled);
 		if (discoveredLive) this.schedule();
 		active.sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
-		this.setStatus(statusLine(active));
-		this.setWidget(formatActiveWorkflowLines(active, this.now()));
+		if (!this.showInWidget(ctx, [...active, ...discovered.finished])) {
+			this.setStatus(statusLine(active));
+			this.setWidget(formatActiveWorkflowLines(active, this.now()));
+		}
 		// WP19 round 2 (N2): confirm sent messages the session history shows by now.
 		const watching = await confirmSentDeliveries(ctx, this.now()).catch(
 			() => 0,

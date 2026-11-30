@@ -202,6 +202,44 @@ test("a session that started nothing shows a run started outside Pi, without a c
 	);
 });
 
+test("TUI: the run shows in the pi-subagent-style widget, with no footer entry", async () => {
+	const { cwd, env, executor } = await project(2_000);
+	const { pi } = install(env);
+	const ctx = fakeCtx(cwd, { mode: "tui" });
+	const listeners = new Set();
+	ctx.ui.onTerminalInput = (handler) => {
+		listeners.add(handler);
+		return () => listeners.delete(handler);
+	};
+	const tui = { requestRender: () => undefined };
+	const render = () => {
+		const content = ctx.widgets.get("agent-workflow-active");
+		return typeof content === "function" ? content(tui, {}).render(100) : [];
+	};
+	for (const handler of pi.handlers.get("session_start") ?? [])
+		await handler({}, ctx);
+	await api.runWorkflowAction(
+		{ cwd, env },
+		{ workflow: "wf.json", task: "tui", executor },
+	);
+	await eventually(
+		() => /^ \S 1 workflow running {2}↓ to view$/.test(render()[0] ?? ""),
+		"the summary line",
+	);
+	assert.equal(listeners.size, 1, "↓ opens the list");
+	assert.equal(
+		ctx.footer.has("agent-workflow"),
+		false,
+		"no footer entry in the TUI",
+	);
+	await eventually(
+		() =>
+			/^ ● 1 workflow finished · 1 done {2}↓ to view$/.test(render()[0] ?? ""),
+		"the settled run stays briefly",
+	);
+	assert.equal(ctx.footer.has("agent-workflow"), false);
+});
+
 test("a project run no process drives is shown as stalled", async () => {
 	const { cwd, env } = await project();
 	const old = new Date(Date.now() - 60 * 60_000).toISOString();
