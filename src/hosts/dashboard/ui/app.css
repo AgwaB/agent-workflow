@@ -1411,8 +1411,9 @@ pre {
 	overflow-y: auto;
 }
 /* 2026-11-23: an agent's activity reads like a terminal session: one line per tool call with its
-   status, a short dim output preview, and the agent's own words in between. */
-.activity {
+   status, a short dim output preview, and the agent's own words in between. Its class must not be
+   `.activity`: that is the running list row's status line (2026-11-30). */
+.activity-log {
 	padding: 12px 14px;
 	border: 1px solid var(--line);
 	border-radius: 8px;
@@ -1422,7 +1423,7 @@ pre {
 	font: 12.5px / 1.55 var(--mono);
 	overflow-wrap: anywhere;
 }
-.activity > * + * {
+.activity-log > * + * {
 	margin-top: 8px;
 }
 .activity-line {
