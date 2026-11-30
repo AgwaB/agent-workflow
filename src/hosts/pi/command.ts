@@ -496,11 +496,21 @@ async function openBoardFor(
 		}
 		if (!runId) return false;
 	} else if (tokens.length > 1) return false;
+	await openRunBoard(deps, ctx, runId);
+	return true;
+}
+
+/** Open the board (TUI), on one run's stages when given (also Enter in the runs widget). */
+export async function openRunBoard(
+	deps: PiHostDeps,
+	ctx: PiExtensionContext,
+	runId?: string,
+): Promise<void> {
+	if (!boardAvailable(ctx)) return;
 	const source = piBoardSource(deps, ctx, (action, data) =>
 		trackLaunched(deps, ctx, action, data, "command"),
 	);
 	await showAwBoard(ctx, source, runId ? { initialRunId: runId } : {});
-	return true;
 }
 
 /**
