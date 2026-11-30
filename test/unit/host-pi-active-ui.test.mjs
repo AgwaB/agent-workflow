@@ -1,9 +1,11 @@
 // test-tier: integration
-// The widget lists only session-tracked runs and clears when none are active.
+// The widget lists the project's active runs, whoever started them (owner 2026-11-30), marks a run
+// no process drives as stalled, and clears when none are active.
 // Print/JSON shows nothing. Cancelling the TUI wait loader leaves the run running.
 // Use a fixture executor and fake loader, without model or agent CLI calls.
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
@@ -16,6 +18,7 @@ const ext = await import("../../dist/hosts/pi/extension.js");
 const ui = await import("../../dist/hosts/pi/active-ui.js");
 const core = await import("../../dist/core/index.js");
 const slots = await import("../../dist/core/launch-slots.js");
+const store = await import("../../dist/core/store.js");
 
 let root;
 let counter = 0;
@@ -126,9 +129,13 @@ test("formatActiveWorkflowLines: progress, elapsed time, truncation and overflow
 	);
 	assert.equal(lines.length, 7);
 	assert.equal(lines.at(-1), "… and 2 more");
+	assert.equal(
+		ui.formatActiveWorkflowLines([run(8, { stalled: true })], now)[1],
+		"● run-8 3/4 stalled · 1m",
+	);
 });
 
-test("widget lists this session's active runs with progress, keeps the footer entry and clears when done", async () => {
+test("widget lists the project's active runs, including another session's, keeps the footer entry and clears when done", async () => {
 	// A long step keeps both runs active until the widget (1 s refresh) has shown them, also under
 	// load (with 800 ms the runs could finish first).
 	const { cwd, env, executor } = await project(5_000);
@@ -136,15 +143,15 @@ test("widget lists this session's active runs with progress, keeps the footer en
 	const ctx = fakeCtx(cwd);
 	await command.handler(`run wf.json "first" --executor ${executor}`, ctx);
 	await command.handler(`run wf.json "second" --executor ${executor}`, ctx);
-	// Another session's run in the same project is not listed.
+	// Another session's run in the same project is listed too (no completion for this session).
 	const other = install(env);
 	await other.command.handler(
 		`run wf.json "foreign" --executor ${executor}`,
 		fakeCtx(cwd, { sessionId: "session-b" }),
 	);
 	await eventually(
-		() => (ctx.widgets.get("agent-workflow-active") ?? []).length === 3,
-		"two active runs in the widget",
+		() => (ctx.widgets.get("agent-workflow-active") ?? []).length === 4,
+		"three active runs in the widget",
 	);
 	const lines = ctx.widgets.get("agent-workflow-active");
 	assert.equal(lines[0], "Active workflows");
@@ -154,7 +161,7 @@ test("widget lists this session's active runs with progress, keeps the footer en
 	assert.deepEqual(call.options, { placement: "belowEditor" });
 	assert.match(
 		ctx.footer.get("agent-workflow"),
-		/^aw: wp33-active \d\/1 running \+1 more$/,
+		/^aw: wp33-active \d\/1 running \+2 more$/,
 	);
 	await eventually(
 		() =>
@@ -163,6 +170,84 @@ test("widget lists this session's active runs with progress, keeps the footer en
 		"widget and footer cleared",
 	);
 	assert.equal(ctx.widgetCalls.at(-1).lines, undefined);
+});
+
+test("a session that started nothing shows a run started outside Pi, without a completion message", async () => {
+	const { cwd, env, executor } = await project(2_000);
+	const { pi } = install(env);
+	const ctx = fakeCtx(cwd);
+	for (const handler of pi.handlers.get("session_start") ?? [])
+		await handler({}, ctx);
+	// As the shell CLI or a detached resume would: no Pi session audience.
+	await api.runWorkflowAction(
+		{ cwd, env },
+		{ workflow: "wf.json", task: "outside", executor },
+	);
+	await eventually(
+		() =>
+			(ctx.widgets.get("agent-workflow-active") ?? []).some((line) =>
+				/^● wp33-active [01]\/1 (running|pending)/.test(line),
+			),
+		"the outside run in the widget",
+	);
+	assert.match(ctx.footer.get("agent-workflow") ?? "", /^aw: wp33-active /);
+	await eventually(
+		() => !ctx.widgets.has("agent-workflow-active"),
+		"widget cleared when the run settles",
+	);
+	assert.equal(
+		pi.messages.length,
+		0,
+		"no completion for a run it did not start",
+	);
+});
+
+test("a project run no process drives is shown as stalled", async () => {
+	const { cwd, env } = await project();
+	const old = new Date(Date.now() - 60 * 60_000).toISOString();
+	const index = store.workflowIndexPath(cwd);
+	await mkdir(dirname(index), { recursive: true });
+	await writeFile(
+		index,
+		`${JSON.stringify({
+			schemaVersion: 1,
+			updatedAt: old,
+			runs: [
+				{
+					runId: "workflow_stalled_000001",
+					name: "orphan",
+					type: "artifact-graph",
+					status: "running",
+					taskSummary: {
+						total: 2,
+						pending: 1,
+						running: 1,
+						completed: 0,
+						failed: 0,
+						blocked: 0,
+						skipped: 0,
+						interrupted: 0,
+					},
+					createdAt: old,
+					updatedAt: old,
+					runJson: "workflow_stalled_000001/run.json",
+				},
+			],
+		})}\n`,
+	);
+	const { pi } = install(env);
+	const ctx = fakeCtx(cwd);
+	for (const handler of pi.handlers.get("session_start") ?? [])
+		await handler({}, ctx);
+	await eventually(
+		() => ctx.widgets.has("agent-workflow-active"),
+		"the stalled run in the widget",
+	);
+	assert.deepEqual(ctx.widgets.get("agent-workflow-active"), [
+		"Active workflows",
+		"● orphan 1/2 stalled · 1h",
+	]);
+	assert.equal(ctx.footer.get("agent-workflow"), "aw: orphan 0/2 stalled");
 });
 
 test("print/JSON mode shows no widget, no status and no loader", async () => {
