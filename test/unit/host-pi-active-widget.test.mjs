@@ -1,5 +1,5 @@
 // 2026-11-30 (owner): the TUI runs widget looks and behaves like pi-subagent's activity widget and
-// sits below it; ↓ selects a line (shared with pi-subagent's), Enter opens it. A fake Pi UI keeps widgets and input listeners the way Pi 1.5 does: setting a widget
+// sits below it; ↓ selects a line (shared with pi-subagent's), Enter opens the /aw board. A fake Pi UI keeps widgets and input listeners the way Pi 1.5 does: setting a widget
 // moves it to the end (interactive-mode setExtensionWidget deletes then sets), and listeners run in
 // subscription order until one consumes the input.
 import assert from "node:assert/strict";
@@ -76,8 +76,8 @@ function widget(ui, opened = []) {
 	return new ActiveWorkflowWidget(ui, {
 		now: () => NOW,
 		timers: false,
-		openRun: async (runId) => {
-			opened.push(runId);
+		openRuns: async (runIds) => {
+			opened.push(runIds);
 		},
 	});
 }
@@ -111,54 +111,40 @@ test("collapsed: one summary line like pi-subagent's", () => {
 	assert.equal(ui.listeners.size, 0);
 });
 
-test("↓ selects the line, Enter opens the list; ↑↓ select, Enter opens the run, Esc returns", () => {
+test("↓ selects the line and Enter opens the board for the shown runs; no list below the editor", async () => {
 	const ui = fakeUi();
 	const opened = [];
 	const w = widget(ui, opened);
 	w.update([
-		run("deep-research", { stalled: true }),
 		run("deep-review", { createdAt: new Date(NOW - 60_000).toISOString() }),
+		run("deep-research", { stalled: true }),
 	]);
 	ui.editor.text = "draft";
 	assert.equal(ui.press(DOWN), false, "a non-empty editor keeps ↓");
 	ui.editor.text = "";
 	assert.equal(ui.press(DOWN), true);
-	assert.equal(w.isExpanded(), false, "↓ only selects");
 	assert.deepEqual(ui.lines(), [
 		"▸ ⠋ 1 workflow running · 1 stalled  enter to view",
 	]);
+	assert.equal(ui.press(DOWN), true, "↓ on the only line stays on it");
 	assert.equal(ui.press(ENTER), true);
-	assert.deepEqual(ui.lines(), [
-		` Workflows ${"─".repeat(80 - 12)}`,
-		`▸ ! ${"deep-research".padEnd(49)} 02:05`,
-		`  ⠋ ${"deep-review".padEnd(49)} 01:00`,
-		`── workflow_deep-research ${"─".repeat(80 - 27)}`,
-		"    stalled · 7/13 tasks · running 2 · 02:05",
-		"    no process drives it · /aw resume workflow_deep-research",
-		" ↑↓ select · enter details · esc close",
-	]);
-	assert.equal(ui.press(DOWN), true);
-	assert.match(ui.lines()[2], /^▸ ⠋ deep-review/);
-	assert.equal(ui.press(DOWN), true, "stays on the last row");
-	assert.equal(ui.press(ENTER), true);
-	assert.deepEqual(opened, ["workflow_deep-review"]);
-	assert.equal(w.isExpanded(), false);
+	await new Promise((resolve) => setTimeout(resolve, 0));
+	assert.deepEqual(
+		opened,
+		[["workflow_deep-research", "workflow_deep-review"]],
+		"oldest running first",
+	);
 	assert.equal(
 		focus.focusedKey(),
 		undefined,
-		"opening a run returns to the editor",
+		"the board leaves the editor focused after it closes",
 	);
+	assert.equal(ui.lines().length, 1, "still one line");
 	ui.press(DOWN);
-	ui.press(ENTER);
-	assert.equal(ui.press(UP), true, "↑ on the first row folds back to the line");
-	assert.equal(w.isExpanded(), false);
-	assert.equal(focus.focusedKey(), "agent-workflow-active");
 	assert.equal(ui.press(UP), true, "↑ from the line returns to the editor");
 	assert.equal(focus.focusedKey(), undefined);
 	ui.press(DOWN);
-	ui.press(ENTER);
 	assert.equal(ui.press(ESC), true);
-	assert.equal(w.isExpanded(), false);
 	assert.equal(focus.focusedKey(), undefined);
 	ui.press(DOWN);
 	assert.equal(ui.press("x"), false, "other keys go back to the editor");
@@ -166,7 +152,7 @@ test("↓ selects the line, Enter opens the list; ↑↓ select, Enter opens the
 	w.update([]);
 });
 
-test("below pi-subagent's line: on screen, and ↓/↑ move the shared selection between the two", () => {
+test("below pi-subagent's line: on screen, and ↓/↑ move the shared selection between the two", async () => {
 	const ui = fakeUi();
 	const opened = [];
 	const w = widget(ui, opened);
@@ -231,10 +217,13 @@ test("below pi-subagent's line: on screen, and ↓/↑ move the shared selection
 	);
 	assert.equal(ui.press(DOWN), true);
 	assert.equal(ui.press(ENTER), true);
-	assert.equal(w.isExpanded(), true, "Enter opens only the selected widget");
+	await new Promise((resolve) => setTimeout(resolve, 0));
+	assert.deepEqual(
+		opened,
+		[["workflow_deep-research"]],
+		"Enter opens only the selected widget",
+	);
 	assert.equal(subagent.expanded, false);
-	assert.equal(ui.press(ENTER), true);
-	assert.deepEqual(opened, ["workflow_deep-research"]);
 	focus.leaveFocus("subagent-activity");
 	w.update([]);
 	assert.equal(focus.focusedKey(), undefined);

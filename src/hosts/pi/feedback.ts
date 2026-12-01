@@ -1455,7 +1455,7 @@ export class PiRunFeedback {
 	/** TUI: the pi-subagent-style widget (RPC and other UI modes get text lines). */
 	private widget: ActiveWorkflowWidget | undefined;
 	private runOpener:
-		| ((ctx: PiExtensionContext, runId: string) => Promise<void>)
+		| ((ctx: PiExtensionContext, runId: string | undefined) => Promise<void>)
 		| undefined;
 	private ticking: Promise<void> | undefined;
 	private shownStatus: string | undefined;
@@ -1480,9 +1480,9 @@ export class PiRunFeedback {
 		this.now = options.now ?? Date.now;
 	}
 
-	/** Enter on a widget row opens that run (the /aw board). */
+	/** Enter on the widget line opens the /aw board (on the run's stages for one run). */
 	setRunOpener(
-		open: (ctx: PiExtensionContext, runId: string) => Promise<void>,
+		open: (ctx: PiExtensionContext, runId: string | undefined) => Promise<void>,
 	): void {
 		this.runOpener = open;
 	}
@@ -1709,8 +1709,11 @@ export class PiRunFeedback {
 		// SAFETY: activeWidgetAvailable() just checked that this ui has the TUI widget methods.
 		this.widget ??= new ActiveWorkflowWidget(ctx.ui as unknown as WidgetUi, {
 			now: this.now,
-			openRun: async (runId) => {
-				await this.runOpener?.(ctx, runId);
+			openRuns: async (runIds) => {
+				await this.runOpener?.(
+					ctx,
+					runIds.length === 1 ? runIds[0] : undefined,
+				);
 			},
 		});
 		this.widget.update(runs);
