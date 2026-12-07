@@ -417,8 +417,9 @@ interactive host, and otherwise denies (fail closed, also on timeout). Details:
 ### MCP injection
 
 `req.mcpServers` lists stdio servers to attach to the worker (`name`, `command`, `args`, `env`). The
-engine uses it for the `workflow_artifact` server ([artifact server](#workflow-artifact-mcp-server)); a stage with required reads
-needs `mcpInjection` and is refused on an executor without it.
+engine uses it for the `workflow_artifact` server ([artifact server](#workflow-artifact-mcp-server)) and for the
+user's registered tools ([user tools](usage.md#tool-allowlists): one server per tool, named after it, never in
+`req.tools`); a stage with required reads or a user tool needs `mcpInjection` and is refused on an executor without it.
 
 - Attach each server under exactly its `name`; the model sees the tool under the CLI's naming scheme
   (Pi, Codex and Claude: `mcp__<server>__<tool>`). The engine renders `workflow_artifact` in prompts per

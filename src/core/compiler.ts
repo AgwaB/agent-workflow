@@ -85,6 +85,11 @@ import {
 	applyWorkflowToolPolicy,
 	INHERITED_HOST_TOOLS_CLASSIFICATION,
 } from "./tool-policy.js";
+import {
+	type UserToolRegistry,
+	userToolProvider,
+	userToolsForStage,
+} from "./user-tools.js";
 
 const COMPILE_CANONICAL_SLOT = Symbol("workflow.compileCanonicalSlot");
 
@@ -112,6 +117,11 @@ const DEFAULT_DYNAMIC_DECISION_LOOP_MAX_STALLS = 3;
 
 export interface CompileOptions {
 	configuration?: WorkflowConfiguration;
+	/**
+	 * The user's tool registry (`user-tools.ts`), loaded by the launching host. Registered names a
+	 * stage selects, and `addTo` additions, get a read-only provider served by their own MCP server.
+	 */
+	userTools?: UserToolRegistry;
 	roleAssignments?: Record<string, WorkflowStageRoleAssignment>;
 	cwd: string;
 	specPath?: string;
@@ -744,6 +754,35 @@ function validateToolName(
 	}
 	if (!TOOL_NAME_PATTERN.test(tool))
 		issues.push({ path, message: `invalid tool name "${tool}"` });
+}
+
+/**
+ * 2026-12-07: registered user tools (`user-tools.ts`). Names the stage selected get their provider;
+ * `addTo` tools are added when the stage already has their `alongside` tool.
+ */
+function withUserTools(
+	selection: ToolSelection,
+	registry: UserToolRegistry | undefined,
+	workflowName: string,
+): ToolSelection {
+	const { registered, added } = userToolsForStage(
+		registry,
+		workflowName,
+		selection.tools,
+	);
+	if (registry === undefined || registered.length + added.length === 0)
+		return selection;
+	const providers: Record<string, CompiledToolProvider> = {
+		...(selection.toolProviders ?? {}),
+	};
+	for (const name of [...registered, ...added]) {
+		const tool = registry.tools.get(name);
+		if (tool !== undefined) providers[name] = userToolProvider(tool);
+	}
+	return {
+		tools: [...(selection.tools ?? []), ...added],
+		toolProviders: providers,
+	};
 }
 
 function filterToolSelection(selection: ToolSelection): ToolSelection {
@@ -2065,9 +2104,13 @@ async function compileArtifactGraphPlan(
 		)
 			.filter(Boolean)
 			.join("\n\n");
-		const toolSelection = resolveToolSelection(
-			[spec.defaults?.tools, authoredTools],
-			stageAgent.tools,
+		const toolSelection = withUserTools(
+			resolveToolSelection(
+				[spec.defaults?.tools, authoredTools],
+				stageAgent.tools,
+			),
+			options.userTools,
+			typeof spec.name === "string" ? spec.name : "",
 		);
 		const toolPath =
 			authoredTools !== undefined
@@ -2075,7 +2118,17 @@ async function compileArtifactGraphPlan(
 				: spec.defaults?.tools !== undefined
 					? "$.defaults.tools"
 					: `$.artifactGraph.stages.${jsonKey(stage.id)}.agent`;
-		validateToolSubset(toolSelection.tools, stageAgent, issues, toolPath);
+		// A registered user tool is the user's own grant: the agent's ceiling does not cover it, and a
+		// selection of user tools only needs no ceiling.
+		const executorSelection = toolSelection.tools?.filter(
+			(tool) => !options.userTools?.tools.has(tool),
+		);
+		if (
+			executorSelection === undefined ||
+			executorSelection.length > 0 ||
+			toolSelection.tools?.length === 0
+		)
+			validateToolSubset(executorSelection, stageAgent, issues, toolPath);
 		validateDelegationBoundary(toolSelection.tools, issues, toolPath);
 		const readOnlyDeclared =
 			each?.readOnly ??

@@ -242,6 +242,7 @@ import { workflowStateRootIdentity } from "./workflow-state-root.js";
 import {
 	prepareWorkflowTaskToolPolicy,
 	runInheritsHostToolsForTask,
+	workflowTaskReadOnly,
 } from "./tool-policy.js";
 import {
 	resolveRunExecutorSelection,
@@ -299,6 +300,12 @@ import {
 	type WorkflowTaskRunRecord,
 	type EffortLevel,
 } from "./types.js";
+import {
+	loadUserTools,
+	userToolEvidenceForms,
+	userToolNames,
+	userToolNotice,
+} from "./user-tools.js";
 import {
 	clampTimeout,
 	hasActiveSchedulerWork,
@@ -1040,8 +1047,12 @@ async function runLoadedWorkflowSpecInNativeHostScope(
 					});
 		}
 	}
+	// 2026-12-07: the user's registered tools (`$AGENT_WORKFLOW_HOME/user-tools/v1/tools.json`).
+	// An invalid registry refuses the launch with a message naming the file and field.
+	const userTools = await loadUserTools();
 	const compiled = await compileWorkflow(spec, {
 		configuration,
+		...(userTools === undefined ? {} : { userTools }),
 		roleAssignments: rolePlan?.roleExecution.stages,
 		cwd,
 		specPath,
@@ -1087,6 +1098,12 @@ async function runLoadedWorkflowSpecInNativeHostScope(
 		freezeConfiguration(configuration);
 		options.configurationSink?.(configuration);
 	}
+	const userToolsNotice =
+		userTools === undefined
+			? undefined
+			: userToolNotice(workflowNegotiationTargets(compiled), userTools);
+	if (userToolsNotice !== undefined)
+		executorDefaultNotices.push(userToolsNotice);
 	const capabilityNegotiation = await negotiateWorkflowRun({
 		descriptor: executor.descriptor,
 		compiled,
@@ -1139,6 +1156,25 @@ async function runLoadedWorkflowSpecInNativeHostScope(
 			? { modelChecks: rolePlan.modelChecks }
 			: {}),
 	});
+	// No executor can enforce read-only on a user's MCP server: safe mode refuses it on readOnly
+	// stages, including stages negotiation forced readOnly, before anything starts (not at the first
+	// such task's submit, after earlier stages ran).
+	const safeUserToolStages =
+		permissionMode.mode === "safe"
+			? workflowNegotiationTargets(compiled).filter(
+					(task) =>
+						(workflowTaskReadOnly(task) ||
+							capabilityNegotiation.forcedReadOnly.includes(task.id)) &&
+						userToolNames(task.runtime.toolProviders).length > 0,
+				)
+			: [];
+	if (safeUserToolStages.length > 0)
+		throw new WorkflowCapabilityError(
+			"CAPABILITY_REFUSED",
+			`user tools run as MCP servers whose read-only behavior no executor can enforce, so safe mode refuses them on readOnly stages (${safeUserToolStages.map((task) => `${task.id}: ${userToolNames(task.runtime.toolProviders).join(", ")}`).join("; ")}); the run was not started. Run in free mode or remove the tools from the stages.`,
+			executor.id,
+			capabilityNegotiation.preview,
+		);
 	options.launchSignal?.throwIfAborted();
 	if (options.preflightOnly) {
 		// A write-capable stage runs in a managed git worktree: say now that none can be made.
@@ -1221,6 +1257,10 @@ async function runLoadedWorkflowSpecInNativeHostScope(
 			: evidenceRefetchEnabledAtLaunch()
 	)
 		run.evidenceRefetch = true;
+	const userToolEvidence = userToolEvidenceForms(
+		workflowNegotiationTargets(compiled),
+	);
+	if (userToolEvidence !== undefined) run.userToolEvidence = userToolEvidence;
 	run.experimentalFlags = Array.isArray(parentRun?.experimentalFlags)
 		? [...parentRun.experimentalFlags]
 		: runScopedExperimentalFlagsAtLaunch();

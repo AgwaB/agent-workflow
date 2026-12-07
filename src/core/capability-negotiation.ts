@@ -58,6 +58,7 @@ import type {
 	WorkflowRunRecord,
 	WorkflowStageCapabilityNegotiation,
 } from "./types.js";
+import { executorToolNames } from "./user-tools.js";
 
 /** Default bound for one executor probe (version/auth/status commands only). */
 export const DEFAULT_EXECUTOR_PROBE_TIMEOUT_MS = 30_000;
@@ -358,7 +359,11 @@ export function workflowTaskRequirementContext(
 	return {
 		readOnly: workflowTaskReadOnly(task),
 		hasRequiredReads: requiredReads.length > 0,
-		...(task.runtime.tools === undefined ? {} : { tools: task.runtime.tools }),
+		// User tools reach the worker through their own MCP server (mcpInjection above), not the
+		// executor's tool mapping.
+		...(task.runtime.tools === undefined
+			? {}
+			: { tools: executorToolNames(task) }),
 		allowReadOnlyDowngrade: policy.allowReadOnlyDowngrade,
 		inherit: workflowTaskInheritsContext(task),
 		wantsCost: true,
@@ -644,8 +649,8 @@ function unmappedToolRefusals(
 ): string[] {
 	const byExecutor = new Map<string, Map<string, string[]>>();
 	for (const task of tasks) {
-		const tools = task.runtime.tools;
-		if (tools === undefined || tools.length === 0) continue;
+		const tools = executorToolNames(task);
+		if (tools.length === 0) continue;
 		const id = task.runtime.executor ?? runExecutorId;
 		const mapping = probes.get(id)?.toolMapping;
 		if (mapping === undefined) continue;
@@ -683,7 +688,7 @@ function unavailableToolRefusals(
 		const id = task.runtime.executor ?? runExecutorId;
 		const unavailable = probes.get(id)?.unavailableTools;
 		if (unavailable === undefined) continue;
-		for (const tool of task.runtime.tools ?? []) {
+		for (const tool of executorToolNames(task)) {
 			const reason = unavailable[tool];
 			if (reason === undefined) continue;
 			const key = `${id}\0${tool}`;
@@ -1122,9 +1127,7 @@ export function resolveGeneratedTaskNames(
 	const unmapped =
 		names?.tools === undefined
 			? []
-			: (task.runtime.tools ?? []).filter(
-					(tool) => !names.tools!.includes(tool),
-				);
+			: executorToolNames(task).filter((tool) => !names.tools!.includes(tool));
 	const resolved = resolveTaskNames(
 		[task],
 		executorId,
