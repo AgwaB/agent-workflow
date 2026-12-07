@@ -672,6 +672,14 @@ export interface CompiledDynamicWorkflowTask {
 	decisionLoop?: CompiledDynamicDecisionLoop;
 	runtimeOverrides?: WorkflowRuntimeDefaults;
 	availableModels?: WorkflowModelInfo[];
+	/**
+	 * 2026-12-08: the user's registered tools (`user-tools.ts`) frozen at launch for the workers this stage
+	 * generates: each tool's provider and the tools it is added alongside in this workflow (`addTo`).
+	 */
+	userTools?: Record<
+		string,
+		{ provider: CompiledToolProvider; alongside: string[] }
+	>;
 }
 
 /**

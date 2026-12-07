@@ -14,9 +14,12 @@ import {
 import { fromStatePath, isTerminalTaskStatus, readJson } from "./store.js";
 import {
 	classifyToolCapability,
+	cloneToolProvider,
 	effectiveToolClassification,
 	providersForSelectedTools,
 } from "./tool-metadata.js";
+import { workflowRunPermissionMode } from "./permission-mode.js";
+import { generatedUserTools, userToolNames } from "./user-tools.js";
 import { resolveGeneratedTaskNames } from "./capability-negotiation.js";
 import { EFFORT_LEVELS } from "./types.js";
 import type {
@@ -41,6 +44,7 @@ import {
 	applyWorkflowToolPolicy,
 	INHERITED_HOST_TOOLS_CLASSIFICATION,
 	runInheritsHostToolsForTask,
+	workflowTaskReadOnly,
 } from "./tool-policy.js";
 import {
 	requiredDynamicString,
@@ -166,14 +170,26 @@ export async function buildDynamicGeneratedCompiledTask(input: {
 	}
 	const authoredTools =
 		executionProfile?.tools ?? input.request.tools ?? agentDefinition.tools;
-	if (input.request.tools && !executionProfile && !agentDefinition.tools) {
+	// 2026-12-08: a tool the user registered (frozen in the stage at launch) is the user's grant: the
+	// agent's ceiling does not cover it, and requesting only such tools needs no ceiling.
+	const userToolSnapshot = input.dynamic.userTools;
+	const isUserTool = (tool: string) =>
+		userToolSnapshot !== undefined && Object.hasOwn(userToolSnapshot, tool);
+	if (
+		input.request.tools &&
+		!executionProfile &&
+		!agentDefinition.tools &&
+		!(input.request.tools.length > 0 && input.request.tools.every(isUserTool))
+	) {
 		throw new Error(
 			`dynamic agent ${requestedAgent} does not declare a tools authority ceiling`,
 		);
 	}
 	if (authoredTools && agentDefinition.tools) {
 		const allowed = new Set(agentDefinition.tools);
-		const missing = authoredTools.filter((tool) => !allowed.has(tool));
+		const missing = authoredTools.filter(
+			(tool) => !allowed.has(tool) && !isUserTool(tool),
+		);
 		if (missing.length > 0) {
 			throw new Error(
 				`dynamic agent requested tools not declared by ${requestedAgent}: ${missing.join(", ")}`,
@@ -206,11 +222,30 @@ export async function buildDynamicGeneratedCompiledTask(input: {
 		agent: requestedAgent,
 		tools: authoredTools,
 	});
+	// User tools it requested get their provider; `addTo` adds those registered alongside a tool it has.
+	const userGrant = generatedUserTools(userToolSnapshot, authoredTools);
+	const grantedTools =
+		userGrant.added.length === 0
+			? authoredTools
+			: [...(authoredTools ?? []), ...userGrant.added];
+	const grantedToolProviders =
+		userToolSnapshot === undefined ||
+		userGrant.registered.length + userGrant.added.length === 0
+			? authoredToolProviders
+			: {
+					...(authoredToolProviders ?? {}),
+					...Object.fromEntries(
+						[...userGrant.registered, ...userGrant.added].map((name) => [
+							name,
+							cloneToolProvider(userToolSnapshot[name]!.provider),
+						]),
+					),
+				};
 	// The persisted run is authoritative for the host-tool decision. WP31×WP35: generated workers
 	// run on the dynamic stage's executor and inherit host tools only when it is pi.
 	const nativeToolPolicy = applyWorkflowToolPolicy(
-		authoredTools,
-		authoredToolProviders,
+		grantedTools,
+		grantedToolProviders,
 		{
 			inheritHostTools: runInheritsHostToolsForTask(
 				input.run,
@@ -427,6 +462,17 @@ export async function buildDynamicGeneratedCompiledTask(input: {
 		},
 	} as CompiledTask;
 	restoreDynamicGeneratedResourceWarnings(input.compiledFlow, compiledTask);
+	// As for planned stages: no executor can enforce what a user's MCP server does, so safe mode refuses
+	// user tools on a readOnly worker (the refusal reaches the controller's ctx.agent()).
+	const userToolsHere = userToolNames(toolProviders);
+	if (
+		userToolsHere.length > 0 &&
+		workflowRunPermissionMode(input.run) === "safe" &&
+		workflowTaskReadOnly(compiledTask)
+	)
+		throw new Error(
+			`user tools run as MCP servers whose read-only behavior no executor can enforce, so safe mode refuses them on a readOnly worker (${userToolsHere.join(", ")})`,
+		);
 	// Model/effort/tool names for the executor that runs it, as for planned stages, before the
 	// task is recorded and its launch sealed (a refusal reaches the controller's ctx.agent()).
 	if (input.run.capabilityNegotiation)

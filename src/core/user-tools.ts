@@ -243,6 +243,52 @@ export function userToolsForStage(
 	return { registered, added };
 }
 
+/** The registry as a dynamic stage keeps it for its generated workers (frozen in the compiled run). */
+export function dynamicUserToolSnapshot(
+	registry: UserToolRegistry | undefined,
+	workflowName: string,
+):
+	| Record<string, { provider: CompiledToolProvider; alongside: string[] }>
+	| undefined {
+	if (registry === undefined || registry.tools.size === 0) return undefined;
+	return Object.fromEntries(
+		[...registry.tools.values()].map((tool) => [
+			tool.name,
+			{
+				provider: userToolProvider(tool),
+				alongside: tool.addTo
+					.filter((rule) => rule.workflow === workflowName)
+					.map((rule) => rule.alongside),
+			},
+		]),
+	);
+}
+
+/**
+ * User tools a generated worker with `tools` gets from its dynamic stage's snapshot: the registered
+ * names it requested, plus the tools added alongside one it has.
+ */
+export function generatedUserTools(
+	snapshot:
+		| Readonly<
+				Record<string, { provider: CompiledToolProvider; alongside: string[] }>
+		  >
+		| undefined,
+	tools: readonly string[] | undefined,
+): { readonly registered: string[]; readonly added: string[] } {
+	if (snapshot === undefined || tools === undefined)
+		return { registered: [], added: [] };
+	const registered = tools.filter((tool) => Object.hasOwn(snapshot, tool));
+	const added = Object.entries(snapshot)
+		.filter(
+			([name, entry]) =>
+				!tools.includes(name) &&
+				entry.alongside.some((tool) => tools.includes(tool)),
+		)
+		.map(([name]) => name);
+	return { registered, added };
+}
+
 /** Names of tools a task gets through an injected user-tool MCP server (never sent as native tools). */
 export function userToolNames(
 	providers: Readonly<Record<string, CompiledToolProvider>> | undefined,
@@ -272,10 +318,20 @@ export function userToolNotice(
 		))
 			if (provider.userTool !== undefined)
 				stagesByTool.set(name, [...(stagesByTool.get(name) ?? []), task.id]);
-	if (stagesByTool.size === 0) return undefined;
-	const uses = [...stagesByTool]
-		.map(([tool, stages]) => `${tool} on ${stages.join(", ")}`)
-		.join("; ");
+	const generatedBy = tasks
+		.filter((task) => task.dynamic?.userTools !== undefined)
+		.map((task) => task.id);
+	if (stagesByTool.size === 0 && generatedBy.length === 0) return undefined;
+	const uses = [
+		...[...stagesByTool].map(
+			([tool, stages]) => `${tool} on ${stages.join(", ")}`,
+		),
+		...(generatedBy.length === 0
+			? []
+			: [
+					`${[...registry.tools.keys()].join(", ")} for workers ${generatedBy.join(", ")} generate${generatedBy.length === 1 ? "s" : ""} when requested or added alongside`,
+				]),
+	].join("; ");
 	return `user tools (${displayPathUnderHome(registry.path)}): ${uses}; each runs as its own MCP server`;
 }
 
@@ -285,7 +341,12 @@ export function userToolEvidenceForms(
 ): Record<string, UserToolEvidence> | undefined {
 	const forms: Record<string, UserToolEvidence> = {};
 	for (const task of tasks)
-		for (const provider of Object.values(task.runtime.toolProviders ?? {}))
+		for (const provider of [
+			...Object.values(task.runtime.toolProviders ?? {}),
+			...Object.values(task.dynamic?.userTools ?? {}).map(
+				(entry) => entry.provider,
+			),
+		])
 			if (
 				provider.userTool?.evidence !== undefined &&
 				provider.mcpServer !== undefined

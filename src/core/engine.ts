@@ -632,6 +632,15 @@ function worktreePreflightRefusals(tasks: readonly CompiledTask[]): string[] {
 	);
 }
 
+/** Tasks that can carry user tools: planned tasks, loop templates, and dynamic stages (their workers). */
+function userToolTasks(
+	compiled: Pick<CompiledWorkflow, "tasks" | "stages">,
+): CompiledTask[] {
+	return [
+		...new Set([...compiled.tasks, ...workflowNegotiationTargets(compiled)]),
+	];
+}
+
 /** `preflightOnly`: the launch would have started; this is what its preflight found. */
 export class WorkflowPreflightPassed extends Error {
 	readonly code = "WORKFLOW_PREFLIGHT_PASSED" as const;
@@ -1101,7 +1110,7 @@ async function runLoadedWorkflowSpecInNativeHostScope(
 	const userToolsNotice =
 		userTools === undefined
 			? undefined
-			: userToolNotice(workflowNegotiationTargets(compiled), userTools);
+			: userToolNotice(userToolTasks(compiled), userTools);
 	if (userToolsNotice !== undefined)
 		executorDefaultNotices.push(userToolsNotice);
 	const capabilityNegotiation = await negotiateWorkflowRun({
@@ -1257,9 +1266,7 @@ async function runLoadedWorkflowSpecInNativeHostScope(
 			: evidenceRefetchEnabledAtLaunch()
 	)
 		run.evidenceRefetch = true;
-	const userToolEvidence = userToolEvidenceForms(
-		workflowNegotiationTargets(compiled),
-	);
+	const userToolEvidence = userToolEvidenceForms(userToolTasks(compiled));
 	if (userToolEvidence !== undefined) run.userToolEvidence = userToolEvidence;
 	run.experimentalFlags = Array.isArray(parentRun?.experimentalFlags)
 		? [...parentRun.experimentalFlags]
