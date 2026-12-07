@@ -35,7 +35,11 @@ import {
 	setWorkflowTaskRunner,
 } from "./task-launch.js";
 import { type WorkflowLaunchAuthorityGrant } from "./types.js";
-import { userToolNames } from "./user-tools.js";
+import {
+	userToolNames,
+	userToolSafeModeMessage,
+	userToolSafeModeRefusal,
+} from "./user-tools.js";
 import { cleanupWorkerRun } from "./task-cancellation.js";
 import { createHash } from "node:crypto";
 import {
@@ -268,6 +272,18 @@ async function launchWorkerTaskGated(
 			message: error instanceof Error ? error.message : String(error),
 		};
 	}
+	// The last gate for every task, generated and replayed ones included: in safe mode a task that runs
+	// readOnly (declared or forced here) never starts with a user's MCP server.
+	const userToolRefusal = userToolSafeModeRefusal(
+		workflowRunPermissionMode(run),
+		compiledTask,
+		capabilityLaunch.forcedReadOnly,
+	);
+	if (userToolRefusal !== undefined)
+		return {
+			kind: "fatal",
+			message: userToolSafeModeMessage([userToolRefusal]),
+		};
 	// R#5 (D2): a task that requires a worktree must run inside its managed worktree. This is
 	// the last gate before an executor effect, whatever engine path prepared the task.
 	assertWorktreeEnforced(task, compiledTask);

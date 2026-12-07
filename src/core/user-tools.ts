@@ -12,12 +12,18 @@
 // for each task that has the tool (one injected MCP server per tool, named after it) and never sends
 // the name as a native executor tool. Registered tools must only read: they are classified read-only.
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 
 import { WORKFLOW_TOOL_NAMES } from "../sdk/tools.js";
 import { mcpPrefixedToolName } from "./artifact-tool-names.js";
 import { agentWorkflowHome, displayPathUnderHome } from "./home-dir.js";
-import type { CompiledTask, CompiledToolProvider } from "./types.js";
+import type { PermissionMode } from "../sdk/permission.js";
+import { workflowTaskReadOnly } from "./tool-policy.js";
+import type {
+	CompiledTask,
+	CompiledToolProvider,
+	WorkflowRunRecord,
+} from "./types.js";
 
 export const USER_TOOLS_SCHEMA = "agent-workflow-user-tools-v1" as const;
 
@@ -120,6 +126,13 @@ export function parseUserTools(text: string, path: string): UserToolRegistry {
 			throw new UserToolsError(
 				path,
 				`${at}.command must be a non-empty string`,
+			);
+		// The server starts in the task's directory (a project checkout): a relative program path would
+		// run whatever that checkout has there.
+		if (raw.command.includes("/") && !isAbsolute(raw.command))
+			throw new UserToolsError(
+				path,
+				`${at}.command must be a program name found on PATH or an absolute path`,
 			);
 		const args = raw.args ?? [];
 		if (!Array.isArray(args) || args.some((arg) => typeof arg !== "string"))
@@ -335,11 +348,14 @@ export function userToolNotice(
 	return `user tools (${displayPathUnderHome(registry.path)}): ${uses}; each runs as its own MCP server`;
 }
 
-/** The run's user tools that declare `evidence`, keyed by MCP tool name (what workers' events show). */
+/**
+ * The run's user tools that declare `evidence`, keyed by MCP tool name (what workers' events show),
+ * with the registered tool each belongs to (its server is named after it).
+ */
 export function userToolEvidenceForms(
 	tasks: readonly CompiledTask[],
-): Record<string, UserToolEvidence> | undefined {
-	const forms: Record<string, UserToolEvidence> = {};
+): Record<string, { tool: string; form: UserToolEvidence }> | undefined {
+	const forms: Record<string, { tool: string; form: UserToolEvidence }> = {};
 	for (const task of tasks)
 		for (const provider of [
 			...Object.values(task.runtime.toolProviders ?? {}),
@@ -356,6 +372,43 @@ export function userToolEvidenceForms(
 						provider.mcpServer.name,
 						provider.userTool.mcpTool,
 					)
-				] = provider.userTool.evidence;
+				] = { tool: provider.mcpServer.name, form: provider.userTool.evidence };
 	return Object.keys(forms).length > 0 ? forms : undefined;
+}
+
+/**
+ * The evidence forms that count for one task: only its own user tools (`taskTools`, the task's recorded
+ * tools), so another tool with the same MCP name in a task that never got the user tool earns nothing.
+ */
+export function userToolFormsForTask(
+	evidence: NonNullable<WorkflowRunRecord["userToolEvidence"]>,
+	taskTools: readonly string[] | undefined,
+): Record<string, UserToolEvidence> {
+	const forms: Record<string, UserToolEvidence> = {};
+	for (const [mcpName, entry] of Object.entries(evidence))
+		if (typeof entry === "string") forms[mcpName] = entry;
+		else if (taskTools?.includes(entry.tool)) forms[mcpName] = entry.form;
+	return forms;
+}
+
+/**
+ * Why a task must not start with its user tools, or undefined: in safe mode no executor can enforce
+ * what a user's MCP server does, so a task that runs readOnly (declared, or forced by negotiation) is
+ * refused. Planned stages are refused at launch, generated workers when built, and every task again
+ * before it is submitted.
+ */
+export function userToolSafeModeRefusal(
+	permissionMode: PermissionMode,
+	task: Pick<CompiledTask, "id" | "runtime" | "safety">,
+	forcedReadOnly = false,
+): string | undefined {
+	if (permissionMode !== "safe") return undefined;
+	if (!(workflowTaskReadOnly(task) || forcedReadOnly)) return undefined;
+	const names = userToolNames(task.runtime.toolProviders);
+	return names.length === 0 ? undefined : `${task.id}: ${names.join(", ")}`;
+}
+
+/** The refusal message for `userToolSafeModeRefusal` lines. */
+export function userToolSafeModeMessage(lines: readonly string[]): string {
+	return `user tools run as MCP servers whose read-only behavior no executor can enforce, so safe mode refuses them on readOnly tasks (${lines.join("; ")}); nothing was started with them. Run in free mode or remove the tools.`;
 }

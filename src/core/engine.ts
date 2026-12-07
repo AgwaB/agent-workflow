@@ -242,7 +242,6 @@ import { workflowStateRootIdentity } from "./workflow-state-root.js";
 import {
 	prepareWorkflowTaskToolPolicy,
 	runInheritsHostToolsForTask,
-	workflowTaskReadOnly,
 } from "./tool-policy.js";
 import {
 	resolveRunExecutorSelection,
@@ -303,8 +302,9 @@ import {
 import {
 	loadUserTools,
 	userToolEvidenceForms,
-	userToolNames,
 	userToolNotice,
+	userToolSafeModeMessage,
+	userToolSafeModeRefusal,
 } from "./user-tools.js";
 import {
 	clampTimeout,
@@ -1168,19 +1168,18 @@ async function runLoadedWorkflowSpecInNativeHostScope(
 	// No executor can enforce read-only on a user's MCP server: safe mode refuses it on readOnly
 	// stages, including stages negotiation forced readOnly, before anything starts (not at the first
 	// such task's submit, after earlier stages ran).
-	const safeUserToolStages =
-		permissionMode.mode === "safe"
-			? workflowNegotiationTargets(compiled).filter(
-					(task) =>
-						(workflowTaskReadOnly(task) ||
-							capabilityNegotiation.forcedReadOnly.includes(task.id)) &&
-						userToolNames(task.runtime.toolProviders).length > 0,
-				)
-			: [];
-	if (safeUserToolStages.length > 0)
+	const safeUserToolRefusals = workflowNegotiationTargets(compiled).flatMap(
+		(task) =>
+			userToolSafeModeRefusal(
+				permissionMode.mode,
+				task,
+				capabilityNegotiation.forcedReadOnly.includes(task.id),
+			) ?? [],
+	);
+	if (safeUserToolRefusals.length > 0)
 		throw new WorkflowCapabilityError(
 			"CAPABILITY_REFUSED",
-			`user tools run as MCP servers whose read-only behavior no executor can enforce, so safe mode refuses them on readOnly stages (${safeUserToolStages.map((task) => `${task.id}: ${userToolNames(task.runtime.toolProviders).join(", ")}`).join("; ")}); the run was not started. Run in free mode or remove the tools from the stages.`,
+			userToolSafeModeMessage(safeUserToolRefusals),
 			executor.id,
 			capabilityNegotiation.preview,
 		);

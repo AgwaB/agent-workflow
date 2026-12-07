@@ -1198,19 +1198,21 @@ A registered name (lower-case letters, digits and `_`; not a built-in tool name)
 stage's `tools`; the agent's ceiling does not apply to it, since you granted it. `addTo` also adds it,
 without editing the spec, to every stage of the named workflow whose tools already include `alongside`.
 Workers a `dynamic` stage generates (`ctx.agent`) get the same: the registered tools they request (with
-`allowDynamicTools` or a decision-loop profile), and those `addTo` adds alongside a tool they have; `safe`
-refuses them on a readOnly worker, and the refusal reaches the controller.
-`validate` and the run's preview list the stages that get each user tool. A worker gets one MCP server
-per user tool, named after it, and calls it as `mcp__<name>__<mcpTool>` (`mcpTool`: the tool the
-server serves, default the registered name) on Pi, Codex and Claude. User tools are trusted as
-read-only: `free` runs allow them on `readOnly` stages, `safe` refuses them there before the run
-starts because no executor can enforce what an MCP server does. `evidence` (`page-text`, `summary`,
-`search-results`) says what the tool's output is to the [web quote check](#reports-and-evidence):
-`page-text` from a call naming one `url` counts as the worker's own capture of that page. A missing
-file changes nothing; a file that cannot be read or parsed refuses every launch, naming the file and
-field. A run keeps the registry entries it launched with (in its compiled tasks, and for a `dynamic` stage's
-workers in that stage), so later registry edits do not reach a resumed run; a child workflow that starts later
-reads the registry when it starts.
+`allowDynamicTools` or a decision-loop profile), and those `addTo` adds alongside a tool their request,
+profile or agent lists (also past a decision loop's `allowedTools`: the grant is yours). `validate` and
+the run's preview list the stages that get each user tool, and for a `dynamic` stage the tools its
+workers may get. A worker gets one MCP server per user tool, named after it, and calls it as
+`mcp__<name>__<mcpTool>` (`mcpTool`: the tool the server serves, default the registered name) on Pi,
+Codex and Claude. The server may start in the task's directory: `command` is a program on `PATH` or an
+absolute path, and paths in `args` should be absolute too. User tools are trusted as read-only: `free`
+runs allow them on `readOnly` stages; `safe` refuses them on any task that runs readOnly (declared or
+forced by the executor's capabilities) before it starts, because no executor can enforce what an MCP
+server does. `evidence` (`page-text`, `summary`, `search-results`) says what the tool's output is to the
+[web quote check](#reports-and-evidence): `page-text` from a call naming one `url` counts as that page's
+capture by the worker that had the tool. A missing file changes nothing; a file that cannot be read or
+parsed refuses every launch, naming the file and field. A run keeps the registry entries it launched with
+(in its compiled tasks, and for a `dynamic` stage's workers in that stage), so later registry edits do not
+reach a resumed run; a child workflow that starts later reads the registry when it starts.
 
 **Write-capable stages.** A stage that is not `readOnly` and keeps a mutating tool (`edit`, `write`,
 `bash`; the agent's frontmatter must declare it) can change files. Where it writes is the stage's (or

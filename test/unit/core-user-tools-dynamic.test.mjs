@@ -182,7 +182,9 @@ test("a generated worker gets a user tool it requests, outside its agent's ceili
 	assert.equal(run.status, "completed", JSON.stringify(run.tasks, null, 2));
 	assert.equal(generatedSubmits.length, 1);
 	assertGotUserTool(generatedSubmits[0]);
-	assert.deepEqual(run.userToolEvidence, { [MCP_NAME]: "page-text" });
+	assert.deepEqual(run.userToolEvidence, {
+		[MCP_NAME]: { tool: "browser_read", form: "page-text" },
+	});
 	assert.ok(
 		run.capabilityNegotiation.notices.some((notice) =>
 			/browser_read for workers adaptive\.controller generates/.test(notice),
@@ -230,7 +232,7 @@ test("safe mode refuses a user tool on a readOnly generated worker, before any s
 	assert.equal(outcome.ok, false);
 	assert.match(
 		outcome.error,
-		/safe mode refuses them on a readOnly worker \(browser_read\)/,
+		/safe mode refuses them on readOnly tasks \(adaptive\.w1: browser_read\)/,
 	);
 	assert.equal(generatedSubmits.length, 0);
 });

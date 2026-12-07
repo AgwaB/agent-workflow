@@ -19,7 +19,11 @@ import {
 	providersForSelectedTools,
 } from "./tool-metadata.js";
 import { workflowRunPermissionMode } from "./permission-mode.js";
-import { generatedUserTools, userToolNames } from "./user-tools.js";
+import {
+	generatedUserTools,
+	userToolSafeModeMessage,
+	userToolSafeModeRefusal,
+} from "./user-tools.js";
 import { resolveGeneratedTaskNames } from "./capability-negotiation.js";
 import { EFFORT_LEVELS } from "./types.js";
 import type {
@@ -44,7 +48,6 @@ import {
 	applyWorkflowToolPolicy,
 	INHERITED_HOST_TOOLS_CLASSIFICATION,
 	runInheritsHostToolsForTask,
-	workflowTaskReadOnly,
 } from "./tool-policy.js";
 import {
 	requiredDynamicString,
@@ -462,17 +465,14 @@ export async function buildDynamicGeneratedCompiledTask(input: {
 		},
 	} as CompiledTask;
 	restoreDynamicGeneratedResourceWarnings(input.compiledFlow, compiledTask);
-	// As for planned stages: no executor can enforce what a user's MCP server does, so safe mode refuses
-	// user tools on a readOnly worker (the refusal reaches the controller's ctx.agent()).
-	const userToolsHere = userToolNames(toolProviders);
-	if (
-		userToolsHere.length > 0 &&
-		workflowRunPermissionMode(input.run) === "safe" &&
-		workflowTaskReadOnly(compiledTask)
-	)
-		throw new Error(
-			`user tools run as MCP servers whose read-only behavior no executor can enforce, so safe mode refuses them on a readOnly worker (${userToolsHere.join(", ")})`,
-		);
+	// As for planned stages: safe mode refuses user tools on a readOnly worker (the refusal reaches the
+	// controller's ctx.agent()); one forced readOnly at launch is refused before its submit.
+	const userToolRefusal = userToolSafeModeRefusal(
+		workflowRunPermissionMode(input.run),
+		compiledTask,
+	);
+	if (userToolRefusal !== undefined)
+		throw new Error(userToolSafeModeMessage([userToolRefusal]));
 	// Model/effort/tool names for the executor that runs it, as for planned stages, before the
 	// task is recorded and its launch sealed (a refusal reaches the controller's ctx.agent()).
 	if (input.run.capabilityNegotiation)
