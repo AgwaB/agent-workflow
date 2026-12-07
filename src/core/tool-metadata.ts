@@ -167,6 +167,17 @@ export function cloneToolProvider(
 		...(provider.fallbackTools !== undefined
 			? { fallbackTools: [...provider.fallbackTools] }
 			: {}),
+		// A user tool keeps its own server; other providers' servers (workflow_artifact) are bound
+		// per task by the runtime and never copied between selections.
+		...(provider.userTool !== undefined && provider.mcpServer !== undefined
+			? {
+					mcpServer: {
+						...provider.mcpServer,
+						args: [...provider.mcpServer.args],
+					},
+					userTool: { ...provider.userTool },
+				}
+			: {}),
 	};
 }
 
@@ -174,7 +185,8 @@ export function hasProviderMetadata(provider: CompiledToolProvider): boolean {
 	return (
 		provider.classification !== undefined ||
 		provider.optional !== undefined ||
-		provider.fallbackTools !== undefined
+		provider.fallbackTools !== undefined ||
+		provider.userTool !== undefined
 	);
 }
 

@@ -590,6 +590,8 @@ export function supportEvidenceContext(options: {
 	readonly runId?: string;
 	readonly signal: AbortSignal;
 	readonly enabled: boolean;
+	/** The run's user tools that declare evidence (`run.userToolEvidence`). */
+	readonly userToolForms?: Readonly<Record<string, WebReceiptForm>>;
 }): SupportEvidenceContext {
 	const { cwd, runId, signal } = options;
 	return {
@@ -599,7 +601,15 @@ export function supportEvidenceContext(options: {
 			if (runId !== undefined)
 				for (const taskId of new Set(rows.map((row) => row.taskId)))
 					if (taskId !== undefined && /^[\w.-]+$/.test(taskId))
-						receipts.set(taskId, await readTaskWebReceipts(cwd, runId, taskId));
+						receipts.set(
+							taskId,
+							await readTaskWebReceipts(
+								cwd,
+								runId,
+								taskId,
+								options.userToolForms,
+							),
+						);
 			return checkWebQuotes(
 				rows.map(({ key, url, quote, taskId }) => ({
 					key,

@@ -185,6 +185,9 @@ export async function executeSupportTask(
 					runId: run.runId,
 					signal: stop.signal,
 					enabled: run.evidenceRefetch === true,
+					...(run.userToolEvidence === undefined
+						? {}
+						: { userToolForms: run.userToolEvidence }),
 				}),
 				...(compiledTask.artifactGraph?.enabled
 					? {

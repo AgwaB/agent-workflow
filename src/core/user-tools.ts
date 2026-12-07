@@ -1,0 +1,287 @@
+// agent-workflow 2026-12-07 (owner "아 좋음"): tools the user registers on this machine as stdio MCP
+// servers, so a workflow can use a local capability (for example a logged-in browser reader) that
+// agent-workflow does not ship. The registry lives in `$AGENT_WORKFLOW_HOME/user-tools/v1/tools.json`:
+//
+//   { "schema": "agent-workflow-user-tools-v1",
+//     "tools": { "browser_read": { "command": "node", "args": ["/abs/server.mjs"],
+//                                  "evidence": "page-text",
+//                                  "addTo": [{ "workflow": "deep-research", "alongside": "fetch_content" }] } } }
+//
+// A registered name may appear in a spec's `tools`; `addTo` also adds it, at compile time, to every
+// model stage of the named workflow that already has `alongside`. The engine starts the tool's server
+// for each task that has the tool (one injected MCP server per tool, named after it) and never sends
+// the name as a native executor tool. Registered tools must only read: they are classified read-only.
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+
+import { WORKFLOW_TOOL_NAMES } from "../sdk/tools.js";
+import { mcpPrefixedToolName } from "./artifact-tool-names.js";
+import { agentWorkflowHome, displayPathUnderHome } from "./home-dir.js";
+import type { CompiledTask, CompiledToolProvider } from "./types.js";
+
+export const USER_TOOLS_SCHEMA = "agent-workflow-user-tools-v1" as const;
+
+/** What a tool's output is to the web quote check (`evidence-receipts.ts`). */
+export const USER_TOOL_EVIDENCE_FORMS = [
+	"page-text",
+	"summary",
+	"search-results",
+] as const;
+export type UserToolEvidence = (typeof USER_TOOL_EVIDENCE_FORMS)[number];
+
+export interface UserToolAddRule {
+	/** Workflow spec `name` the rule applies to. */
+	readonly workflow: string;
+	/** The tool is added to the workflow's model stages that already have this tool. */
+	readonly alongside: string;
+}
+
+export interface UserTool {
+	readonly name: string;
+	readonly command: string;
+	readonly args: readonly string[];
+	/** Tool name the MCP server serves (default: the registered name). */
+	readonly mcpTool: string;
+	readonly evidence?: UserToolEvidence;
+	readonly addTo: readonly UserToolAddRule[];
+}
+
+export interface UserToolRegistry {
+	readonly path: string;
+	readonly tools: ReadonlyMap<string, UserTool>;
+}
+
+/** A registry that exists but cannot be used; launches that would use it are refused. */
+export class UserToolsError extends Error {
+	constructor(
+		readonly path: string,
+		message: string,
+	) {
+		super(`${path}: ${message}`);
+		this.name = "UserToolsError";
+	}
+}
+
+const NAME_PATTERN = /^[a-z][a-z0-9_]{0,39}$/u;
+const MCP_TOOL_PATTERN = /^[A-Za-z0-9_]{1,64}$/u;
+const ENTRY_KEYS = new Set(["command", "args", "mcpTool", "evidence", "addTo"]);
+const RULE_KEYS = new Set(["workflow", "alongside"]);
+
+export function userToolsPath(env: NodeJS.ProcessEnv = process.env): string {
+	return join(agentWorkflowHome(env), "user-tools", "v1", "tools.json");
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Parse and validate registry text; throws `UserToolsError` naming the field. */
+export function parseUserTools(text: string, path: string): UserToolRegistry {
+	let document: unknown;
+	try {
+		document = JSON.parse(text);
+	} catch (error) {
+		throw new UserToolsError(
+			path,
+			`not valid JSON (${(error as Error).message})`,
+		);
+	}
+	if (!isPlainObject(document))
+		throw new UserToolsError(path, "must be a JSON object");
+	for (const key of Object.keys(document))
+		if (key !== "schema" && key !== "tools")
+			throw new UserToolsError(path, `unknown field ${key}`);
+	if (document.schema !== USER_TOOLS_SCHEMA)
+		throw new UserToolsError(path, `schema must be "${USER_TOOLS_SCHEMA}"`);
+	if (!isPlainObject(document.tools))
+		throw new UserToolsError(
+			path,
+			"tools must be an object keyed by tool name",
+		);
+	const tools = new Map<string, UserTool>();
+	for (const [name, raw] of Object.entries(document.tools)) {
+		const at = `tools.${name}`;
+		if (!NAME_PATTERN.test(name))
+			throw new UserToolsError(
+				path,
+				`${at}: a tool name is 1-40 lower-case letters, digits or _ and starts with a letter`,
+			);
+		if ((WORKFLOW_TOOL_NAMES as readonly string[]).includes(name))
+			throw new UserToolsError(
+				path,
+				`${at}: ${name} is a built-in workflow tool and cannot be registered`,
+			);
+		if (!isPlainObject(raw))
+			throw new UserToolsError(path, `${at} must be an object`);
+		for (const key of Object.keys(raw))
+			if (!ENTRY_KEYS.has(key))
+				throw new UserToolsError(path, `${at}: unknown field ${key}`);
+		if (typeof raw.command !== "string" || raw.command.trim() === "")
+			throw new UserToolsError(
+				path,
+				`${at}.command must be a non-empty string`,
+			);
+		const args = raw.args ?? [];
+		if (!Array.isArray(args) || args.some((arg) => typeof arg !== "string"))
+			throw new UserToolsError(path, `${at}.args must be an array of strings`);
+		const mcpTool = raw.mcpTool ?? name;
+		if (typeof mcpTool !== "string" || !MCP_TOOL_PATTERN.test(mcpTool))
+			throw new UserToolsError(
+				path,
+				`${at}.mcpTool must be 1-64 letters, digits or _`,
+			);
+		const evidence = raw.evidence;
+		if (
+			evidence !== undefined &&
+			!(USER_TOOL_EVIDENCE_FORMS as readonly unknown[]).includes(evidence)
+		)
+			throw new UserToolsError(
+				path,
+				`${at}.evidence must be one of ${USER_TOOL_EVIDENCE_FORMS.join(", ")}`,
+			);
+		const rules = raw.addTo ?? [];
+		if (!Array.isArray(rules))
+			throw new UserToolsError(path, `${at}.addTo must be an array`);
+		const addTo: UserToolAddRule[] = rules.map((rule, index) => {
+			const ruleAt = `${at}.addTo[${index}]`;
+			if (!isPlainObject(rule))
+				throw new UserToolsError(path, `${ruleAt} must be an object`);
+			for (const key of Object.keys(rule))
+				if (!RULE_KEYS.has(key))
+					throw new UserToolsError(path, `${ruleAt}: unknown field ${key}`);
+			if (typeof rule.workflow !== "string" || rule.workflow.trim() === "")
+				throw new UserToolsError(
+					path,
+					`${ruleAt}.workflow must be a workflow name`,
+				);
+			if (typeof rule.alongside !== "string" || rule.alongside.trim() === "")
+				throw new UserToolsError(
+					path,
+					`${ruleAt}.alongside must be a tool name`,
+				);
+			return { workflow: rule.workflow, alongside: rule.alongside };
+		});
+		tools.set(name, {
+			name,
+			command: raw.command,
+			args: [...(args as string[])],
+			mcpTool,
+			...(evidence === undefined
+				? {}
+				: { evidence: evidence as UserToolEvidence }),
+			addTo,
+		});
+	}
+	return { path, tools };
+}
+
+/** The user's registry, or undefined when the file does not exist. */
+export async function loadUserTools(
+	options: { readonly path?: string; readonly env?: NodeJS.ProcessEnv } = {},
+): Promise<UserToolRegistry | undefined> {
+	const path = options.path ?? userToolsPath(options.env);
+	let text: string;
+	try {
+		text = await readFile(path, "utf8");
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+		throw new UserToolsError(
+			path,
+			`cannot be read (${(error as Error).message})`,
+		);
+	}
+	return parseUserTools(text, path);
+}
+
+/** The compiled provider of a registered tool: read-only, served by its own MCP server. */
+export function userToolProvider(tool: UserTool): CompiledToolProvider {
+	return {
+		classification: "read-only",
+		mcpServer: { name: tool.name, command: tool.command, args: [...tool.args] },
+		userTool: {
+			mcpTool: tool.mcpTool,
+			...(tool.evidence === undefined ? {} : { evidence: tool.evidence }),
+		},
+	};
+}
+
+/**
+ * Tools a stage of `workflowName` gets from the registry: the registered names it already selected,
+ * plus the `addTo` tools whose `alongside` it has. Returns the added names separately.
+ */
+export function userToolsForStage(
+	registry: UserToolRegistry | undefined,
+	workflowName: string,
+	tools: readonly string[] | undefined,
+): { readonly registered: string[]; readonly added: string[] } {
+	if (registry === undefined || tools === undefined)
+		return { registered: [], added: [] };
+	const registered = tools.filter((tool) => registry.tools.has(tool));
+	const added: string[] = [];
+	for (const tool of registry.tools.values())
+		if (
+			!tools.includes(tool.name) &&
+			tool.addTo.some(
+				(rule) =>
+					rule.workflow === workflowName && tools.includes(rule.alongside),
+			)
+		)
+			added.push(tool.name);
+	return { registered, added };
+}
+
+/** Names of tools a task gets through an injected user-tool MCP server (never sent as native tools). */
+export function userToolNames(
+	providers: Readonly<Record<string, CompiledToolProvider>> | undefined,
+): string[] {
+	return Object.entries(providers ?? {})
+		.filter(([, provider]) => provider.userTool !== undefined)
+		.map(([name]) => name);
+}
+
+/** The task's tools the executor itself provides: its tools without the user tools (served by MCP). */
+export function executorToolNames(
+	task: Pick<CompiledTask, "runtime">,
+): string[] {
+	const user = userToolNames(task.runtime.toolProviders);
+	return (task.runtime.tools ?? []).filter((tool) => !user.includes(tool));
+}
+
+/** One preview/record notice naming every stage that got a user tool, or undefined when none did. */
+export function userToolNotice(
+	tasks: readonly CompiledTask[],
+	registry: UserToolRegistry,
+): string | undefined {
+	const stagesByTool = new Map<string, string[]>();
+	for (const task of tasks)
+		for (const [name, provider] of Object.entries(
+			task.runtime.toolProviders ?? {},
+		))
+			if (provider.userTool !== undefined)
+				stagesByTool.set(name, [...(stagesByTool.get(name) ?? []), task.id]);
+	if (stagesByTool.size === 0) return undefined;
+	const uses = [...stagesByTool]
+		.map(([tool, stages]) => `${tool} on ${stages.join(", ")}`)
+		.join("; ");
+	return `user tools (${displayPathUnderHome(registry.path)}): ${uses}; each runs as its own MCP server`;
+}
+
+/** The run's user tools that declare `evidence`, keyed by MCP tool name (what workers' events show). */
+export function userToolEvidenceForms(
+	tasks: readonly CompiledTask[],
+): Record<string, UserToolEvidence> | undefined {
+	const forms: Record<string, UserToolEvidence> = {};
+	for (const task of tasks)
+		for (const provider of Object.values(task.runtime.toolProviders ?? {}))
+			if (
+				provider.userTool?.evidence !== undefined &&
+				provider.mcpServer !== undefined
+			)
+				forms[
+					mcpPrefixedToolName(
+						provider.mcpServer.name,
+						provider.userTool.mcpTool,
+					)
+				] = provider.userTool.evidence;
+	return Object.keys(forms).length > 0 ? forms : undefined;
+}
