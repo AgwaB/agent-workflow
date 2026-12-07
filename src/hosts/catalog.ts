@@ -352,7 +352,15 @@ export async function validateWorkflowAction(
 	const userToolLine =
 		userTools === undefined
 			? undefined
-			: userToolNotice(workflowNegotiationTargets(compiled), userTools);
+			: userToolNotice(
+					[
+						...new Set([
+							...compiled.tasks,
+							...workflowNegotiationTargets(compiled),
+						]),
+					],
+					userTools,
+				);
 	if (userToolLine !== undefined) lines.push(userToolLine);
 	if (blocked.length > 0) {
 		lines.push("Blocked permission previews:");

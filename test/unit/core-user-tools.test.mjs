@@ -190,6 +190,11 @@ test("registry parsing: a valid file, a missing file, and errors that name the f
 		() => userTools.parseUserTools("{", "/r.json"),
 		/\/r\.json: not valid JSON/,
 	);
+	// The server may start in a project checkout: a relative program path would run its file.
+	bad(
+		tools({ reader: { command: "./bin/server" } }),
+		/tools\.reader\.command must be a program name found on PATH or an absolute path/,
+	);
 	// Two tools that render the same MCP name would share one evidence form (review finding 2).
 	bad(
 		tools({
@@ -242,7 +247,10 @@ test("a selected user tool reaches the worker as its own MCP server, never as a 
 	assert.equal(b.mcpServers.includes("browser_read"), false);
 	assert.doesNotMatch(b.systemPrompt, /browser_read/);
 	assert.deepEqual(run.userToolEvidence, {
-		mcp__browser_read__browser_read: "page-text",
+		mcp__browser_read__browser_read: {
+			tool: "browser_read",
+			form: "page-text",
+		},
 	});
 	assert.match(
 		run.capabilityNegotiation.preview,
@@ -327,7 +335,7 @@ test("safe mode, unregistered names and an invalid registry refuse before anythi
 		launch("safe"),
 		(error) =>
 			error.code === "CAPABILITY_REFUSED" &&
-			/safe mode refuses them on readOnly stages \(a\.main: browser_read\)/.test(
+			/safe mode refuses them on readOnly tasks \(a\.main: browser_read\)/.test(
 				error.message,
 			),
 	);
@@ -471,12 +479,68 @@ test("safe mode also refuses user tools on a stage negotiation forces readOnly",
 		launch(["read", "browser_read"]),
 		(error) =>
 			error.code === "CAPABILITY_REFUSED" &&
-			/safe mode refuses them on readOnly stages \(a\.main: browser_read\)/.test(
+			/safe mode refuses them on readOnly tasks \(a\.main: browser_read\)/.test(
 				error.message,
 			),
 	);
 	assert.equal(
 		readFixtureLog(effectLog).filter((entry) => entry.type === "submit").length,
 		before,
+	);
+});
+
+test("evidence forms count only for tasks that had the tool; safe mode refuses readOnly tasks with one", () => {
+	const evidence = {
+		mcp__browser_read__browser_read: {
+			tool: "browser_read",
+			form: "page-text",
+		},
+		mcp__legacy__legacy: "summary",
+	};
+	assert.deepEqual(
+		userTools.userToolFormsForTask(evidence, ["read", "browser_read"]),
+		{
+			mcp__browser_read__browser_read: "page-text",
+			mcp__legacy__legacy: "summary",
+		},
+	);
+	// A task without the user tool (for example one whose inherited host tool has the same name) earns nothing.
+	assert.deepEqual(userTools.userToolFormsForTask(evidence, ["read"]), {
+		mcp__legacy__legacy: "summary",
+	});
+	const task = (readOnly) => ({
+		id: "s.main",
+		runtime: {
+			toolProviders: {
+				browser_read: userTools.userToolProvider({
+					name: "browser_read",
+					command: "node",
+					args: [],
+					mcpTool: "browser_read",
+					addTo: [],
+				}),
+			},
+		},
+		safety: {
+			capability: readOnly ? "read-only" : "write",
+			readOnlyDeclared: readOnly,
+		},
+	});
+	assert.equal(
+		userTools.userToolSafeModeRefusal("free", task(true)),
+		undefined,
+	);
+	assert.equal(
+		userTools.userToolSafeModeRefusal("safe", task(false)),
+		undefined,
+	);
+	assert.equal(
+		userTools.userToolSafeModeRefusal("safe", task(true)),
+		"s.main: browser_read",
+	);
+	// Forced readOnly at launch (a coarse tool allowlist) counts too: the last gate before submit.
+	assert.equal(
+		userTools.userToolSafeModeRefusal("safe", task(false), true),
+		"s.main: browser_read",
 	);
 });

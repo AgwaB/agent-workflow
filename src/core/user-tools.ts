@@ -12,12 +12,18 @@
 // for each task that has the tool (one injected MCP server per tool, named after it) and never sends
 // the name as a native executor tool. Registered tools must only read: they are classified read-only.
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 
 import { WORKFLOW_TOOL_NAMES } from "../sdk/tools.js";
 import { mcpPrefixedToolName } from "./artifact-tool-names.js";
 import { agentWorkflowHome, displayPathUnderHome } from "./home-dir.js";
-import type { CompiledTask, CompiledToolProvider } from "./types.js";
+import type { PermissionMode } from "../sdk/permission.js";
+import { workflowTaskReadOnly } from "./tool-policy.js";
+import type {
+	CompiledTask,
+	CompiledToolProvider,
+	WorkflowRunRecord,
+} from "./types.js";
 
 export const USER_TOOLS_SCHEMA = "agent-workflow-user-tools-v1" as const;
 
@@ -120,6 +126,13 @@ export function parseUserTools(text: string, path: string): UserToolRegistry {
 			throw new UserToolsError(
 				path,
 				`${at}.command must be a non-empty string`,
+			);
+		// The server starts in the task's directory (a project checkout): a relative program path would
+		// run whatever that checkout has there.
+		if (raw.command.includes("/") && !isAbsolute(raw.command))
+			throw new UserToolsError(
+				path,
+				`${at}.command must be a program name found on PATH or an absolute path`,
 			);
 		const args = raw.args ?? [];
 		if (!Array.isArray(args) || args.some((arg) => typeof arg !== "string"))
@@ -243,6 +256,52 @@ export function userToolsForStage(
 	return { registered, added };
 }
 
+/** The registry as a dynamic stage keeps it for its generated workers (frozen in the compiled run). */
+export function dynamicUserToolSnapshot(
+	registry: UserToolRegistry | undefined,
+	workflowName: string,
+):
+	| Record<string, { provider: CompiledToolProvider; alongside: string[] }>
+	| undefined {
+	if (registry === undefined || registry.tools.size === 0) return undefined;
+	return Object.fromEntries(
+		[...registry.tools.values()].map((tool) => [
+			tool.name,
+			{
+				provider: userToolProvider(tool),
+				alongside: tool.addTo
+					.filter((rule) => rule.workflow === workflowName)
+					.map((rule) => rule.alongside),
+			},
+		]),
+	);
+}
+
+/**
+ * User tools a generated worker with `tools` gets from its dynamic stage's snapshot: the registered
+ * names it requested, plus the tools added alongside one it has.
+ */
+export function generatedUserTools(
+	snapshot:
+		| Readonly<
+				Record<string, { provider: CompiledToolProvider; alongside: string[] }>
+		  >
+		| undefined,
+	tools: readonly string[] | undefined,
+): { readonly registered: string[]; readonly added: string[] } {
+	if (snapshot === undefined || tools === undefined)
+		return { registered: [], added: [] };
+	const registered = tools.filter((tool) => Object.hasOwn(snapshot, tool));
+	const added = Object.entries(snapshot)
+		.filter(
+			([name, entry]) =>
+				!tools.includes(name) &&
+				entry.alongside.some((tool) => tools.includes(tool)),
+		)
+		.map(([name]) => name);
+	return { registered, added };
+}
+
 /** Names of tools a task gets through an injected user-tool MCP server (never sent as native tools). */
 export function userToolNames(
 	providers: Readonly<Record<string, CompiledToolProvider>> | undefined,
@@ -272,20 +331,38 @@ export function userToolNotice(
 		))
 			if (provider.userTool !== undefined)
 				stagesByTool.set(name, [...(stagesByTool.get(name) ?? []), task.id]);
-	if (stagesByTool.size === 0) return undefined;
-	const uses = [...stagesByTool]
-		.map(([tool, stages]) => `${tool} on ${stages.join(", ")}`)
-		.join("; ");
+	const generatedBy = tasks
+		.filter((task) => task.dynamic?.userTools !== undefined)
+		.map((task) => task.id);
+	if (stagesByTool.size === 0 && generatedBy.length === 0) return undefined;
+	const uses = [
+		...[...stagesByTool].map(
+			([tool, stages]) => `${tool} on ${stages.join(", ")}`,
+		),
+		...(generatedBy.length === 0
+			? []
+			: [
+					`${[...registry.tools.keys()].join(", ")} for workers ${generatedBy.join(", ")} generate${generatedBy.length === 1 ? "s" : ""} when requested or added alongside`,
+				]),
+	].join("; ");
 	return `user tools (${displayPathUnderHome(registry.path)}): ${uses}; each runs as its own MCP server`;
 }
 
-/** The run's user tools that declare `evidence`, keyed by MCP tool name (what workers' events show). */
+/**
+ * The run's user tools that declare `evidence`, keyed by MCP tool name (what workers' events show),
+ * with the registered tool each belongs to (its server is named after it).
+ */
 export function userToolEvidenceForms(
 	tasks: readonly CompiledTask[],
-): Record<string, UserToolEvidence> | undefined {
-	const forms: Record<string, UserToolEvidence> = {};
+): Record<string, { tool: string; form: UserToolEvidence }> | undefined {
+	const forms: Record<string, { tool: string; form: UserToolEvidence }> = {};
 	for (const task of tasks)
-		for (const provider of Object.values(task.runtime.toolProviders ?? {}))
+		for (const provider of [
+			...Object.values(task.runtime.toolProviders ?? {}),
+			...Object.values(task.dynamic?.userTools ?? {}).map(
+				(entry) => entry.provider,
+			),
+		])
 			if (
 				provider.userTool?.evidence !== undefined &&
 				provider.mcpServer !== undefined
@@ -295,6 +372,43 @@ export function userToolEvidenceForms(
 						provider.mcpServer.name,
 						provider.userTool.mcpTool,
 					)
-				] = provider.userTool.evidence;
+				] = { tool: provider.mcpServer.name, form: provider.userTool.evidence };
 	return Object.keys(forms).length > 0 ? forms : undefined;
+}
+
+/**
+ * The evidence forms that count for one task: only its own user tools (`taskTools`, the task's recorded
+ * tools), so another tool with the same MCP name in a task that never got the user tool earns nothing.
+ */
+export function userToolFormsForTask(
+	evidence: NonNullable<WorkflowRunRecord["userToolEvidence"]>,
+	taskTools: readonly string[] | undefined,
+): Record<string, UserToolEvidence> {
+	const forms: Record<string, UserToolEvidence> = {};
+	for (const [mcpName, entry] of Object.entries(evidence))
+		if (typeof entry === "string") forms[mcpName] = entry;
+		else if (taskTools?.includes(entry.tool)) forms[mcpName] = entry.form;
+	return forms;
+}
+
+/**
+ * Why a task must not start with its user tools, or undefined: in safe mode no executor can enforce
+ * what a user's MCP server does, so a task that runs readOnly (declared, or forced by negotiation) is
+ * refused. Planned stages are refused at launch, generated workers when built, and every task again
+ * before it is submitted.
+ */
+export function userToolSafeModeRefusal(
+	permissionMode: PermissionMode,
+	task: Pick<CompiledTask, "id" | "runtime" | "safety">,
+	forcedReadOnly = false,
+): string | undefined {
+	if (permissionMode !== "safe") return undefined;
+	if (!(workflowTaskReadOnly(task) || forcedReadOnly)) return undefined;
+	const names = userToolNames(task.runtime.toolProviders);
+	return names.length === 0 ? undefined : `${task.id}: ${names.join(", ")}`;
+}
+
+/** The refusal message for `userToolSafeModeRefusal` lines. */
+export function userToolSafeModeMessage(lines: readonly string[]): string {
+	return `user tools run as MCP servers whose read-only behavior no executor can enforce, so safe mode refuses them on readOnly tasks (${lines.join("; ")}); nothing was started with them. Run in free mode or remove the tools.`;
 }

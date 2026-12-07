@@ -86,6 +86,7 @@ import {
 	INHERITED_HOST_TOOLS_CLASSIFICATION,
 } from "./tool-policy.js";
 import {
+	dynamicUserToolSnapshot,
 	type UserToolRegistry,
 	userToolProvider,
 	userToolsForStage,
@@ -1888,9 +1889,10 @@ async function compileArtifactGraphPlan(
 				issues,
 				`$.artifactGraph.stages.${jsonKey(stage.id)}.tools`,
 			);
-			const rawDynamicToolSelection = resolveToolSelection(
-				[spec.defaults?.tools, stage.tools],
-				undefined,
+			const rawDynamicToolSelection = withUserTools(
+				resolveToolSelection([spec.defaults?.tools, stage.tools], undefined),
+				options.userTools,
+				typeof spec.name === "string" ? spec.name : "",
 			);
 			const dynamicToolPath =
 				stage.tools !== undefined
@@ -1978,6 +1980,13 @@ async function compileArtifactGraphPlan(
 			if (stageAvailableModels?.length) {
 				dynamicTask.dynamic.availableModels = stageAvailableModels;
 			}
+			// The workers it generates get user tools from this copy, not from the registry at that time.
+			const dynamicUserTools = dynamicUserToolSnapshot(
+				options.userTools,
+				typeof spec.name === "string" ? spec.name : "",
+			);
+			if (dynamicUserTools !== undefined)
+				dynamicTask.dynamic.userTools = dynamicUserTools;
 			dynamicTask.runtime = {
 				...dynamicTask.runtime,
 				...(effectiveDynamicToolPolicy.tools === undefined

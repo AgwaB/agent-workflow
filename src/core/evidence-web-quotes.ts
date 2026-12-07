@@ -590,8 +590,10 @@ export function supportEvidenceContext(options: {
 	readonly runId?: string;
 	readonly signal: AbortSignal;
 	readonly enabled: boolean;
-	/** The run's user tools that declare evidence (`run.userToolEvidence`). */
-	readonly userToolForms?: Readonly<Record<string, WebReceiptForm>>;
+	/** Evidence forms of the user tools one task had (`run.userToolEvidence`, `userToolFormsForTask`). */
+	readonly userToolForms?: (
+		taskId: string,
+	) => Readonly<Record<string, WebReceiptForm>>;
 }): SupportEvidenceContext {
 	const { cwd, runId, signal } = options;
 	return {
@@ -607,7 +609,7 @@ export function supportEvidenceContext(options: {
 								cwd,
 								runId,
 								taskId,
-								options.userToolForms,
+								options.userToolForms?.(taskId),
 							),
 						);
 			return checkWebQuotes(
