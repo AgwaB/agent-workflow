@@ -11,6 +11,7 @@
 // model stage of the named workflow that already has `alongside`. The engine starts the tool's server
 // for each task that has the tool (one injected MCP server per tool, named after it) and never sends
 // the name as a native executor tool. Registered tools must only read: they are classified read-only.
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 
@@ -20,8 +21,10 @@ import { agentWorkflowHome, displayPathUnderHome } from "./home-dir.js";
 import type { PermissionMode } from "../sdk/permission.js";
 import { workflowTaskReadOnly } from "./tool-policy.js";
 import type {
+	CompiledLoopStageRecord,
 	CompiledTask,
 	CompiledToolProvider,
+	CompiledWorkflow,
 	WorkflowRunRecord,
 } from "./types.js";
 
@@ -134,10 +137,11 @@ export function parseUserTools(text: string, path: string): UserToolRegistry {
 				path,
 				`${at}.command must be a program name found on PATH or an absolute path`,
 			);
-		const args = raw.args ?? [];
+		// An explicit `null` is a wrong type, not an omitted field (astra review, finding 10).
+		const args = raw.args === undefined ? [] : raw.args;
 		if (!Array.isArray(args) || args.some((arg) => typeof arg !== "string"))
 			throw new UserToolsError(path, `${at}.args must be an array of strings`);
-		const mcpTool = raw.mcpTool ?? name;
+		const mcpTool = raw.mcpTool === undefined ? name : raw.mcpTool;
 		if (typeof mcpTool !== "string" || !MCP_TOOL_PATTERN.test(mcpTool))
 			throw new UserToolsError(
 				path,
@@ -152,7 +156,7 @@ export function parseUserTools(text: string, path: string): UserToolRegistry {
 				path,
 				`${at}.evidence must be one of ${USER_TOOL_EVIDENCE_FORMS.join(", ")}`,
 			);
-		const rules = raw.addTo ?? [];
+		const rules = raw.addTo === undefined ? [] : raw.addTo;
 		if (!Array.isArray(rules))
 			throw new UserToolsError(path, `${at}.addTo must be an array`);
 		const addTo: UserToolAddRule[] = rules.map((rule, index) => {
@@ -217,6 +221,22 @@ export async function loadUserTools(
 		);
 	}
 	return parseUserTools(text, path);
+}
+
+/** sha256 of the registry file's bytes, or undefined when there is none (the duplicate-launch identity). */
+export async function userToolsDigest(
+	options: { readonly path?: string; readonly env?: NodeJS.ProcessEnv } = {},
+): Promise<string | undefined> {
+	const path = options.path ?? userToolsPath(options.env);
+	try {
+		return createHash("sha256")
+			.update(await readFile(path))
+			.digest("hex");
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+		// Unreadable: the launch reports it when it loads the registry; never the same identity.
+		return `unreadable:${(error as NodeJS.ErrnoException).code ?? "error"}`;
+	}
 }
 
 /** The compiled provider of a registered tool: read-only, served by its own MCP server. */
@@ -319,6 +339,25 @@ export function executorToolNames(
 	return (task.runtime.tools ?? []).filter((tool) => !user.includes(tool));
 }
 
+/**
+ * Every compiled task that can carry user tools: planned tasks, loop child and exhaustion templates, and
+ * dynamic stages (for their workers). Collected by object, not id: a loop child may share its id with a
+ * root stage (astra review, finding 2).
+ */
+export function userToolTasks(
+	compiled: Pick<CompiledWorkflow, "tasks" | "stages">,
+): CompiledTask[] {
+	const tasks = new Set<CompiledTask>(compiled.tasks);
+	for (const stage of compiled.stages ?? []) {
+		if ((stage as { type?: unknown }).type !== "loop") continue;
+		const loop = stage as CompiledLoopStageRecord;
+		for (const template of loop.childTemplates ?? []) tasks.add(template);
+		if (loop.onExhausted?.template !== undefined)
+			tasks.add(loop.onExhausted.template);
+	}
+	return [...tasks];
+}
+
 /** One preview/record notice naming every stage that got a user tool, or undefined when none did. */
 export function userToolNotice(
 	tasks: readonly CompiledTask[],
@@ -385,9 +424,11 @@ export function userToolFormsForTask(
 	taskTools: readonly string[] | undefined,
 ): Record<string, UserToolEvidence> {
 	const forms: Record<string, UserToolEvidence> = {};
+	// A bare form (runs recorded on 2026-12-07) names no tool, so it cannot be tied to the task that had
+	// it: it earns nothing (astra review, finding 7); those runs keep the results they already have.
 	for (const [mcpName, entry] of Object.entries(evidence))
-		if (typeof entry === "string") forms[mcpName] = entry;
-		else if (taskTools?.includes(entry.tool)) forms[mcpName] = entry.form;
+		if (typeof entry !== "string" && taskTools?.includes(entry.tool))
+			forms[mcpName] = entry.form;
 	return forms;
 }
 

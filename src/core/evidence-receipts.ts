@@ -35,12 +35,16 @@ const TOOL_FORMS: Readonly<Record<string, WebReceiptForm>> = {
 	WebSearch: "search-results",
 };
 
-/** host (no `www.`, lower case) + path (no trailing slash) + query; no scheme or fragment. */
+/**
+ * host (no `www.`, lower case) + non-default port + path (no trailing slash) + query; no scheme or
+ * fragment. A port names a different server, so it stays (astra review 2026-12-08, finding 8).
+ */
 export function receiptUrlKey(url: string): string {
 	try {
 		const parsed = new URL(url.trim());
 		const path = parsed.pathname.replace(/\/+$/, "");
-		return `${parsed.hostname.toLowerCase().replace(/^www\./, "")}${path}${parsed.search}`;
+		const port = parsed.port === "" ? "" : `:${parsed.port}`;
+		return `${parsed.hostname.toLowerCase().replace(/^www\./, "")}${port}${path}${parsed.search}`;
 	} catch {
 		return url.trim().toLowerCase();
 	}

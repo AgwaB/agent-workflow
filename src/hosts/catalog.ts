@@ -6,7 +6,6 @@ import {
 	type ExecutorPreset,
 	executorPreset,
 } from "../core/executor-presets.js";
-import { workflowNegotiationTargets } from "../core/capability-negotiation.js";
 import { compileWorkflow } from "../core/compiler.js";
 import {
 	executorPolicy,
@@ -22,6 +21,7 @@ import {
 	type UserToolRegistry,
 	loadUserTools,
 	userToolNotice,
+	userToolTasks,
 } from "../core/user-tools.js";
 import {
 	listWorkflows,
@@ -352,15 +352,7 @@ export async function validateWorkflowAction(
 	const userToolLine =
 		userTools === undefined
 			? undefined
-			: userToolNotice(
-					[
-						...new Set([
-							...compiled.tasks,
-							...workflowNegotiationTargets(compiled),
-						]),
-					],
-					userTools,
-				);
+			: userToolNotice(userToolTasks(compiled), userTools);
 	if (userToolLine !== undefined) lines.push(userToolLine);
 	if (blocked.length > 0) {
 		lines.push("Blocked permission previews:");
