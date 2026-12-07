@@ -266,6 +266,7 @@ import {
 import {
 	negotiateWorkflowRun,
 	probeWorkflowExecutor,
+	isExecutorTask,
 	WorkflowCapabilityError,
 	type WorkflowExecutorProber,
 	workflowNegotiationTargets,
@@ -305,6 +306,7 @@ import {
 	userToolNotice,
 	userToolSafeModeMessage,
 	userToolSafeModeRefusal,
+	userToolTasks,
 } from "./user-tools.js";
 import {
 	clampTimeout,
@@ -630,15 +632,6 @@ function worktreePreflightRefusals(tasks: readonly CompiledTask[]): string[] {
 	return [...stagesByProblem].map(
 		([problem, stages]) => `  ✗ ${stages.join(", ")}: ${problem}`,
 	);
-}
-
-/** Tasks that can carry user tools: planned tasks, loop templates, and dynamic stages (their workers). */
-function userToolTasks(
-	compiled: Pick<CompiledWorkflow, "tasks" | "stages">,
-): CompiledTask[] {
-	return [
-		...new Set([...compiled.tasks, ...workflowNegotiationTargets(compiled)]),
-	];
 }
 
 /** `preflightOnly`: the launch would have started; this is what its preflight found. */
@@ -1168,14 +1161,16 @@ async function runLoadedWorkflowSpecInNativeHostScope(
 	// No executor can enforce read-only on a user's MCP server: safe mode refuses it on readOnly
 	// stages, including stages negotiation forced readOnly, before anything starts (not at the first
 	// such task's submit, after earlier stages ran).
-	const safeUserToolRefusals = workflowNegotiationTargets(compiled).flatMap(
-		(task) =>
-			userToolSafeModeRefusal(
-				permissionMode.mode,
-				task,
-				capabilityNegotiation.forcedReadOnly.includes(task.id),
-			) ?? [],
-	);
+	const safeUserToolRefusals = userToolTasks(compiled)
+		.filter(isExecutorTask)
+		.flatMap(
+			(task) =>
+				userToolSafeModeRefusal(
+					permissionMode.mode,
+					task,
+					capabilityNegotiation.forcedReadOnly.includes(task.id),
+				) ?? [],
+		);
 	if (safeUserToolRefusals.length > 0)
 		throw new WorkflowCapabilityError(
 			"CAPABILITY_REFUSED",

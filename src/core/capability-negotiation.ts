@@ -58,7 +58,7 @@ import type {
 	WorkflowRunRecord,
 	WorkflowStageCapabilityNegotiation,
 } from "./types.js";
-import { executorToolNames } from "./user-tools.js";
+import { executorToolNames, userToolNames } from "./user-tools.js";
 
 /** Default bound for one executor probe (version/auth/status commands only). */
 export const DEFAULT_EXECUTOR_PROBE_TIMEOUT_MS = 30_000;
@@ -330,7 +330,7 @@ export function workflowTaskInheritsContext(
 }
 
 /** Compiled tasks that never reach an executor themselves. */
-function isExecutorTask(task: CompiledTask): boolean {
+export function isExecutorTask(task: CompiledTask): boolean {
 	return (
 		task.support === undefined &&
 		task.loopPlaceholder === undefined &&
@@ -371,8 +371,22 @@ export function workflowTaskRequirementContext(
 		sameSessionRepair:
 			task.artifactGraph?.enabled === true && policy.sameSessionRepair === true,
 		fastTier: task.runtime.fast === "on",
-		...(needsMcp
-			? { requirements: { mcpInjection: DEFAULT_REQUIREMENTS.mcpInjection } }
+		// A stage with user tools selected an explicit tool list even when no native tool is left in it:
+		// the executor must still be able to withhold its other native tools (astra review, finding 1).
+		...(needsMcp || userToolNames(task.runtime.toolProviders).length > 0
+			? {
+					requirements: {
+						...(needsMcp
+							? { mcpInjection: DEFAULT_REQUIREMENTS.mcpInjection }
+							: {}),
+						...(userToolNames(task.runtime.toolProviders).length > 0
+							? {
+									"toolAllowlist.fine":
+										DEFAULT_REQUIREMENTS["toolAllowlist.fine"],
+								}
+							: {}),
+					},
+				}
 			: {}),
 		allowUnverified: policy.allowUnverified as RequirementKey[],
 		strict: policy.strict as RequirementKey[],

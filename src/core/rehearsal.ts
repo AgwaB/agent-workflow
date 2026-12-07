@@ -52,6 +52,7 @@ import {
 	type WorkflowTaskRunRecord,
 	WorkflowValidationError,
 } from "./types.js";
+import { loadUserTools } from "./user-tools.js";
 import { EXECUTOR_CONTRACT_VERSION } from "../sdk/contract.js";
 
 export const REHEARSAL_SCHEMA = "agent-workflow-rehearsal-v1" as const;
@@ -588,8 +589,9 @@ function readGateReasons(
 }
 
 function linkReadOnlyHomeEntries(realHome: string, tempHome: string): void {
-	// The user's workflows and agents stay discoverable; nothing else of the real home is visible.
-	for (const name of ["workflows", "agents"]) {
+	// The user's workflows, agents and registered tools stay visible (the tools compile as at launch; the
+	// rehearsal executor starts no MCP server); nothing else of the real home is.
+	for (const name of ["workflows", "agents", "user-tools"]) {
 		const source = join(realHome, name);
 		if (existsSync(source)) symlinkSync(source, join(tempHome, name));
 	}
@@ -748,10 +750,12 @@ async function rehearseWorkflowNow(
 	let canWrite = false;
 	try {
 		loaded = await loadWorkflowSpec(options.workflow.trim(), cwd);
+		const userTools = await loadUserTools();
 		const compiled = await compileWorkflow(loaded.spec, {
 			cwd,
 			specPath: loaded.specPath,
 			task,
+			...(userTools === undefined ? {} : { userTools }),
 		});
 		warnings = [...compiled.warnings];
 		// A stage that can write gets a managed git worktree from the engine; see rehearsal-shadow.ts.

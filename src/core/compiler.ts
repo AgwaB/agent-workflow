@@ -758,19 +758,19 @@ function validateToolName(
 }
 
 /**
- * 2026-12-07: registered user tools (`user-tools.ts`). Names the stage selected get their provider;
- * `addTo` tools are added when the stage already has their `alongside` tool.
+ * 2026-12-07: registered user tools (`user-tools.ts`). Phase `registered`: names the stage selected get
+ * their provider. Phase `added`: `addTo` tools are added when the stage's effective tools (after the
+ * readOnly filter) still have their `alongside` tool (astra review 2026-12-08, finding 5).
  */
 function withUserTools(
 	selection: ToolSelection,
 	registry: UserToolRegistry | undefined,
 	workflowName: string,
+	phase: "registered" | "added",
 ): ToolSelection {
-	const { registered, added } = userToolsForStage(
-		registry,
-		workflowName,
-		selection.tools,
-	);
+	const found = userToolsForStage(registry, workflowName, selection.tools);
+	const registered = phase === "registered" ? found.registered : [];
+	const added = phase === "added" ? found.added : [];
 	if (registry === undefined || registered.length + added.length === 0)
 		return selection;
 	const providers: Record<string, CompiledToolProvider> = {
@@ -1893,6 +1893,7 @@ async function compileArtifactGraphPlan(
 				resolveToolSelection([spec.defaults?.tools, stage.tools], undefined),
 				options.userTools,
 				typeof spec.name === "string" ? spec.name : "",
+				"registered",
 			);
 			const dynamicToolPath =
 				stage.tools !== undefined
@@ -1905,7 +1906,12 @@ async function compileArtifactGraphPlan(
 				issues,
 				dynamicToolPath,
 			);
-			const dynamicToolSelection = filterToolSelection(rawDynamicToolSelection);
+			const dynamicToolSelection = withUserTools(
+				filterToolSelection(rawDynamicToolSelection),
+				options.userTools,
+				typeof spec.name === "string" ? spec.name : "",
+				"added",
+			);
 			const effectiveDynamicToolPolicy = applyWorkflowToolPolicy(
 				dynamicToolSelection.tools,
 				dynamicToolSelection.toolProviders,
@@ -2120,6 +2126,7 @@ async function compileArtifactGraphPlan(
 			),
 			options.userTools,
 			typeof spec.name === "string" ? spec.name : "",
+			"registered",
 		);
 		const toolPath =
 			authoredTools !== undefined
@@ -2148,15 +2155,20 @@ async function compileArtifactGraphPlan(
 			false;
 		// WP12d-1 (review #1): a declared readOnly stage stays read-only in both permission modes.
 		// Tools that are not read-only are removed (warning); when none remains the stage is refused.
-		const filteredToolSelection = readOnlyDeclared
-			? filterReadOnlyToolSelection(
-					filterToolSelection(toolSelection),
-					stage.id,
-					toolPath,
-					issues,
-					warnings,
-				)
-			: filterToolSelection(toolSelection);
+		const filteredToolSelection = withUserTools(
+			readOnlyDeclared
+				? filterReadOnlyToolSelection(
+						filterToolSelection(toolSelection),
+						stage.id,
+						toolPath,
+						issues,
+						warnings,
+					)
+				: filterToolSelection(toolSelection),
+			options.userTools,
+			typeof spec.name === "string" ? spec.name : "",
+			"added",
+		);
 		// WP35: a declared readOnly stage never inherits host tools (they are mutation-capable).
 		const effectiveToolPolicy = applyWorkflowToolPolicy(
 			filteredToolSelection.tools,

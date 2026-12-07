@@ -1196,14 +1196,17 @@ logged-in browser) can be registered on your machine as a stdio MCP server in
 
 A registered name (lower-case letters, digits and `_`; not a built-in tool name) may be listed in a
 stage's `tools`; the agent's ceiling does not apply to it, since you granted it. `addTo` also adds it,
-without editing the spec, to every stage of the named workflow whose tools already include `alongside`.
+without editing the spec, to every stage of the named workflow whose tools include `alongside` (after a
+readOnly stage has dropped its write tools).
 Workers a `dynamic` stage generates (`ctx.agent`) get the same: the registered tools they request (with
 `allowDynamicTools` or a decision-loop profile), and those `addTo` adds alongside a tool their request,
 profile or agent lists (also past a decision loop's `allowedTools`: the grant is yours). `validate` and
 the run's preview list the stages that get each user tool, and for a `dynamic` stage the tools its
-workers may get. A worker gets one MCP server per user tool, named after it, and calls it as
-`mcp__<name>__<mcpTool>` (`mcpTool`: the tool the server serves, default the registered name) on Pi,
-Codex and Claude. The server may start in the task's directory: `command` is a program on `PATH` or an
+workers may get. A worker gets one MCP server per user tool, named after it, and the prompt points it to
+`mcp__<name>__<mcpTool>` (`mcpTool`: default the registered name) on Pi, Codex and Claude. A registration
+grants the whole server: every tool it serves is available and trusted as read-only, so register a server
+that serves only what workers may use. In `safe` mode a stage with a user tool also needs an executor
+that can limit a worker to its listed tools (Codex cannot). The server may start in the task's directory: `command` is a program on `PATH` or an
 absolute path, and paths in `args` should be absolute too. User tools are trusted as read-only: `free`
 runs allow them on `readOnly` stages; `safe` refuses them on any task that runs readOnly (declared or
 forced by the executor's capabilities) before it starts, because no executor can enforce what an MCP

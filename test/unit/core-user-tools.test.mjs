@@ -24,6 +24,10 @@ const { readTaskWebReceipts } = await import(
 	"../../dist/core/evidence-receipts.js"
 );
 const { validateWorkflowAction } = await import("../../dist/hosts/api.js");
+const { compileWorkflow } = await import("../../dist/core/compiler.js");
+const { receiptUrlKey } = await import("../../dist/core/evidence-receipts.js");
+const { launchFingerprint } = await import("../../dist/hosts/launch-guard.js");
+const { rehearseWorkflow } = await import("../../dist/core/rehearsal.js");
 
 let root;
 const unregister = [];
@@ -190,6 +194,12 @@ test("registry parsing: a valid file, a missing file, and errors that name the f
 		() => userTools.parseUserTools("{", "/r.json"),
 		/\/r\.json: not valid JSON/,
 	);
+	// An explicit null is a wrong type, not an omitted field (astra review, finding 10).
+	for (const field of ["args", "mcpTool", "addTo"])
+		bad(
+			tools({ reader: { command: "node", [field]: null } }),
+			new RegExp(`tools\\.reader\\.${field} must be`),
+		);
 	// The server may start in a project checkout: a relative program path would run its file.
 	bad(
 		tools({ reader: { command: "./bin/server" } }),
@@ -499,15 +509,12 @@ test("evidence forms count only for tasks that had the tool; safe mode refuses r
 	};
 	assert.deepEqual(
 		userTools.userToolFormsForTask(evidence, ["read", "browser_read"]),
-		{
-			mcp__browser_read__browser_read: "page-text",
-			mcp__legacy__legacy: "summary",
-		},
+		{ mcp__browser_read__browser_read: "page-text" },
 	);
-	// A task without the user tool (for example one whose inherited host tool has the same name) earns nothing.
-	assert.deepEqual(userTools.userToolFormsForTask(evidence, ["read"]), {
-		mcp__legacy__legacy: "summary",
-	});
+	// A task without the user tool (for example one whose inherited host tool has the same name) earns
+	// nothing; nor does a bare form from 2026-12-07, which names no tool (astra review, finding 7).
+	assert.deepEqual(userTools.userToolFormsForTask(evidence, ["read"]), {});
+	assert.deepEqual(userTools.userToolFormsForTask(evidence, []), {});
 	const task = (readOnly) => ({
 		id: "s.main",
 		runtime: {
@@ -543,4 +550,163 @@ test("evidence forms count only for tasks that had the tool; safe mode refuses r
 		userTools.userToolSafeModeRefusal("safe", task(false), true),
 		"s.main: browser_read",
 	);
+});
+
+test("astra review: loop children, addTo after the readOnly filter, page ports, launch identity", async () => {
+	const registry = userTools.parseUserTools(
+		JSON.stringify({
+			schema: "agent-workflow-user-tools-v1",
+			tools: {
+				browser_read: {
+					command: "node",
+					args: ["/abs/s.mjs"],
+					evidence: "page-text",
+					addTo: [{ workflow: "astra-addto", alongside: "write" }],
+				},
+			},
+		}),
+		"/r.json",
+	);
+	const cwd = await project("astra");
+	await writeFile(
+		join(cwd, ".agent-workflow", "agents", "writer.md"),
+		"---\nname: writer\ndescription: w\ntools: read, write\n---\nW.\n",
+	);
+	// Finding 2: a loop child sharing its id with a root stage still counts (notice, evidence forms).
+	const looped = await compileWorkflow(
+		{
+			schemaVersion: 1,
+			name: "astra-loop",
+			defaults: { agent: "reader", readOnly: true },
+			artifactGraph: {
+				stages: [
+					{ id: "a", type: "single", prompt: "p", tools: ["read"] },
+					{
+						id: "l",
+						type: "loop",
+						from: "a",
+						maxRounds: 2,
+						until: { stage: "a", path: "$.passed", equals: true },
+						stages: [
+							{
+								id: "a",
+								type: "single",
+								prompt: "q",
+								tools: ["read", "browser_read"],
+							},
+						],
+					},
+				],
+			},
+		},
+		{ cwd, userTools: registry },
+	);
+	const tasks = userTools.userToolTasks(looped);
+	assert.match(
+		userTools.userToolNotice(tasks, registry),
+		/browser_read on a\.main/,
+	);
+	assert.deepEqual(userTools.userToolEvidenceForms(tasks), {
+		mcp__browser_read__browser_read: {
+			tool: "browser_read",
+			form: "page-text",
+		},
+	});
+	// Finding 5: a readOnly stage drops `write`, so the tool added alongside it is not added.
+	const filtered = await compileWorkflow(
+		{
+			schemaVersion: 1,
+			name: "astra-addto",
+			defaults: { agent: "writer" },
+			artifactGraph: {
+				stages: [
+					{
+						id: "a",
+						type: "single",
+						prompt: "p",
+						readOnly: true,
+						tools: ["read", "write"],
+					},
+				],
+			},
+		},
+		{ cwd, userTools: registry },
+	);
+	assert.deepEqual(filtered.tasks[0].runtime.tools, ["read"]);
+	// Finding 8: another port is another server.
+	assert.notEqual(
+		receiptUrlKey("https://x.com/a?q=1"),
+		receiptUrlKey("https://x.com:8443/a?q=1"),
+	);
+	assert.equal(
+		receiptUrlKey("https://www.x.com:443/a/"),
+		receiptUrlKey("https://x.com/a"),
+	);
+	// Finding 12: the registry is part of the duplicate-launch identity; without one nothing changes.
+	const identity = {
+		kind: "run",
+		cwd,
+		specPath: join(cwd, "workflow.json"),
+		task: "t",
+	};
+	assert.equal(launchFingerprint(identity), launchFingerprint({ ...identity }));
+	assert.notEqual(
+		launchFingerprint({ ...identity, userTools: "a" }),
+		launchFingerprint({ ...identity, userTools: "b" }),
+	);
+	assert.notEqual(
+		launchFingerprint(identity),
+		launchFingerprint({ ...identity, userTools: "a" }),
+	);
+	writeRegistry(READER);
+	const digest = await userTools.userToolsDigest();
+	writeRegistry({ ...READER, tools: {} });
+	assert.notEqual(await userTools.userToolsDigest(), digest);
+});
+
+test("astra review: a user-tool-only stage still needs a fine tool allowlist (safe mode on a coarse executor)", async () => {
+	writeRegistry(READER);
+	const cwd = await project("coarse");
+	await writeFile(
+		join(cwd, ".agent-workflow", "agents", "writer.md"),
+		"---\nname: writer\ndescription: w\ntools: read, write\n---\nW.\n",
+	);
+	const { id, effectLog } = fixture("coarse", {
+		capabilities: {
+			toolAllowlist: { level: "native", source: "declared", detail: "coarse" },
+		},
+	});
+	const document = spec("user-tools-coarse", [["a", ["browser_read"]]]);
+	document.defaults = {
+		agent: "writer",
+		readOnly: false,
+		worktreePolicy: "off",
+	};
+	const specPath = await writeSpec(cwd, document);
+	await assert.rejects(
+		engine.runWorkflowSpec(specPath, cwd, {
+			task: "t",
+			executor: id,
+			permissionMode: "safe",
+			allowSharedCheckoutWrites: true,
+		}),
+		(error) =>
+			error.code === "CAPABILITY_REFUSED" &&
+			/toolAllowlist\.fine/.test(error.message),
+	);
+	assert.equal(
+		readFixtureLog(effectLog).filter((entry) => entry.type === "submit").length,
+		0,
+	);
+});
+
+test("astra review: rehearse compiles and runs user tools as a launch does", async () => {
+	writeRegistry(READER);
+	const cwd = await project("rehearse");
+	const specPath = await writeSpec(
+		cwd,
+		spec("user-tools-rehearse", [["a", ["read", "browser_read"]]]),
+	);
+	const { report } = await rehearseWorkflow(cwd, { workflow: specPath });
+	assert.equal(report.ok, true, report.findings.join("\n"));
 });
