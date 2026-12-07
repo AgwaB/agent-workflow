@@ -1197,6 +1197,7 @@ logged-in browser) can be registered on your machine as a stdio MCP server in
 A registered name (lower-case letters, digits and `_`; not a built-in tool name) may be listed in a
 stage's `tools`; the agent's ceiling does not apply to it, since you granted it. `addTo` also adds it,
 without editing the spec, to every stage of the named workflow whose tools already include `alongside`.
+Workers a `dynamic` stage generates do not get user tools.
 `validate` and the run's preview list the stages that get each user tool. A worker gets one MCP server
 per user tool, named after it, and calls it as `mcp__<name>__<mcpTool>` (`mcpTool`: the tool the
 server serves, default the registered name) on Pi, Codex and Claude. User tools are trusted as
@@ -1205,8 +1206,8 @@ starts because no executor can enforce what an MCP server does. `evidence` (`pag
 `search-results`) says what the tool's output is to the [web quote check](#reports-and-evidence):
 `page-text` from a call naming one `url` counts as the worker's own capture of that page. A missing
 file changes nothing; a file that cannot be read or parsed refuses every launch, naming the file and
-field. The compiled run keeps the command and arguments it launched with, so a resume does not pick
-up later registry edits.
+field. A run keeps the command and arguments its compiled tasks launched with, so resuming them does
+not pick up later registry edits; a child workflow that starts later reads the registry when it starts.
 
 **Write-capable stages.** A stage that is not `readOnly` and keeps a mutating tool (`edit`, `write`,
 `bash`; the agent's frontmatter must declare it) can change files. Where it writes is the stage's (or

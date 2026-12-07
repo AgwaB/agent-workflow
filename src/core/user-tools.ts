@@ -172,6 +172,19 @@ export function parseUserTools(text: string, path: string): UserToolRegistry {
 			addTo,
 		});
 	}
+	// Workers and evidence see `mcp__<name>__<mcpTool>`; two tools must never render the same name
+	// (for example `a` + `b__c` and `a__b` + `c`), or one tool's evidence form would apply to the other.
+	const rendered = new Map<string, string>();
+	for (const tool of tools.values()) {
+		const mcpName = mcpPrefixedToolName(tool.name, tool.mcpTool);
+		const other = rendered.get(mcpName);
+		if (other !== undefined)
+			throw new UserToolsError(
+				path,
+				`tools.${tool.name}: its MCP tool name ${mcpName} is also the name of tools.${other}; rename one of them`,
+			);
+		rendered.set(mcpName, tool.name);
+	}
 	return { path, tools };
 }
 

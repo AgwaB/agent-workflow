@@ -2118,15 +2118,17 @@ async function compileArtifactGraphPlan(
 				: spec.defaults?.tools !== undefined
 					? "$.defaults.tools"
 					: `$.artifactGraph.stages.${jsonKey(stage.id)}.agent`;
-		// A registered user tool is the user's own grant: the agent's ceiling does not cover it.
-		validateToolSubset(
-			toolSelection.tools?.filter(
-				(tool) => !options.userTools?.tools.has(tool),
-			),
-			stageAgent,
-			issues,
-			toolPath,
+		// A registered user tool is the user's own grant: the agent's ceiling does not cover it, and a
+		// selection of user tools only needs no ceiling.
+		const executorSelection = toolSelection.tools?.filter(
+			(tool) => !options.userTools?.tools.has(tool),
 		);
+		if (
+			executorSelection === undefined ||
+			executorSelection.length > 0 ||
+			toolSelection.tools?.length === 0
+		)
+			validateToolSubset(executorSelection, stageAgent, issues, toolPath);
 		validateDelegationBoundary(toolSelection.tools, issues, toolPath);
 		const readOnlyDeclared =
 			each?.readOnly ??

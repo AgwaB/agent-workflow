@@ -688,7 +688,7 @@ function unavailableToolRefusals(
 		const id = task.runtime.executor ?? runExecutorId;
 		const unavailable = probes.get(id)?.unavailableTools;
 		if (unavailable === undefined) continue;
-		for (const tool of task.runtime.tools ?? []) {
+		for (const tool of executorToolNames(task)) {
 			const reason = unavailable[tool];
 			if (reason === undefined) continue;
 			const key = `${id}\0${tool}`;

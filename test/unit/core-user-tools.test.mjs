@@ -106,9 +106,10 @@ const NATIVE = Object.fromEntries(
 	["read", "grep"].map((name) => [name, { type: "tool", names: [name] }]),
 );
 
-function fixture(name) {
+function fixture(name, extra = {}) {
 	const effectLog = join(root, `${name}.jsonl`);
 	const descriptor = workflowFixtureDescriptor({
+		...extra,
 		id: `wf-${name}`,
 		effectLog,
 		logLaunch: true,
@@ -188,6 +189,14 @@ test("registry parsing: a valid file, a missing file, and errors that name the f
 	assert.throws(
 		() => userTools.parseUserTools("{", "/r.json"),
 		/\/r\.json: not valid JSON/,
+	);
+	// Two tools that render the same MCP name would share one evidence form (review finding 2).
+	bad(
+		tools({
+			a: { command: "node", mcpTool: "b__c", evidence: "summary" },
+			a__b: { command: "node", mcpTool: "c", evidence: "page-text" },
+		}),
+		/tools\.a__b: its MCP tool name mcp__a__b__c is also the name of tools\.a/,
 	);
 });
 
@@ -382,5 +391,92 @@ test("a user tool's declared evidence form makes its output a page capture for t
 			["page-text", ["x.com/u/status/1"]],
 			["search-results", ["x.com/a", "x.com/b"]],
 		],
+	);
+});
+
+test("a stage selecting only user tools needs no agent tools ceiling", async () => {
+	writeRegistry(READER);
+	const cwd = await project("no-ceiling");
+	await writeFile(
+		join(cwd, ".agent-workflow", "agents", "plain.md"),
+		"---\nname: plain\ndescription: no tools ceiling\n---\nYou report.\n",
+	);
+	const { id, effectLog } = fixture("no-ceiling");
+	const document = spec("user-tools-no-ceiling", [["a", ["browser_read"]]]);
+	document.defaults.agent = "plain";
+	const specPath = await writeSpec(cwd, document);
+	const run = await engine.waitForRun(
+		cwd,
+		(
+			await engine.runWorkflowSpec(specPath, cwd, {
+				task: "t",
+				executor: id,
+				permissionMode: "free",
+			})
+		).runId,
+		60_000,
+	);
+	assert.equal(run.status, "completed", JSON.stringify(run.tasks, null, 2));
+	const { a } = submitsByStage(run, effectLog);
+	assert.equal(a.tools.includes("browser_read"), false);
+	assert.ok(a.mcpServers.includes("browser_read"));
+	// Without the registry the same spec is refused: plain declares no ceiling.
+	rmSync(registryPath, { force: true });
+	await assert.rejects(
+		engine.runWorkflowSpec(specPath, cwd, {
+			task: "t",
+			executor: id,
+			permissionMode: "free",
+		}),
+		/does not declare a tools authority ceiling/,
+	);
+});
+
+test("safe mode also refuses user tools on a stage negotiation forces readOnly", async () => {
+	writeRegistry(READER);
+	const cwd = await project("forced");
+	// A coarse tool allowlist makes safe mode force a writable stage readOnly when the spec allows it.
+	const { id, effectLog } = fixture("forced", {
+		capabilities: {
+			toolAllowlist: { level: "native", source: "declared", detail: "coarse" },
+		},
+	});
+	const document = spec("user-tools-forced", [["a", ["read", "browser_read"]]]);
+	document.defaults.readOnly = false;
+	document.defaults.worktreePolicy = "off";
+	document.allowReadOnlyDowngrade = true;
+	const specPath = await writeSpec(cwd, document);
+	const launch = (tools) =>
+		writeSpec(cwd, {
+			...document,
+			artifactGraph: {
+				stages: [{ ...document.artifactGraph.stages[0], tools }],
+			},
+		}).then(() =>
+			engine.runWorkflowSpec(specPath, cwd, {
+				task: "t",
+				executor: id,
+				permissionMode: "safe",
+				allowSharedCheckoutWrites: true,
+			}),
+		);
+	// Without the user tool the stage is forced readOnly and runs.
+	const plain = await launch(["read"]);
+	assert.deepEqual(plain.capabilityNegotiation.forcedReadOnly, ["a.main"]);
+	await engine.waitForRun(cwd, plain.runId, 60_000);
+	const before = readFixtureLog(effectLog).filter(
+		(entry) => entry.type === "submit",
+	).length;
+	await assert.rejects(
+		launch(["read", "browser_read"]),
+		(error) =>
+			error.code === "CAPABILITY_REFUSED" &&
+			/safe mode refuses them on readOnly stages \(a\.main: browser_read\)/.test(
+				error.message,
+			),
+	);
+	assert.equal(
+		readFixtureLog(effectLog).filter((entry) => entry.type === "submit").length,
+		before,
 	);
 });
