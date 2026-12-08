@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Run the installed CLI through triage, foreach review, support merge, and report
 // with a required artifact read against the E2E executor, without model or CLI calls.
-// Also cover detached safe-mode runs, fresh-process watch, status, inspect, and stop.
+// Also cover detached safe-mode runs, fresh-process status polling and stop.
 // Usage: node packed-cli-run.mjs <installed-package-root> <consumer-project>
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -99,8 +99,31 @@ const sleep = (ms) =>
 	new Promise((resolveSleep) => setTimeout(resolveSleep, ms));
 
 // 1. Foreground run, default permission mode.
-const validate = await aw(["validate", "e2e-review"]);
-assert.equal(validate.code, 0, validate.stderr);
+const listed = await aw(["list", "--json"]);
+assert.equal(listed.code, 0, listed.stderr);
+assert.ok(
+	JSON.parse(listed.stdout).data.workflows.some(
+		(row) => row.name === "e2e-review",
+	),
+);
+// The executor hook must not expand the public CLI command set.
+for (const command of [
+	"help",
+	"validate",
+	"inspect",
+	"logs",
+	"show",
+	"watch",
+	"supervise",
+	"notices",
+]) {
+	const rejected = await aw([command, "--help"]);
+	assert.equal(rejected.code, 2, command);
+	assert.ok(
+		rejected.stderr.includes(`Unknown command "${command}"`),
+		rejected.stderr,
+	);
+}
 const foreground = await aw([
 	"run",
 	"e2e-review",
@@ -218,13 +241,13 @@ for (const submit of submits.filter((entry) => entry.stage !== "report"))
 		`${submit.stage} has no artifact access`,
 	);
 
-// 2. status and inspect from fresh processes.
+// 2. status from fresh processes; task result artifacts were checked above.
 const status = await aw(["status", runId, "--json"]);
 assert.equal(status.code, 0, status.stderr);
 assert.equal(JSON.parse(status.stdout).data.run.status, "completed");
-const inspect = await aw(["inspect", runId, "--results"]);
-assert.equal(inspect.code, 0, inspect.stderr);
-assert.match(inspect.stdout, /e2e report analysis|report written/u);
+const statusText = await aw(["status", runId]);
+assert.equal(statusText.code, 0, statusText.stderr);
+assert.match(statusText.stdout, /completed/u);
 
 // 3. safe mode, detached, waited for from another process.
 const detached = await aw([
@@ -242,9 +265,7 @@ assert.equal(detached.code, 0, detached.stdout + detached.stderr);
 const launched = JSON.parse(detached.stdout).data;
 assert.equal(launched.status, "running");
 assert.equal(launched.permissionMode.mode, "safe");
-const watched = await aw(["watch", launched.runId, "--interval", "1"]);
-assert.equal(watched.code, 0, watched.stdout + watched.stderr);
-assert.match(watched.stdout, /Finished: completed/);
+await waitForRunStatus(launched.runId, "completed");
 const final = await aw(["status", launched.runId, "--json"]);
 assert.equal(final.code, 0, final.stdout + final.stderr);
 assert.equal(JSON.parse(final.stdout).data.run.status, "completed");
@@ -285,8 +306,7 @@ while (
 }
 const stopped = await aw(["stop", slowRun.runId, "--json"]);
 assert.equal(stopped.code, 0, stopped.stdout + stopped.stderr);
-const stopWatch = await aw(["watch", slowRun.runId, "--interval", "1"]);
-assert.equal(stopWatch.code, 1, stopWatch.stdout + stopWatch.stderr);
+await waitForRunStatus(slowRun.runId, "interrupted");
 const afterStop = await aw(["status", slowRun.runId, "--json"]);
 assert.equal(afterStop.code, 0, afterStop.stdout + afterStop.stderr);
 const stoppedStatus = JSON.parse(afterStop.stdout).data.run.status;
@@ -313,6 +333,23 @@ assert.deepEqual(await readdir(join(consumer, ".agent-workflow")), [
 const projectState = await readdir(join(state, ".agent-workflow"));
 assert.ok(projectState.includes("workflows"));
 assert.ok(projectState.includes("worker-runs"));
+
+/** Poll via the public read surface; do not take over a detached supervisor's lease. */
+async function waitForRunStatus(id, expected) {
+	const deadline = Date.now() + 60_000;
+	for (;;) {
+		const result = await aw(["status", id, "--json"]);
+		assert.equal(result.code, 0, result.stdout + result.stderr);
+		const status = JSON.parse(result.stdout).data.run.status;
+		if (status === expected) return;
+		assert.ok(
+			!["completed", "failed", "interrupted", "blocked"].includes(status),
+			`unexpected terminal status ${status}`,
+		);
+		assert.ok(Date.now() < deadline, `run ${id} did not reach ${expected}`);
+		await sleep(100);
+	}
+}
 
 /** The detached supervisor logs `done: <run>` when it exits after a terminal run. */
 async function waitForSupervisorDone(logPath, id) {

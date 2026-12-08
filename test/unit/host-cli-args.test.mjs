@@ -26,6 +26,8 @@ import { parseWorkflow } from "../../dist/core/schema.js";
 import * as store from "../../dist/core/store.js";
 import {
 	listWorkflowsAction,
+	inspectAction,
+	parseSuperviseArgs,
 	parseWorkflowDynamicArgs,
 	parseWorkflowPruneArgs,
 	parseWorkflowRunArgs,
@@ -387,7 +389,7 @@ test("launch precedence is explicit, then the declared selector", async () => {
 
 // ---- inspect (workflow-authoring-gates) ----
 
-test("inspect --failures --results falls back to every task result on a clean run", async () => {
+test("inspectAction failures + results falls back to every task result on a clean run", async () => {
 	const cwd = scratch("inspect-flags");
 	const runDir = join(
 		stateDir(cwd),
@@ -420,22 +422,23 @@ test("inspect --failures --results falls back to every task result on a clean ru
 			],
 		})}\n`,
 	);
-	const combined = cli(cwd, [
-		"inspect",
-		"workflow_gate",
-		"--failures",
-		"--results",
-	]);
-	assert.equal(combined.status, 0, combined.stderr);
-	assert.match(combined.stdout, /failures: none \(showing every task result\)/);
-	assert.match(combined.stdout, /FINAL RESULT BODY/);
-	const failuresOnly = cli(cwd, ["inspect", "workflow_gate", "--failures"]);
-	assert.equal(failuresOnly.status, 0, failuresOnly.stderr);
-	assert.doesNotMatch(failuresOnly.stdout, /task-1/);
-	assert.doesNotMatch(failuresOnly.stdout, /showing every task result/);
+	const combined = await inspectAction(
+		{ cwd },
+		{ runId: "workflow_gate", failures: true, results: true },
+	);
+	assert.equal(combined.ok, true, combined.text);
+	assert.match(combined.text, /failures: none \(showing every task result\)/);
+	assert.match(combined.text, /FINAL RESULT BODY/);
+	const failuresOnly = await inspectAction(
+		{ cwd },
+		{ runId: "workflow_gate", failures: true },
+	);
+	assert.equal(failuresOnly.ok, true, failuresOnly.text);
+	assert.doesNotMatch(failuresOnly.text, /task-1/);
+	assert.doesNotMatch(failuresOnly.text, /showing every task result/);
 });
 
-test("inspect --failures --results keeps failure-only listing when a task failed", async () => {
+test("inspectAction failures + results keeps failure-only listing when a task failed", async () => {
 	const cwd = scratch("inspect-failures");
 	const runDir = join(
 		stateDir(cwd),
@@ -469,17 +472,15 @@ test("inspect --failures --results keeps failure-only listing when a task failed
 			],
 		})}\n`,
 	);
-	const result = cli(cwd, [
-		"inspect",
-		"workflow_fail",
-		"--failures",
-		"--results",
-	]);
-	assert.equal(result.status, 0, result.stderr);
-	assert.match(result.stdout, /task-2: failed/);
-	assert.match(result.stdout, /FAILED BODY/);
-	assert.doesNotMatch(result.stdout, /task-1/);
-	assert.doesNotMatch(result.stdout, /showing every task result/);
+	const result = await inspectAction(
+		{ cwd },
+		{ runId: "workflow_fail", failures: true, results: true },
+	);
+	assert.equal(result.ok, true, result.text);
+	assert.match(result.text, /task-2: failed/);
+	assert.match(result.text, /FAILED BODY/);
+	assert.doesNotMatch(result.text, /task-1/);
+	assert.doesNotMatch(result.text, /showing every task result/);
 });
 
 // ---- prune (review-runtime-retention-depth, review-core-fixes) ----
@@ -490,7 +491,7 @@ const exists = (path) =>
 		() => false,
 	);
 
-test("RR-02 actual CLI rejects mirror validation failure and preserves primary and mirror evidence", async () => {
+test("RR-02 pruneAction rejects mirror validation failure and preserves primary and mirror evidence", async () => {
 	const cwd = scratch("rr02");
 	const parent = "workflow_parent";
 	const timestamp = "2026-01-01T00:00:00.000Z";
@@ -519,9 +520,9 @@ test("RR-02 actual CLI rejects mirror validation failure and preserves primary a
 	await mkdir(join(mirror, ".."), { recursive: true });
 	await symlink(outside, mirror);
 	await store.updateIndex(cwd);
-	const result = cli(cwd, ["prune", "--keep", "0", "--yes", "--json"]);
-	assert.notEqual(result.status, 0, result.stdout + result.stderr);
-	const summary = JSON.parse(result.stdout).data;
+	const result = await pruneAction({ cwd }, { keep: 0, yes: true });
+	assert.equal(result.ok, false, result.text);
+	const summary = result.data;
 	assert.ok(summary.error);
 	assert.equal(summary.runs[0].detached, false);
 	assert.equal(await exists(dir), true);
@@ -529,7 +530,7 @@ test("RR-02 actual CLI rejects mirror validation failure and preserves primary a
 	assert.equal((await store.readIndex(cwd)).runs[0].runId, parent);
 });
 
-test("IR1-08 actual host and CLI prune share safe integers and duplicate scalar rejection", async () => {
+test("IR1-08 pruneAction and its parser share safe integers and duplicate scalar rejection", async () => {
 	const cwd = scratch("ir108-prune");
 	for (const args of [
 		["--keep", "9007199254740992"],
@@ -544,51 +545,48 @@ test("IR1-08 actual host and CLI prune share safe integers and duplicate scalar 
 			pruneAction({ cwd }, { argv: args }),
 			JSON.stringify(args),
 		);
-		const result = cli(cwd, ["prune", ...args]);
-		assert.equal(result.status, 2, JSON.stringify(args) + result.stdout);
 	}
 	for (const value of ["9007199254740991", "0"])
 		assert.equal(
 			(await pruneAction({ cwd }, { argv: ["--keep", value] })).outcome,
 			"success",
 		);
-	const positive = cli(cwd, ["prune", "--keep", "9007199254740991"]);
-	assert.equal(positive.status, 0, positive.stderr);
 });
 
 // ---- supervise (surface-regressions, review-core-fixes, unlimited-supervisor) ----
 
-test("actual CLI rejects invalid numeric and unknown options before store access", () => {
+test("retained supervise parser rejects invalid numeric and unknown options", () => {
+	for (const args of [
+		["--all", "--poll-ms"],
+		["--all", "--max-runtime-ms", "garbage"],
+		["--all", "--max-runtime-ms", "Infinity"],
+		["--all", "--poll-ms", "1.5"],
+		["--all", "--poll-ms", "-1"],
+		["--all", "--poll-ms", ""],
+		["--all", "workflow_x"],
+		["--all", "--poll-ms", "250", "--poll-ms", "300"],
+		["--all", "--max-runtime-ms", "1000", "--max-runtime-ms", "2000"],
+	])
+		assert.throws(
+			() => parseSuperviseArgs(args),
+			/requires|argument|exclusive|Duplicate/i,
+		);
+});
+
+test("public CLI rejects invalid numeric and unknown options before store access", () => {
 	const cwd = scratch("cli-options");
 	for (const args of [
-		["supervise", "--all", "--poll-ms"],
-		["supervise", "--all", "--max-runtime-ms", "garbage"],
-		["supervise", "--all", "--max-runtime-ms", "Infinity"],
-		["supervise", "--all", "--poll-ms", "1.5"],
-		["supervise", "--all", "--poll-ms", "-1"],
-		["supervise", "--all", "--poll-ms", ""],
-		["supervise", "--all", "workflow_x"],
-		["supervise", "--all", "--poll-ms", "250", "--poll-ms", "300"],
-		[
-			"supervise",
-			"--all",
-			"--max-runtime-ms",
-			"1000",
-			"--max-runtime-ms",
-			"2000",
-		],
-		["inspect", "workflow_x", "--typo"],
-		["prune", "--keep", ""],
-		["prune", "--older-than", " "],
-		["prune", "--keep", "9007199254740992"],
+		["list", "--limit", "9007199254740992"],
+		["list", "--offset", " "],
+		["status", "workflow_x", "--typo"],
+		["run", "spec.json", "task", "--timeout", "soon"],
+		["resume", "workflow_x", "--timeout", "1s", "--detach"],
 	]) {
 		const result = cli(cwd, args);
-		// Changed (WP11a): usage errors exit 2 (was 1).
 		assert.equal(result.status, 2, args.join(" "));
 		assert.match(
 			result.stderr,
 			/requires|argument|option|cannot|exclusive|Duplicate/i,
-			result.stderr,
 		);
 	}
 });
@@ -632,25 +630,31 @@ async function localRun(
 	return run;
 }
 
-test("actual scheduler failed supervise --all is nonzero", async () => {
+test("retained superviseAction reports scheduler failures", async () => {
 	const cwd = scratch("supervise-failed");
 	const run = await localRun(cwd);
-	const result = cli(cwd, ["supervise", "--all", "--max-runtime-ms", "5000"]);
+	const result = await superviseAction(
+		{ cwd },
+		{ all: true, maxRuntimeMs: 5000 },
+	);
 	assert.equal((await store.readRunRecord(cwd, run.runId)).status, "failed");
-	assert.equal(result.status, 1, result.stdout + result.stderr);
+	assert.equal(result.ok, false, result.text);
 });
 
-test("actual scheduler blocked supervise --all is nonzero; mixed failure takes precedence", async () => {
+test("retained superviseAction reports blocked runs; mixed failure takes precedence", async () => {
 	const cwd = scratch("supervise-blocked");
 	const run = await localRun(
 		cwd,
 		'return {status: "blocked", blockers: ["external access unavailable"]}',
 		true,
 	);
-	const result = cli(cwd, ["supervise", "--all", "--max-runtime-ms", "5000"]);
+	const result = await superviseAction(
+		{ cwd },
+		{ all: true, maxRuntimeMs: 5000 },
+	);
 	assert.equal((await store.readRunRecord(cwd, run.runId)).status, "blocked");
 	// Changed (WP11a): blocked exits 1 (was 2); the structured result keeps "blocked".
-	assert.equal(result.status, 1, result.stdout + result.stderr);
+	assert.equal(result.ok, false, result.text);
 	const blockedAgain = scratch("supervise-blocked-api");
 	await localRun(
 		blockedAgain,
@@ -674,8 +678,9 @@ test("actual scheduler blocked supervise --all is nonzero; mixed failure takes p
 	);
 	await localRun(mixed);
 	assert.equal(
-		cli(mixed, ["supervise", "--all", "--max-runtime-ms", "5000"]).status,
-		1,
+		(await superviseAction({ cwd: mixed }, { all: true, maxRuntimeMs: 5000 }))
+			.data.result,
+		"failed",
 	);
 	const mixedApi = scratch("supervise-mixed-api");
 	await localRun(
@@ -697,12 +702,15 @@ test("actual scheduler blocked supervise --all is nonzero; mixed failure takes p
 
 test("supervise completed/empty batches succeed and historical failures do not contaminate later batches", async () => {
 	const cwd = scratch("supervise-batches");
-	assert.equal(cli(cwd, ["supervise", "--all"]).status, 0);
+	assert.equal((await superviseAction({ cwd }, { all: true })).ok, true);
 	await localRun(cwd);
-	assert.equal(cli(cwd, ["supervise", "--all"]).status, 1);
+	assert.equal((await superviseAction({ cwd }, { all: true })).ok, false);
 	await localRun(cwd, 'return {control:{},analysis:"done",refs:[]}');
-	const result = cli(cwd, ["supervise", "--all", "--max-runtime-ms", "5000"]);
-	assert.equal(result.status, 0, result.stdout + result.stderr);
+	const result = await superviseAction(
+		{ cwd },
+		{ all: true, maxRuntimeMs: 5000 },
+	);
+	assert.equal(result.ok, true, result.text);
 });
 
 for (const [name, rounds, maxRuntimeMs, expected] of [

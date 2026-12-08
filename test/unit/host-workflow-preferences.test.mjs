@@ -125,21 +125,22 @@ const EXPECTED = {
 	check: ["codex", "gpt-5.6-luna", "high", "workflow-preference"],
 };
 
-test("a preference saved with the CLI applies to CLI, MCP and Pi launches", async () => {
+test("a preference saved through the host API applies to CLI, MCP and Pi launches", async () => {
 	const { cwd, env, name, ctx } = await project();
-	const saved = await cliRun(cwd, env, [
-		"profile",
-		"workflow",
-		"set",
-		"wf.json",
-		"--profile",
-		"mixed",
-		"--role",
-		"verification=codex:gpt-5.6-luna:high",
-		"--json",
-	]);
-	assert.equal(saved.code, 0, saved.out + saved.err);
-	const preference = JSON.parse(saved.out).data.preference;
+	const saved = await api.workflowPreferenceAction(ctx, {
+		op: "set",
+		workflow: "wf.json",
+		profile: "mixed",
+		roles: {
+			verification: {
+				executor: "codex",
+				model: "gpt-5.6-luna",
+				effort: "high",
+			},
+		},
+	});
+	assert.equal(saved.outcome, "success", saved.text);
+	const preference = saved.data.preference;
 	assert.equal(preference.workflow, name);
 	assert.equal(preference.profile, "mixed");
 	assert.deepEqual(preference.roles, {
@@ -263,78 +264,66 @@ test("an explicit --profile beats the preference's profile; its role overrides s
 	}
 });
 
-test("profile workflow list/show/clear and validation", async () => {
-	const { cwd, env, name } = await project();
-	let result = await cliRun(cwd, env, [
-		"profile",
-		"workflow",
-		"show",
-		"wf.json",
-	]);
-	assert.equal(result.code, 0);
+test("workflow preference API retains list/show/clear and validation", async () => {
+	const { ctx, name } = await project();
+	const shown = await api.workflowPreferenceAction(ctx, {
+		op: "show",
+		workflow: "wf.json",
+	});
 	assert.match(
-		result.out,
+		shown.text,
 		new RegExp(`No saved preference for workflow ${name}`),
 	);
-	result = await cliRun(cwd, env, [
-		"profile",
-		"workflow",
-		"set",
-		"wf.json",
-		"--profile",
-		"nope",
-	]);
-	assert.equal(result.code, 2);
-	assert.match(
-		result.err,
+	await assert.rejects(
+		api.workflowPreferenceAction(ctx, {
+			op: "set",
+			workflow: "wf.json",
+			profile: "nope",
+		}),
 		/unknown profile "nope".*built-in presets: codex, codex-high, claude, mixed/s,
 	);
-	result = await cliRun(cwd, env, [
-		"profile",
-		"workflow",
-		"set",
-		"wf.json",
-		"--role",
-		"verification=gemini",
-	]);
-	assert.equal(result.code, 2);
-	assert.match(result.err, /"gemini" is an unknown executor/);
-	result = await cliRun(cwd, env, ["profile", "workflow", "set", "wf.json"]);
-	assert.equal(result.code, 2);
-	assert.match(result.err, /needs a profile or at least one role/);
-	result = await cliRun(cwd, env, [
-		"profile",
-		"workflow",
-		"set",
-		"wf.json",
-		"--profile",
-		"careful",
-		"--role",
-		"default=claude::low",
-		"--role",
-		"verification=codex",
-	]);
-	assert.equal(result.code, 0, result.err);
-	result = await cliRun(cwd, env, [
-		"profile",
-		"workflow",
-		"set",
-		"wf.json",
-		"--unset",
-		"roles.default",
-	]);
-	assert.equal(result.code, 0, result.err);
-	result = await cliRun(cwd, env, ["profile", "workflow", "list"]);
+	await assert.rejects(
+		api.workflowPreferenceAction(ctx, {
+			op: "set",
+			workflow: "wf.json",
+			roles: { verification: { executor: "gemini" } },
+		}),
+		/"gemini" is an unknown executor/,
+	);
+	await assert.rejects(
+		api.workflowPreferenceAction(ctx, { op: "set", workflow: "wf.json" }),
+		/needs a profile or at least one role/,
+	);
+	await api.workflowPreferenceAction(ctx, {
+		op: "set",
+		workflow: "wf.json",
+		profile: "careful",
+		roles: {
+			default: { executor: "claude", effort: "low" },
+			verification: { executor: "codex" },
+		},
+	});
+	await api.workflowPreferenceAction(ctx, {
+		op: "set",
+		workflow: "wf.json",
+		unset: ["roles.default"],
+	});
+	const listed = await api.workflowPreferenceAction(ctx, { op: "list" });
 	assert.match(
-		result.out,
+		listed.text,
 		new RegExp(
 			`${name}\\n  profile: careful\\n  roles:\\n    verification  codex:-:-`,
 		),
 	);
-	result = await cliRun(cwd, env, ["profile", "workflow", "clear", "wf.json"]);
-	assert.match(result.out, /Cleared the saved preference/);
-	result = await cliRun(cwd, env, ["profile", "workflow", "list", "--json"]);
-	assert.deepEqual(JSON.parse(result.out).data.preferences, []);
+	const cleared = await api.workflowPreferenceAction(ctx, {
+		op: "clear",
+		workflow: "wf.json",
+	});
+	assert.match(cleared.text, /Cleared the saved preference/);
+	assert.deepEqual(
+		(await api.workflowPreferenceAction(ctx, { op: "list" })).data.preferences,
+		[],
+	);
 });
 
 test("workflow_profile workflow-* ops: reads are free, writes ask through elicitation", async () => {
@@ -389,7 +378,8 @@ test("workflow_profile workflow-* ops: reads are free, writes ask through elicit
 		(await api.workflowPreferenceAction(ctx, { op: "list" })).data.preferences,
 		[],
 	);
-	// Without elicitation support a write is refused with the terminal command.
+	// Without elicitation support a write is refused; since 2026-11-29 it names no terminal command (the
+	// profile commands are not public any more).
 	const plain = await inProcessHostServer({ root: cwd, env });
 	clients.push(plain);
 	await plain.initialize("2025-06-18");
@@ -399,10 +389,7 @@ test("workflow_profile workflow-* ops: reads are free, writes ask through elicit
 		profile: "codex",
 	});
 	assert.equal(refused.isError, true);
-	assert.equal(
-		refused.structuredContent.data.command,
-		"agent-workflow profile workflow set wf.json --profile codex",
-	);
+	assert.equal(refused.structuredContent.data.command, undefined);
 });
 
 function fakePi() {

@@ -1,5 +1,5 @@
-// Characterization of the terminal CLI and `/aw` argument handling (refactor D, 2026-11-04): what
-// each command line turns into. Pi: the host API call and its request (a recording fake API, no
+// Characterization of the eight-command terminal CLI and `/aw` argument handling: what
+// each public command or retired-command rejection turns into. Pi: the host API call and its request (a recording fake API, no
 // effects) or the error shown. CLI: exit code and usage error, and for valid commands the --json
 // result in a fresh project. `node test/helpers/command-parity.mjs --write` records the expectation
 // (test/fixtures/command-parity/expected.json); the unit test compares against it.

@@ -34,8 +34,7 @@ export function createAgentWorkflowPiExtension(
 		// 2026-11-04: handlers see the run project as ctx.cwd (never ~ itself; project-context.ts).
 		const pi = withProjectContext(piApi, deps.env);
 		// Worker or disabled processes (AGENT_WORKFLOW_ROLE) get no agent tools and no notices, so a
-		// Pi worker that loads this package cannot start nested workflows; `/aw help` and
-		// `/aw validate` stay available (the host API enforces the role per action).
+		// A Pi worker that loads this package cannot start nested workflows.
 		const supervisor = isWorkflowSupervisorEnabled(deps.env);
 		let session = 0;
 		let lastNotice: Promise<void> = Promise.resolve();
@@ -105,7 +104,7 @@ export function createAgentWorkflowPiExtension(
 
 		pi.registerCommand(AW_COMMAND, {
 			description:
-				"agent-workflow: list, validate and run workflows on Pi, Codex or Claude workers (/aw help)",
+				"agent-workflow: list and run workflows on Pi, Codex or Claude workers (/aw --help)",
 			getArgumentCompletions: (prefix: string) =>
 				awArgumentCompletions(prefix, workflowNames),
 			handler: (args, ctx) => handleAwCommand(deps, args, ctx),

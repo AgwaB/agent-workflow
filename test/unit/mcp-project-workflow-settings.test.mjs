@@ -146,11 +146,8 @@ test("MCP no-confirmation, decline, cancel and failed elicitation never mutate",
 		assert.equal(result.isError, true);
 		assert.equal(result.structuredContent.data.confirmation, expected);
 		assert.equal(result.structuredContent.data.changed, false);
-		assert.match(
-			result.structuredContent.data.command,
-			/project-settings.*clear-binding/,
-		);
-		assert.match(result.structuredContent.data.command, /--confirm-project/);
+		// 2026-11-29: no terminal fallback command (project-settings is not a public command).
+		assert.equal(result.structuredContent.data.command, undefined);
 		assert.deepEqual(await readFile(f.file), before);
 	}
 });

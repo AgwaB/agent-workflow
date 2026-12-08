@@ -201,7 +201,7 @@ async function writeBundle(
 export function formatPatternList(data: NewListData): string {
 	const width = Math.max(...data.patterns.map((pattern) => pattern.id.length));
 	return [
-		"Patterns for `agent-workflow new <pattern> <name>`:",
+		"Workflow patterns:",
 		...data.patterns.map(
 			(pattern) =>
 				`  ${pattern.id.padEnd(width)}  ${pattern.description}\n  ${"".padEnd(width)}  stages: ${pattern.stages}`,
@@ -241,7 +241,7 @@ export async function newAction(
 	if (request.list === true) return listAction(ctx);
 	assertActionAllowed(ctx, "new");
 	const usage =
-		"Usage: agent-workflow new <pattern> <name> [--scope private|shared|global] [--force]  (patterns: agent-workflow new --list)";
+		"Use newAction(ctx, {pattern, name, scope?, force?}) or newAction(ctx, {list: true}).";
 	const { pattern, name } = request;
 	if (!pattern || !name) throw new HostUsageError(usage);
 	if (!isAuthoringPattern(pattern))
@@ -362,9 +362,9 @@ export async function newAction(
 		notes,
 		nextSteps: [
 			"Edit the TODO: paragraph of every prompt in spec.json (and the description); prompts are the only edit you must make. If you change a schema, change its stage's Contract sentences and example to match.",
-			`agent-workflow validate ${name}   (fix every warning)`,
-			`agent-workflow check ${name}   (executor, tools, models; no run)`,
-			`agent-workflow rehearse ${name}   (wiring with a synthetic worker; no model call)`,
+			`Validate ${name} with validateWorkflowAction (fix every warning)`,
+			`Preflight ${name} with checkWorkflowAction (executor, tools, models; no run)`,
+			`Rehearse ${name} with rehearseAction (synthetic worker; no model call)`,
 			`agent-workflow run ${name} "<a small task>" --model <cheapest model>   (smoke run)`,
 		],
 	};

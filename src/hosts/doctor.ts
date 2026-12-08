@@ -338,7 +338,7 @@ async function runIndexReport(cwd: string): Promise<DoctorData["runIndex"]> {
 		stale,
 		...(stale > 0
 			? {
-					hint: "run `agent-workflow prune` to preview the cleanup, then `agent-workflow prune --yes`",
+					hint: "preview cleanup under Advanced maintenance in the dashboard",
 				}
 			: {}),
 	};
@@ -461,7 +461,7 @@ function formatDoctor(data: DoctorData, cwd: string): string {
 						: `${entry.base === "built-in" ? "built-in" : `your ${entry.executor} settings (built-in model not offered here)`}${entry.saved ? " with your changes" : ""}: ${roleSummary(entry.roles)}`;
 			return `  ${entry.executor.padEnd(defaultsWidth)}  ${what}`;
 		}),
-		"  Change one with: agent-workflow profile set <executor> …; profile show <executor> shows it.",
+		"  Change shared profiles with the host profile API (MCP: workflow_profile).",
 	);
 	lines.push(
 		"",

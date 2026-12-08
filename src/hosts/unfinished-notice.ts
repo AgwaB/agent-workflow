@@ -101,11 +101,9 @@ async function readState(file: string): Promise<Record<string, NoticeState>> {
 
 /** How the reminder tells a host to dismiss a run (its own command, with the exact state). */
 function dismissHint(host: WorkflowHostId): string {
-	if (host === "pi")
-		return "/aw notices acknowledge <run> --state <sha256> --reason <text>";
 	if (host === "claude-code" || host === "codex" || host === "generic")
 		return 'workflow_notices {"action":"acknowledge","runId":"<run>","state":"<sha256>","reason":"<text>"}';
-	return "agent-workflow notices acknowledge <run> --state <sha256> --reason <text>";
+	return "";
 }
 
 /**
@@ -258,12 +256,14 @@ export async function unfinishedRunReminderDetails(
 	);
 	if (needing.length > MAX_RUNS)
 		lines.push(
-			`- … and ${needing.length - MAX_RUNS} more (${host === "pi" ? "/aw notices list" : host === "cli" ? "agent-workflow notices list" : 'workflow_notices {"action":"list"}'})`,
+			`- … and ${needing.length - MAX_RUNS} more (${MODEL_HOSTS.has(host) ? 'workflow_notices {"action":"list"}' : "see Needs you in the dashboard"})`,
 		);
 	const text = [
 		`Unfinished agent-workflow run${needing.length > 1 ? "s" : ""} in this project:`,
 		...lines,
-		`Inspect with ${hints.inspectFailures("<run>")}; silence one with ${dismissHint(host)}${host === "pi" ? "" : " or dismiss it in the dashboard (Needs you)"}.`,
+		MODEL_HOSTS.has(host)
+			? `Inspect with ${hints.inspectFailures("<run>")}; silence one with ${dismissHint(host)} or dismiss it in the dashboard (Needs you).`
+			: `Inspect with ${hints.status("<run>")}; dismiss reminders in the dashboard (Needs you).`,
 		// 2026-11-12: Claude Code and Codex hand this to the model. When the hook also shows the
 		// summary on screen the model only needs to know that; otherwise it has to relay it (the
 		// skill may not be loaded for an unrelated message, so the text says so itself).

@@ -1,9 +1,3 @@
-import { runHostCommandHook } from "../host-command.js";
-import {
-	projectSettingsRecoveryAction,
-	previewProjectSettingsRecoveryAction,
-	projectSettingsRecoveryRequest,
-} from "../project-workflow-settings-recovery.js";
 import { projectId, stateBase } from "../../core/state-location.js";
 // Thin host-neutral CLI: parse flags, call one host API handler, and print text or JSON.
 // Exit codes: 0 success/completed, 1 failed/blocked/interrupted/refused/timeout, 2 usage error.
@@ -26,14 +20,12 @@ import { resolve } from "node:path";
 import { agentWorkflowHome } from "../../core/home-dir.js";
 import { startDashboardServer } from "../dashboard/server.js";
 import { addWorkflowInputAssignment } from "../args.js";
+import { isPublicCommand } from "../help.js";
 import { cliLaunchCommand } from "../launch-capture.js";
 import { createInterface } from "node:readline";
 
 import {
-	applyDoctorFix,
 	autoAction,
-	doctorAction,
-	doctorFixes,
 	formatHostError,
 	HOST_WAIT_MAX_TIMEOUT_MS,
 	type HostApiContext,
@@ -41,68 +33,32 @@ import {
 	HostUsageError,
 	helpAction,
 	type LaunchRequestBase,
-	inspectAction,
-	listAgentsAction,
 	listWorkflowsAction,
-	logsAction,
-	noticesAction,
 	parseCapabilityList,
 	parseDuration,
 	parsePermissionMode,
-	parseSuperviseArgs,
 	parseEffortLevel,
-	newAction,
-	profileAction,
-	pruneAction,
 	registerTestExecutorFromEnv,
-	rehearseAction,
 	resumeAction,
 	runDynamicAction,
-	checkWorkflowAction,
 	runWorkflowAction,
-	showAction,
 	statusAction,
 	stopAction,
-	superviseAction,
 	TestExecutorHookError,
 	type WaitData,
-	validateWorkflowAction,
 	waitAction,
-	workflowPreferenceAction,
-	workflowRolesAction,
 } from "../api.js";
+import { findProjectRoot, runProject } from "../project-root.js";
 import {
-	assertNotifyStampName,
-	isHostSessionId,
-	notifyCheck,
-	runSettledStateSeen,
-} from "../notify-check.js";
-import { runWatch, WATCH_DEFAULT_INTERVAL_MS } from "../watch.js";
-import { runStatusLine } from "./statusline.js";
-import {
-	findProjectRoot,
-	runProject,
-	SUPERVISOR_PROJECT_FROM_CWD_ENV,
-} from "../project-root.js";
-import { clearExecutorProbeCache } from "../../core/executor-default.js";
-import { readRunRecord } from "../../core/store.js";
-import {
-	agentsRequest,
 	CLI_SYNTAX,
-	inspectRequest,
 	intValue,
 	listRequest,
-	logsCommandRequest,
 	type OptionSpec,
 	onlyPositionals,
 	type ParsedArgs,
 	parseCommandArgs,
-	profileRequest,
-	showRequest,
 	statusRequest,
 	stopRequest,
-	workflowPreferenceRequest,
-	workflowRefRequest,
 } from "../command-args.js";
 
 // The Pi host and tests import these from the CLI module.
@@ -491,21 +447,6 @@ async function autoCommand(
 	return followLaunch("auto", out, out.data.launch, options, ctx, io, emit);
 }
 
-async function profileCommand(
-	argv: readonly string[],
-	ctx: HostApiContext,
-	emit: Emit,
-): Promise<number> {
-	if (argv[0] === "workflow")
-		return emit(
-			await workflowPreferenceAction(
-				ctx,
-				workflowPreferenceRequest(argv.slice(1)),
-			),
-		);
-	return emit(await profileAction(ctx, profileRequest(argv, CLI_SYNTAX)));
-}
-
 async function dispatch(
 	command: string,
 	argv: readonly string[],
@@ -518,124 +459,6 @@ async function dispatch(
 			return emit(
 				await listWorkflowsAction(ctx, listRequest(argv, CLI_SYNTAX)),
 			);
-		case "validate":
-		case "roles": {
-			const request = workflowRefRequest(command, argv, CLI_SYNTAX);
-			return emit(
-				command === "validate"
-					? await validateWorkflowAction(ctx, request)
-					: await workflowRolesAction(ctx, request),
-			);
-		}
-		case "check": {
-			// The launch preflight only: same flags as `run` (executor, profile, model, …), no run.
-			const parsed = parseCommandArgs(argv, LAUNCH_SPEC);
-			const [workflow, ...taskWords] = parsed.positionals;
-			if (!workflow)
-				throw new HostUsageError(
-					"Usage: agent-workflow check <workflow> [<task...>] [--executor <id>] [options]",
-				);
-			const options = launchOptionsFromArgs(parsed);
-			const checked = await checkWorkflowAction(ctx, {
-				workflow,
-				...options.request,
-				...(taskWords.length > 0 ? { task: taskWords.join(" ") } : {}),
-			});
-			return emit(checked);
-		}
-		case "rehearse": {
-			// Real engine, synthetic worker: no model call, no network, temporary run state.
-			const parsed = parseCommandArgs(argv, {
-				flags: ["--json", "--keep"],
-				values: ["--items", "--loop"],
-			});
-			const [workflow, ...taskWords] = parsed.positionals;
-			if (!workflow)
-				throw new HostUsageError(
-					"Usage: agent-workflow rehearse <workflow> [<task...>] [--items N] [--loop pass|exhaust] [--keep] [--json]",
-				);
-			const items = intValue(parsed.values.get("--items"), "--items");
-			const loop = parsed.values.get("--loop");
-			if (loop !== undefined && loop !== "pass" && loop !== "exhaust")
-				throw new HostUsageError("--loop must be pass or exhaust");
-			return emit(
-				await rehearseAction(ctx, {
-					workflow,
-					...(taskWords.length > 0 ? { task: taskWords.join(" ") } : {}),
-					...(items === undefined ? {} : { items }),
-					...(loop === undefined ? {} : { loop }),
-					...(parsed.flags.has("--keep") ? { keep: true } : {}),
-					...(io.signal ? { signal: io.signal } : {}),
-				}),
-			);
-		}
-		case "new": {
-			// Generated starter bundle for a pattern; writes files, never a run, no model call.
-			const parsed = parseCommandArgs(argv, {
-				flags: ["--json", "--force", "--list"],
-				values: ["--scope"],
-			});
-			const list = parsed.flags.has("--list");
-			const [pattern, name, ...extra] = parsed.positionals;
-			if (extra.length > 0 || (list && pattern !== undefined))
-				throw new HostUsageError(
-					"Usage: agent-workflow new <pattern> <name> [--scope private|shared|global] [--force] | agent-workflow new --list",
-				);
-			const scope = parsed.values.get("--scope");
-			if (
-				scope !== undefined &&
-				scope !== "private" &&
-				scope !== "shared" &&
-				scope !== "global"
-			)
-				throw new HostUsageError("--scope must be private, shared or global");
-			return emit(
-				await newAction(ctx, {
-					...(list ? { list: true } : {}),
-					...(pattern === undefined ? {} : { pattern }),
-					...(name === undefined ? {} : { name }),
-					...(scope === undefined ? {} : { scope }),
-					...(parsed.flags.has("--force") ? { force: true } : {}),
-				}),
-			);
-		}
-		case "agents":
-			agentsRequest(argv, CLI_SYNTAX);
-			return emit(await listAgentsAction(ctx));
-		case "profile":
-			return profileCommand(argv, ctx, emit);
-		case "project-settings": {
-			const parsed = parseCommandArgs(argv, {
-				flags: ["--json"],
-				values: [
-					"--key",
-					"--store-epoch",
-					"--revision",
-					"--raw-digest",
-					"--binding",
-					"--slot",
-					"--confirm-project",
-				],
-			});
-			const [op] = only(parsed, 1, "project-settings <operation> [options]");
-			const value: Record<string, unknown> = { op };
-			for (const [flag, name] of [
-				["--key", "key"],
-				["--store-epoch", "storeEpoch"],
-				["--revision", "revision"],
-				["--raw-digest", "rawDigest"],
-				["--binding", "binding"],
-				["--slot", "slot"],
-				["--confirm-project", "projectId"],
-			]) {
-				if (parsed.values.has(flag!)) value[name!] = parsed.values.get(flag!);
-			}
-			const request = projectSettingsRecoveryRequest(value);
-			const preview = await previewProjectSettingsRecoveryAction(ctx, request);
-			if (preview.data.changing)
-				io.stderr(`Confirmed project-local change:\n${preview.text}\n`);
-			return emit(await projectSettingsRecoveryAction(ctx, request));
-		}
 		case "run":
 		case "dynamic":
 			return launchCommand(command, argv, ctx, io, emit);
@@ -643,12 +466,6 @@ async function dispatch(
 			return autoCommand(argv, ctx, io, emit);
 		case "status":
 			return emit(await statusAction(ctx, statusRequest(argv, CLI_SYNTAX)));
-		case "show":
-			return emit(await showAction(ctx, showRequest(argv, CLI_SYNTAX)));
-		case "inspect":
-			return emit(await inspectAction(ctx, inspectRequest(argv, CLI_SYNTAX)));
-		case "logs":
-			return emit(await logsAction(ctx, logsCommandRequest(argv, CLI_SYNTAX)));
 		case "resume": {
 			const parsed = parseCommandArgs(argv, {
 				flags: ["--json", "--detach"],
@@ -661,9 +478,11 @@ async function dispatch(
 				throw new HostUsageError("--timeout cannot be combined with --detach");
 			const resumed = await resumeAction(ctx, {
 				runId: runId!,
+				recoverRunning: true,
 				...(detach ? { detach: true } : {}),
 			});
-			if (detach || resumed.data.status !== "running") return emit(resumed);
+			if (!resumed.ok || detach || resumed.data.status !== "running")
+				return emit(resumed);
 			if (!parsed.flags.has("--json"))
 				io.stdout(`${terminalText(resumed.text)}\n`);
 			const waited = await waitUntilSettled(
@@ -684,59 +503,6 @@ async function dispatch(
 		}
 		case "stop":
 			return emit(await stopAction(ctx, stopRequest(argv, CLI_SYNTAX)));
-		case "prune":
-			return emit(
-				await pruneAction(ctx, {
-					argv: argv.filter((arg) => arg !== "--json"),
-				}),
-			);
-		case "notices":
-			return emit(await noticesAction(ctx, { argv: [...argv] }), undefined);
-		case "doctor": {
-			const parsed = parseCommandArgs(argv, {
-				flags: ["--json", "--fix", "--yes"],
-			});
-			only(parsed, 0, "doctor [--fix [--yes]] [--json]");
-			const report = await doctorAction(ctx);
-			if (!parsed.flags.has("--fix")) return emit(report);
-			// 2026-11-02: a tool an executor cannot provide refuses the run before it starts; the
-			// fixable ones change only after the user agreed (a question on a terminal, or --yes).
-			const fixes = doctorFixes(report.data, io.env);
-			if (fixes.length === 0) {
-				io.stderr("doctor --fix: nothing to fix automatically.\n");
-				return emit(report);
-			}
-			const prompt = io.prompt ?? defaultPrompt;
-			for (const fix of fixes) {
-				const agreed =
-					parsed.flags.has("--yes") ||
-					(io.isTTY &&
-						/^y(es)?$/i.test(
-							(await prompt(`${fix.description}? [y/N] `)).trim(),
-						));
-				if (!agreed) {
-					io.stderr(
-						`not changed (${io.isTTY ? "declined" : "no terminal to ask; add --yes to apply"}): ${fix.description}\n`,
-					);
-					continue;
-				}
-				const result = await applyDoctorFix(fix, io.env);
-				io.stderr(
-					result.changed
-						? `changed ${result.setting} in ${result.path}\n`
-						: `not changed: ${result.reason} (${result.path})\n`,
-				);
-			}
-			clearExecutorProbeCache();
-			return emit(await doctorAction(ctx));
-		}
-		case "statusline":
-			// Never fails loudly (the bin takes a faster path to the same function).
-			return runStatusLine({
-				cwd: io.cwd,
-				stdout: io.stdout,
-				...(io.now ? { now: io.now } : {}),
-			});
 		case "dashboard": {
 			const parsed = parseCommandArgs(argv, {
 				flags: [
@@ -950,173 +716,9 @@ async function dispatch(
 				await startLock.release();
 			}
 		}
-		case "watch": {
-			const parsed = parseCommandArgs(argv, {
-				flags: ["--follow", "--once", "--bell"],
-				values: ["--interval"],
-			});
-			if (parsed.positionals.length > 1)
-				throw new HostUsageError(
-					"Usage: watch [<run-id-or-prefix>] [--follow] [--once] [--interval <seconds>] [--bell]",
-				);
-			const interval = parsed.values.get("--interval");
-			let intervalMs = WATCH_DEFAULT_INTERVAL_MS;
-			if (interval !== undefined) {
-				const seconds = Number(interval);
-				if (!/^\d+(\.\d+)?$/.test(interval) || seconds < 1 || seconds > 10)
-					throw new HostUsageError("--interval takes seconds between 1 and 10");
-				intervalMs = Math.round(seconds * 1000);
-			}
-			const [runRef] = parsed.positionals;
-			return runWatch({
-				cwd: io.cwd,
-				...(runRef ? { runRef } : {}),
-				follow: parsed.flags.has("--follow"),
-				once: parsed.flags.has("--once"),
-				bell: parsed.flags.has("--bell"),
-				intervalMs,
-				isTTY: io.isTTY,
-				color: io.isTTY && !io.env.NO_COLOR,
-				...(io.rows ? { rows: io.rows } : {}),
-				env: io.env,
-				write: io.stdout,
-				...(io.now ? { now: io.now } : {}),
-				...(io.sleep ? { sleep: io.sleep } : {}),
-				...(io.signal ? { signal: io.signal } : {}),
-			});
-		}
-		case "notify-check": {
-			const parsed = parseCommandArgs(argv, {
-				flags: ["--json", "--follow", "--hook"],
-				values: ["--host", "--interval", "--stamp", "--run", "--session"],
-			});
-			only(
-				parsed,
-				0,
-				"notify-check [--host cli|claude-code|codex|generic] [--json] [--hook] [--stamp <name>] [--run <run-id>] [--session <host-session-id>] [--follow [--interval <seconds>]]",
-			);
-			// 2026-11-12: --hook prints the prompt hook's JSON when there is an unfinished-run reminder.
-			const hook = parsed.flags.has("--hook");
-			if (hook && (parsed.flags.has("--json") || parsed.flags.has("--follow")))
-				throw new HostUsageError(
-					"--hook cannot be combined with --json or --follow",
-				);
-			// 2026-11-05: one run only; with --follow, exit once it has settled (a Claude Code Monitor
-			// started for one launch: its line wakes the session, then the monitor ends).
-			const runFilter = parsed.values.get("--run");
-			// 2026-11-05: the Claude Code plugin's completion monitor (its session's runs only).
-			const session = parsed.values.get("--session");
-			if (session !== undefined && !isHostSessionId(session))
-				throw new HostUsageError(
-					`invalid --session ${JSON.stringify(session)}`,
-				);
-			// WP42: the prompt hook's idle stamp, written by the check itself (contained writer).
-			const stamp = parsed.values.get("--stamp");
-			if (stamp !== undefined) {
-				try {
-					assertNotifyStampName(stamp);
-				} catch (error) {
-					throw new HostUsageError(
-						error instanceof Error ? error.message : String(error),
-					);
-				}
-			}
-			const host = parsed.values.get("--host") ?? "cli";
-			if (!["cli", "claude-code", "codex", "generic", "pi"].includes(host))
-				throw new HostUsageError(
-					`Unknown --host "${host}" (cli, claude-code, codex, generic, pi)`,
-				);
-			const follow = parsed.flags.has("--follow");
-			if (follow && parsed.flags.has("--json"))
-				throw new HostUsageError("--follow cannot be combined with --json");
-			const interval = parsed.values.get("--interval");
-			if (interval !== undefined && !follow)
-				throw new HostUsageError("--interval needs --follow");
-			if (stamp !== undefined && follow)
-				throw new HostUsageError("--stamp cannot be combined with --follow");
-			const seconds = interval === undefined ? 5 : Number(interval);
-			if (!/^\d+$/.test(interval ?? "5") || seconds < 1 || seconds > 60)
-				throw new HostUsageError(
-					"--interval takes whole seconds between 1 and 60",
-				);
-			const check = () =>
-				notifyCheck(io.cwd, {
-					host: host as NonNullable<HostApiContext["host"]>,
-					env: io.env,
-					...(io.now ? { now: io.now() } : {}),
-					...(stamp !== undefined ? { stamp } : {}),
-					...(runFilter !== undefined ? { runId: runFilter } : {}),
-					...(session !== undefined ? { session } : {}),
-					...(hook ? { hook } : {}),
-				});
-			if (follow && runFilter !== undefined) {
-				const run = await readRunRecord(io.cwd, runFilter).catch(
-					() => undefined,
-				);
-				if (!run) throw new HostUsageError(`no run ${runFilter} in ${io.cwd}`);
-			}
-			if (follow) {
-				// WP36: a long-lived feed (for example a Claude Code plugin monitor, whose output lines
-				// reach the session as notifications): one line per newly settled run.
-				const sleep =
-					io.sleep ??
-					((ms: number, signal?: AbortSignal) =>
-						new Promise<void>((done) => {
-							const timer = setTimeout(done, ms);
-							signal?.addEventListener(
-								"abort",
-								() => {
-									clearTimeout(timer);
-									done();
-								},
-								{ once: true },
-							);
-						}));
-				// 2026-11-05 (live: a Claude Code session killed with SIGKILL left its completion monitor
-				// running under launchd, polling forever): stop when the process that started the
-				// follower is gone (the kernel reparents an orphan, so process.ppid changes).
-				const parent = process.ppid;
-				const parentAlive =
-					io.parentAlive ?? (() => parent <= 1 || process.ppid === parent);
-				while (!io.signal?.aborted && parentAlive()) {
-					const checked = await check().catch(() => undefined);
-					if (checked?.text) io.stdout(`${checked.text}\n`);
-					if (
-						runFilter !== undefined &&
-						(checked?.data.notifications.length ||
-							(await runSettledStateSeen(io.cwd, runFilter)))
-					)
-						return EXIT_OK;
-					await sleep(seconds * 1000, io.signal);
-				}
-				return EXIT_OK;
-			}
-			const checked = await check();
-			if (parsed.flags.has("--json"))
-				io.stdout(
-					`${JSON.stringify({ action: "notify-check", ok: true, outcome: "success", data: checked.data }, null, 2)}\n`,
-				);
-			// Nothing to report prints nothing (a hook adds stdout to the model's context).
-			else if (checked.text) io.stdout(`${checked.text}\n`);
-			return EXIT_OK;
-		}
-		case "supervise": {
-			const options = parseSuperviseArgs(argv);
-			const supervised = await superviseAction(ctx, {
-				...(options.runRef ? { runId: options.runRef } : { all: true }),
-				pollMs: options.pollMs,
-				...(options.maxRuntimeExplicit
-					? { maxRuntimeMs: options.maxRuntimeMs }
-					: {}),
-				onLog: (line) =>
-					io.stdout(`[supervise ${new Date().toISOString()}] ${line}\n`),
-				...(io.signal ? { signal: io.signal } : {}),
-			});
-			return exitCodeFor(supervised);
-		}
 		default:
 			throw new HostUsageError(
-				`Unknown command "${command}". Run agent-workflow help.`,
+				`Unknown command "${command}". Run agent-workflow --help.`,
 			);
 	}
 }
@@ -1139,48 +741,27 @@ export async function runAgentWorkflowCli(
 ): Promise<number> {
 	const [command, ...rest] = argv;
 	const json = rest.includes("--json");
-	if (command === "host-command") {
-		const host = rest[1];
-		if (
-			rest.length !== 2 ||
-			rest[0] !== "--host" ||
-			(host !== "claude-code" && host !== "codex")
-		)
-			return EXIT_OK;
-		return runHostCommandHook(host, io);
-	}
 	try {
-		if (
-			command === undefined ||
-			command === "help" ||
-			command === "--help" ||
-			command === "-h"
-		) {
-			const topic = command === "help" ? rest[0] : undefined;
-			io.stdout(`${helpAction(topic).text}\n`);
+		if (command === undefined || command === "--help" || command === "-h") {
+			io.stdout(`${helpAction().text}\n`);
 			return EXIT_OK;
 		}
 		if (command === "--version" || command === "-v") {
 			io.stdout(`${packageVersion()}\n`);
 			return EXIT_OK;
 		}
-		// 2026-11-04: the nearest enclosing project (src/hosts/project-root.ts) is the project.
-		const hostSelected =
-			command === "supervise" &&
-			io.env[SUPERVISOR_PROJECT_FROM_CWD_ENV] === "1";
-		const projectRoot = hostSelected
-			? resolve(io.cwd)
-			: findProjectRoot(io.cwd, io.env);
-		const project = hostSelected
-			? projectRoot
-			: runProject(projectRoot, io.env);
+		if (!isPublicCommand(command))
+			throw new HostUsageError(
+				`Unknown command "${command}". Run agent-workflow --help.`,
+			);
+		const projectRoot = findProjectRoot(io.cwd, io.env);
+		const project = runProject(projectRoot, io.env);
 		if (project !== resolve(io.cwd)) {
-			if (command !== "statusline" && command !== "notify-check")
-				io.stderr(
-					project === projectRoot
-						? `agent-workflow: project ${projectRoot} (the current directory is inside it; paths in a task are read from there)\n`
-						: `agent-workflow: ${projectRoot} holds the user-level agent-workflow home, so it is not a project; workers run in ${project}; run state is stored under ${stateBase(project)}\n`,
-				);
+			io.stderr(
+				project === projectRoot
+					? `agent-workflow: project ${projectRoot} (the current directory is inside it; paths in a task are read from there)\n`
+					: `agent-workflow: ${projectRoot} holds the user-level agent-workflow home, so it is not a project; workers run in ${project}; run state is stored under ${stateBase(project)}\n`,
+			);
 			io = { ...io, cwd: project };
 		}
 		if (rest.includes("--help") || rest.includes("-h")) {
@@ -1200,9 +781,8 @@ export async function runAgentWorkflowCli(
 			host: "cli",
 			// WP29: only a terminal can answer; detached launches/resumes never ask (host API).
 		};
-		// notices prints its own JSON form (`notices list --json`).
 		const emit: Emit = (result, exitCode) => {
-			if (json && result.action !== "notices")
+			if (json)
 				io.stdout(
 					`${JSON.stringify(
 						{

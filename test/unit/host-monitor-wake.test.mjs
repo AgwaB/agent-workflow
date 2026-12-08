@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 
-const cli = await import("../../dist/hosts/cli/index.js");
+const service = await import("../../dist/hosts/cli/service.js");
 const mcpTools = await import("../../dist/mcp/host-server/tools.js");
 const notify = await import("../../dist/hosts/notify-check.js");
 const plugins = await import("../../tools/release/plugins.mjs");
@@ -85,7 +85,7 @@ async function follow(cwd, runId, onTick) {
 	const out = [];
 	const err = [];
 	let ticks = 0;
-	const code = await cli.runAgentWorkflowCli(
+	const code = await service.runServiceProcess(
 		[
 			"notify-check",
 			"--follow",
@@ -130,7 +130,7 @@ test("notify-check --follow --run: prints the one run's line when it settles and
 	assert.deepEqual(again.out, []);
 	assert.equal(again.ticks, 0);
 	// The other run was not consumed by the filtered follower.
-	const all = await cli.runAgentWorkflowCli(
+	const all = await service.runServiceProcess(
 		["notify-check", "--host", "claude-code"],
 		{
 			cwd,
@@ -143,7 +143,7 @@ test("notify-check --follow --run: prints the one run's line when it settles and
 	assert.equal(all, 0);
 	assert.match(result.out.at(-1), /workflow_other\) finished/);
 	// An unknown run is a usage error.
-	const missing = await cli.runAgentWorkflowCli(
+	const missing = await service.runServiceProcess(
 		["notify-check", "--follow", "--run", "workflow_nope"],
 		{ cwd, env: process.env, stdout: () => {}, stderr: () => {}, isTTY: false },
 	);
@@ -185,7 +185,7 @@ test("--session: only the runs this session launched; the monitor stamp says the
 		["workflow_theirs"],
 	);
 	assert.equal(
-		await cli.runAgentWorkflowCli(["notify-check", "--session", "../x"], {
+		await service.runServiceProcess(["notify-check", "--session", "../x"], {
 			cwd,
 			env: process.env,
 			stdout: () => {},
@@ -367,7 +367,7 @@ test("the plugin's monitor command exits when the Claude Code process that start
 test("notify-check --follow stops once its parent is gone", async () => {
 	const cwd = await project();
 	let checks = 0;
-	const code = await cli.runAgentWorkflowCli(
+	const code = await service.runServiceProcess(
 		["notify-check", "--follow", "--host", "claude-code"],
 		{
 			cwd,

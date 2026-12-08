@@ -12,7 +12,7 @@ const cli = fileURLToPath(
 );
 
 test("the CLI exits cleanly when its output pipe is closed before it writes", async () => {
-	const child = spawn(process.execPath, [cli, "help"], {
+	const child = spawn(process.execPath, [cli, "--help"], {
 		stdio: ["ignore", "pipe", "pipe"],
 	});
 	child.stdout.destroy();

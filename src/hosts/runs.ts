@@ -587,9 +587,7 @@ export async function inspectAction(
 				lines.push(
 					`    - ${sample.tool}${sample.command ? `: ${sample.command}` : ""} — ${sample.reason}${sample.source ? ` (${sample.source})` : ""}`,
 				);
-			lines.push(
-				`    see agent-workflow logs ${run.runId} --task ${task.taskId} --stream events`,
-			);
+			lines.push(`    see this task’s Activity tab in the dashboard`);
 		}
 		// WP39b (O7): a worktree task's result is in its worktree (kept after the run).
 		const worktree = formatTaskWorktreeLocation(task);
@@ -903,18 +901,20 @@ export interface ResumeData {
 /** `resume <run> [detach]`: reset failed/interrupted/resumable-blocked tasks and schedule. */
 export async function resumeAction(
 	ctx: HostApiContext,
-	request: { runId: string; detach?: boolean },
+	request: { runId: string; detach?: boolean; recoverRunning?: boolean },
 ): Promise<HostResult<ResumeData>> {
 	assertActionAllowed(ctx, "resume");
-	const { run, resetTaskIds } = await resumeRun(
-		ctx.cwd,
-		requireRunRef(request.runId, "resume"),
-		{
-			...(ctx.availableModels ? { availableModels: ctx.availableModels } : {}),
-			...(request.detach ? { deferScheduling: true } : {}),
-			// WP29: an attached resume re-asks an open dynamic-controller approval.
-		},
-	);
+	const ref = requireRunRef(request.runId, "resume");
+	if (request.recoverRunning) {
+		const current = await readRunRecord(ctx.cwd, ref);
+		if (current.status === "running")
+			return recoverRunningRun(ctx, current, request.detach === true);
+	}
+	const { run, resetTaskIds } = await resumeRun(ctx.cwd, ref, {
+		...(ctx.availableModels ? { availableModels: ctx.availableModels } : {}),
+		...(request.detach ? { deferScheduling: true } : {}),
+		// WP29: an attached resume re-asks an open dynamic-controller approval.
+	});
 	const data: ResumeData = {
 		runId: run.runId,
 		status: run.status,
@@ -940,6 +940,62 @@ export async function resumeAction(
 			hints,
 			handoffFailed: data.detachError !== undefined,
 		}) + note,
+	);
+}
+
+// Continue an already-published run without resetting tasks.
+async function recoverRunningRun(
+	ctx: HostApiContext,
+	run: WorkflowRunRecord,
+	detach: boolean,
+): Promise<HostResult<ResumeData>> {
+	const data: ResumeData = {
+		runId: run.runId,
+		status: run.status,
+		resetTaskIds: [],
+		taskSummary: run.taskSummary,
+	};
+	const hints = hostCommandHints(ctx.host);
+	const status = hints.status(run.runId);
+	if (!hasActiveSchedulerWork(run))
+		return result("resume", "running", data, `No pending work: ${status}`);
+	// The foreground CLI's wait loop drives the run and takes the scheduler lease itself.
+	if (!detach && ctx.host === "cli")
+		return result(
+			"resume",
+			"running",
+			data,
+			`Continuing in this terminal: ${status}`,
+		);
+	if (await isWorkflowRunLeaseLive(ctx.cwd, run.runId))
+		return result(
+			"resume",
+			"running",
+			data,
+			`Supervisor lease present; no new driver started. If the run is not progressing, retry shortly: ${hints.recover(run.runId)}`,
+		);
+	if (!detach) {
+		watchRun(ctx.cwd, run.runId, {
+			...(ctx.availableModels ? { availableModels: ctx.availableModels } : {}),
+		});
+		return result(
+			"resume",
+			"running",
+			data,
+			`Continuing in this session: ${status}`,
+		);
+	}
+	try {
+		data.detached = spawnDetachedSupervisor(ctx.cwd, run.runId, hostEnv(ctx));
+	} catch (error) {
+		data.detachError = detachedSupervisorFailure(error, run.runId, hints);
+		return result("resume", "failed", data, data.detachError);
+	}
+	return result(
+		"resume",
+		"running",
+		data,
+		`Continued existing run: ${hints.status(run.runId)}`,
 	);
 }
 

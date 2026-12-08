@@ -76,7 +76,7 @@ test("dashboard adds warning chips on live blocked-count update and safe samples
 		sample.includes(injection),
 		"untrusted sample is visible as literal text",
 	);
-	assert.match(sample, /--stream events/);
+	assert.doesNotMatch(sample, /agent-workflow logs/);
 	assert.equal(
 		await browser.evaluate(() => globalThis.dashboardInjected === true),
 		false,

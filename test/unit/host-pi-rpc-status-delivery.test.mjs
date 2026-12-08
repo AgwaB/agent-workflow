@@ -3,7 +3,7 @@
 // turn (RPC slash commands only, like host-pi-rpc.test.mjs). A run started with `/aw run` on the
 // guarded test executor shows the footer status entry (`setStatus` "agent-workflow"), an identical
 // `/aw run` returns the existing run, the completion is delivered once into the session as a custom
-// message without starting a turn, the status entry is cleared, and `/aw logs` / `/aw status` answer.
+// message without starting a turn, the status entry is cleared, `/aw status` answers and removed `/aw logs` is refused.
 // The recorded, scrubbed transcript (test/fixtures/host-pi/rpc-wp16-transcript.jsonl) is checked on
 // every run; the live check runs only with AGENT_WORKFLOW_PI_BIN=<absolute path of the pi bin> (unit
 // runs shadow `pi` on PATH and isolate HOME / PI_CODING_AGENT_DIR), and
@@ -147,7 +147,7 @@ function notifyBefore(records, id) {
 		.at(-1);
 }
 
-function assertTranscript(records) {
+function assertTranscript(records, current = false) {
 	const out = outRecords(records);
 	// No model turn: responses, extension UI records and the delivered custom message only.
 	for (const record of out) {
@@ -194,13 +194,20 @@ function assertTranscript(records) {
 		delivered[0].message.content,
 		/^\*\*Workflow completed: wp16-rpc\*\*/,
 	);
-	assert.match(delivered[0].message.content, /Verdict: /);
+	if (current) {
+		assert.match(delivered[0].message.content, /Run status: completed/);
+		assert.doesNotMatch(delivered[0].message.content, /\/aw (?:logs|inspect) /);
+	} else {
+		assert.match(delivered[0].message.content, /Verdict: /);
+	}
 	assert.equal(delivered[0].message.display, true);
 	assert.equal(delivered[0].message.details.status, "completed");
 	const logs = notifyBefore(records, "logs");
-	assert.match(logs.message, /^Logs: wp16-rpc \(completed\)/);
-	assert.match(logs.message, /-- events: .*exec-events\.jsonl/);
-	assert.equal(logs.notifyType, "info");
+	if (current) {
+		assert.match(logs.message, /Unknown \/aw action "logs"/);
+		assert.equal(logs.notifyType, "error");
+	}
+
 	assert.match(notifyBefore(records, "status").message, /Status: completed/);
 }
 
@@ -226,7 +233,7 @@ function scrub(records, cwd) {
 	return JSON.parse(text);
 }
 
-test("recorded real-Pi RPC transcript: WP16 status line, duplicate guard, completion delivery, /aw logs", async () => {
+test("historical real-Pi RPC transcript: status line, duplicate guard and completion delivery", async () => {
 	const lines = (await readFile(FIXTURE, "utf8")).split("\n").filter(Boolean);
 	const records = lines.map((line) => JSON.parse(line));
 	assert.equal(records[0].dir, "meta");
@@ -280,7 +287,7 @@ test("live real-Pi RPC check (AGENT_WORKFLOW_PI_BIN): WP16 surfaces without a mo
 		// Trailing fire-and-forget records, then an orderly shutdown.
 		await new Promise((done) => setTimeout(done, 500));
 		await session.close();
-		assertTranscript(session.records);
+		assertTranscript(session.records, true);
 		if (process.env.AGENT_WORKFLOW_PI_RPC_RECORD === "1") {
 			const version = await new Promise((done) => {
 				const child = spawn(PI_BIN, ["--version"], { env: process.env });

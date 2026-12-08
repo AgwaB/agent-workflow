@@ -353,7 +353,7 @@ export function noUsableExecutorMessage(
 	return [
 		`no executor is usable: agent-workflow needs one of ${INSTALLED_DEFAULT_ORDER.join(", ")} installed and logged in (checked in this order). The run was not started.`,
 		...candidates.map(describeReadiness),
-		"Then start the run again, or choose one explicitly with --executor <id>. `agent-workflow doctor` shows the details.",
+		"Then start the run again, or choose one explicitly with --executor <id>. The dashboard’s Executors page shows the details.",
 	].join("\n");
 }
 
@@ -427,7 +427,7 @@ export async function resolveHostDefaultExecutor(
  */
 export function unverifiedDefaultGuidance(executorId: string): string {
 	const hints = executorSetupHints(executorId);
-	return `Note: ${executorId} was chosen as the default executor although its login could not be verified (no installed CLI of ${INSTALLED_DEFAULT_ORDER.join(" → ")} reported a verified login). If the run fails to authenticate, log in (${hints.login}) or choose an executor with --executor <id>; \`agent-workflow doctor\` shows each CLI's state.`;
+	return `Note: ${executorId} was chosen as the default executor although its login could not be verified (no installed CLI of ${INSTALLED_DEFAULT_ORDER.join(" → ")} reported a verified login). If the run fails to authenticate, log in (${hints.login}) or choose an executor with --executor <id>; the dashboard’s Executors page shows each CLI's state.`;
 }
 
 function candidateSummary(

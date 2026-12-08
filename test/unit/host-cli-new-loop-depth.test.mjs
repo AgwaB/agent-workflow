@@ -1,5 +1,5 @@
 // test-tier: integration
-// `new fix-loop` and `new adaptive-depth`: the generated shape, and the helpers of both bundles on real temp
+// Generated fix-loop and adaptive-depth authoring bundles: their shape and helpers on real temp
 // repositories and files (test command pass/fail/timeout, the worktree's changed files, the plan's caps, the
 // collect gate). No model, no network. The generic rules (validate with 0 warnings, rehearse, byte-identical,
 // closed schemas, profileRole) run for every pattern in host-cli-new.test.mjs.
@@ -23,7 +23,7 @@ import { readArtifactGraphControl } from "../../dist/core/artifact-graph-runtime
 import { loadWorkflowSpec } from "../../dist/core/schema.js";
 import * as h from "../helpers/unit-test-support.mjs";
 
-const cli = await import("../../dist/hosts/cli/index.js");
+const api = await import("../../dist/hosts/api.js");
 const { validateJsonSchema } = await import("../../dist/core/json-schema.js");
 
 const GIT_ENV = {
@@ -51,17 +51,25 @@ after(async () => {
 	});
 });
 
-async function run(argv, cwd) {
-	const out = [];
-	const err = [];
-	const code = await cli.runAgentWorkflowCli(argv, {
-		cwd,
-		env: { ...process.env, AGENT_WORKFLOW_HOME: home },
-		stdout: (text) => out.push(text),
-		stderr: (text) => err.push(text),
-		isTTY: false,
-	});
-	return { code, out: out.join(""), err: err.join("") };
+/** Exercise retained authoring APIs directly; these are not public CLI commands. */
+async function invoke(action, request, options = {}) {
+	try {
+		const result = await action(
+			{ cwd: options.cwd, env: { ...process.env, AGENT_WORKFLOW_HOME: home } },
+			request,
+		);
+		return {
+			code: result.ok ? 0 : 1,
+			out: options.json ? JSON.stringify(result) : result.text,
+			err: "",
+		};
+	} catch (error) {
+		return {
+			code: error instanceof api.HostUsageError ? 2 : 1,
+			out: "",
+			err: String(error),
+		};
+	}
 }
 
 function git(dir, ...args) {
@@ -77,7 +85,7 @@ async function generated(pattern, name, helperFiles) {
 	await mkdir(join(dir, ".agent-workflow"), { recursive: true });
 	git(dir, "init", "-q");
 	git(dir, "commit", "-q", "--allow-empty", "-m", "init");
-	const created = await run(["new", pattern, name], dir);
+	const created = await invoke(api.newAction, { pattern, name }, { cwd: dir });
 	assert.equal(created.code, 0, created.err + created.out);
 	const bundle = join(dir, ".agent-workflow/workflows", name);
 	const helpers = {};
@@ -1147,7 +1155,11 @@ test("adaptive-depth: triage, caps in code, a quick foreach, a two-step deep pat
 
 test("adaptive-depth: rehearsal exercises the deep path (investigate, attach, challenge) as well as the quick one", async () => {
 	const { dir } = await generated("adaptive-depth", "ad-r", DEPTH_HELPERS);
-	const rehearsed = await run(["rehearse", "ad-r", "--json"], dir);
+	const rehearsed = await invoke(
+		api.rehearseAction,
+		{ workflow: "ad-r" },
+		{ cwd: dir, json: true },
+	);
 	assert.equal(rehearsed.code, 0, rehearsed.out);
 	const report = JSON.parse(rehearsed.out).data;
 	assert.deepEqual(report.findings, []);

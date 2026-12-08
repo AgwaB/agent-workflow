@@ -16,12 +16,15 @@ test("workflow-name actions complete names; other actions and later words do not
 		{ value: "run deep-research ", label: "deep-research" },
 		{ value: "run spec-review ", label: "spec-review" },
 	]);
-	assert.deepEqual(
-		awArgumentCompletions("validate deep-re", names)?.map((item) => item.label),
-		["deep-review", "deep-research"],
-	);
-	for (const action of ["check", "roles", "show"])
-		assert.equal(awArgumentCompletions(`${action} spec`, names)?.length, 1);
+	for (const action of [
+		"validate",
+		"check",
+		"roles",
+		"show",
+		"profile",
+		"help",
+	])
+		assert.equal(awArgumentCompletions(`${action} spec`, names), null);
 	assert.equal(awArgumentCompletions("run nothing", names), null);
 	assert.equal(awArgumentCompletions("status deep", names), null);
 	assert.equal(awArgumentCompletions("run spec-review task", names), null);

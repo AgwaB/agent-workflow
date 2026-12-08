@@ -1,5 +1,5 @@
 // test-tier: integration
-// A saved `pi` profile through the real Pi extension: `/aw profile set pi …` edits it, and `aw_run`
+// A saved `pi` profile through the host API: `aw_run` in the real Pi extension
 // sends Pi's current model/effort (ctx.model, getThinkingLevel) with the profile's changes to each
 // pi stage. A fixture executor is registered as `pi` in-process (no CLI or model call).
 import assert from "node:assert/strict";
@@ -116,7 +116,6 @@ test("Pi host: a saved pi profile changes only its roles; other pi stages keep P
 	const pi = fakePi("low");
 	ext.createAgentWorkflowPiExtension({ api: realApi, env })(pi);
 	const ctx = fakeCtx(cwd);
-	const command = pi.commands.get("aw");
 	const run = async () => {
 		const before = readFixtureLog(log).filter(
 			(entry) => entry.type === "submit",
@@ -158,18 +157,27 @@ test("Pi host: a saved pi profile changes only its roles; other pi stages keep P
 		plan: "anthropic/claude-test/low",
 		check: "anthropic/claude-test/low",
 	});
-	await command.handler(
-		"profile set pi --role planning=pi::minimal --role verification=pi:other/model",
-		ctx,
-	);
-	assert.match(ctx.notes.at(-1).message, /pi \(default profile of pi stages\)/);
-	await command.handler("profile show pi", ctx);
-	assert.match(ctx.notes.at(-1).message, /planning\s+pi:-:minimal/);
+	const hostCtx = { cwd, env, host: "pi" };
+	await realApi.profileAction(hostCtx, {
+		op: "set",
+		name: "pi",
+		values: {
+			roles: {
+				planning: { executor: "pi", effort: "minimal" },
+				verification: { executor: "pi", model: "other/model" },
+			},
+		},
+	});
+	const shown = await realApi.profileAction(hostCtx, {
+		op: "show",
+		name: "pi",
+	});
+	assert.match(shown.text, /planning\s+pi:-:minimal/);
 	assert.deepEqual(await run(), {
 		plan: "anthropic/claude-test/minimal",
 		check: "other/model/low",
 	});
-	await command.handler("profile delete pi", ctx);
+	await realApi.profileAction(hostCtx, { op: "delete", name: "pi" });
 	assert.deepEqual(await run(), {
 		plan: "anthropic/claude-test/low",
 		check: "anthropic/claude-test/low",

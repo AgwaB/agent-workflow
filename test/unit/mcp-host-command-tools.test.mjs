@@ -25,7 +25,6 @@ import { workflowFixtureDescriptor } from "../helpers/workflow-executor-fixture.
 import { drainWorkflowProject } from "../helpers/workflow-fixture-lifecycle.mjs";
 
 const api = await import("../../dist/hosts/api.js");
-const cli = await import("../../dist/hosts/cli/index.js");
 const core = await import("../../dist/core/index.js");
 const slots = await import("../../dist/core/launch-slots.js");
 const hostServer = await import("../../dist/mcp/host-server/index.js");
@@ -131,18 +130,6 @@ async function elicitingClient(options, answer) {
 	return { client, requests };
 }
 
-async function cliJson(cwd, env, argv) {
-	const out = [];
-	const code = await cli.runAgentWorkflowCli([...argv, "--json"], {
-		cwd,
-		env,
-		stdout: (text) => out.push(text),
-		stderr: () => undefined,
-		isTTY: false,
-	});
-	return { code, json: JSON.parse(out.join("")) };
-}
-
 const text = (result) => result.content[0].text;
 
 /** Make the run's supervisor heartbeat stale (as if its last lease holder had exited). */
@@ -244,7 +231,7 @@ test("tools/list: the nine CLI-command tools follow the original nine; schemas, 
 		assert.ok(instructions.includes(change), change);
 });
 
-test("read-only tools equal the host API and CLI --json; no elicitation is sent", async () => {
+test("read-only tools equal the retained host API; no elicitation is sent", async () => {
 	const { cwd, env, ctx } = await project();
 	// The stopped worker's finalizer appends its last event after the status turns interrupted; the
 	// byte counts the prune calls compare below change until it has (noticeRun drains it).
@@ -276,7 +263,7 @@ test("read-only tools equal the host API and CLI --json; no elicitation is sent"
 	assert.equal(text(spec), apiSpec.text);
 	assert.deepEqual(
 		spec.structuredContent.data,
-		(await cliJson(cwd, env, ["show", "wf.json"])).json.data,
+		(await api.showAction(ctx, { ref: "wf.json" })).data,
 	);
 
 	// A run: summary + task rows instead of the full record; the text is the host API's.
@@ -297,12 +284,12 @@ test("read-only tools equal the host API and CLI --json; no elicitation is sent"
 	const roles = await client.call("workflow_roles", { workflow: "wf.json" });
 	assert.deepEqual(
 		roles.structuredContent.data,
-		(await cliJson(cwd, env, ["roles", "wf.json"])).json.data,
+		(await api.workflowRolesAction(ctx, { workflow: "wf.json" })).data,
 	);
 	const agents = await client.call("workflow_agents", {});
 	assert.deepEqual(
 		agents.structuredContent.data,
-		(await cliJson(cwd, env, ["agents"])).json.data,
+		(await api.listAgentsAction(ctx)).data,
 	);
 	assert.ok(
 		agents.structuredContent.data.agents.some(
@@ -334,7 +321,7 @@ test("read-only tools equal the host API and CLI --json; no elicitation is sent"
 	const profiles = await client.call("workflow_profile", {});
 	assert.deepEqual(
 		profiles.structuredContent.data,
-		(await cliJson(cwd, env, ["profile", "list"])).json.data,
+		(await api.profileAction(ctx, { op: "list" })).data,
 	);
 	const shownProfile = await client.call("workflow_profile", { op: "show" });
 	assert.equal(shownProfile.structuredContent.data.op, "show");
@@ -345,7 +332,7 @@ test("read-only tools equal the host API and CLI --json; no elicitation is sent"
 	assert.equal(dry.structuredContent.data.dryRun, true);
 	assert.deepEqual(
 		dry.structuredContent.data,
-		(await cliJson(cwd, env, ["prune", "--keep", "0"])).json.data,
+		(await api.pruneAction(ctx, { argv: ["--keep", "0"] })).data,
 	);
 	const explicitDry = await client.call("workflow_prune", {
 		keep: 0,
@@ -415,7 +402,7 @@ test("resume continues a run (detach default true); supervise starts nothing for
 	assert.deepEqual(calls, [{ runId: "workflow_stub", detach: true }]);
 });
 
-test("changes without elicitation support are refused with the terminal command; nothing changes", async () => {
+test("changes without elicitation support are refused without an obsolete CLI fallback; nothing changes", async () => {
 	const { cwd, env, ctx } = await project();
 	const { runId } = await noticeRun(ctx);
 	const sha = (await api.noticesAction(ctx, { argv: ["list"] })).data.notices[0]
@@ -442,33 +429,12 @@ test("changes without elicitation support are refused with the terminal command;
 					strictCapabilities: ["mcp.stdio"],
 					makeDefault: true,
 				},
-				"agent-workflow profile set fast --executor codex --effort high --strict-capabilities mcp.stdio --default",
 			],
-			[
-				"workflow_profile",
-				{ op: "delete", name: "fast" },
-				"agent-workflow profile delete fast",
-			],
-			[
-				"workflow_profile",
-				{ op: "default", name: "fast" },
-				"agent-workflow profile default fast",
-			],
-			[
-				"workflow_profile",
-				{ op: "clear-default" },
-				"agent-workflow profile default --clear",
-			],
-			[
-				"workflow_prune",
-				{ dryRun: false, keep: 0 },
-				"agent-workflow prune --yes --keep 0",
-			],
-			[
-				"workflow_prune",
-				{ dryRun: false, cwd: "sub" },
-				`cd ${join(cwd, "sub")} && agent-workflow prune --yes`,
-			],
+			["workflow_profile", { op: "delete", name: "fast" }],
+			["workflow_profile", { op: "default", name: "fast" }],
+			["workflow_profile", { op: "clear-default" }],
+			["workflow_prune", { dryRun: false, keep: 0 }],
+			["workflow_prune", { dryRun: false, cwd: "sub" }],
 			[
 				"workflow_notices",
 				{
@@ -477,19 +443,18 @@ test("changes without elicitation support are refused with the terminal command;
 					state: sha,
 					reason: "known flaky run",
 				},
-				`agent-workflow notices acknowledge ${runId} --state ${sha} --reason 'known flaky run'`,
 			],
-			[
-				"workflow_notices",
-				{ action: "clear", runId },
-				`agent-workflow notices clear ${runId}`,
-			],
+			["workflow_notices", { action: "clear", runId }],
 		];
-		for (const [tool, args, command] of cases) {
+		for (const [tool, args] of cases) {
 			const refused = await client.call(tool, args);
 			assert.equal(refused.isError, true, `${tool} ${JSON.stringify(args)}`);
 			assert.match(text(refused), /does not support confirmation dialogs/);
-			assert.ok(text(refused).includes(command), `${text(refused)}`);
+			assert.match(text(refused), /Use a client that supports confirmation/);
+			assert.doesNotMatch(
+				text(refused),
+				/agent-workflow (?:profile|prune|notices)\b/,
+			);
 			assert.equal(refused.structuredContent, undefined, "claude-code");
 		}
 	}
@@ -502,7 +467,6 @@ test("changes without elicitation support are refused with the terminal command;
 	assert.equal(refused.structuredContent.outcome, "refused");
 	assert.deepEqual(refused.structuredContent.data, {
 		confirmation: "unsupported",
-		command: "agent-workflow profile delete fast",
 		changed: false,
 	});
 	// Nothing changed.
@@ -597,7 +561,7 @@ test("changes ask through elicitation: decline/cancel/error change nothing, acce
 		makeDefault: true,
 	});
 	assert.equal(set.isError, false, text(set));
-	const listed = (await cliJson(cwd, env, ["profile", "list"])).json.data;
+	const listed = (await api.profileAction(ctx, { op: "list" })).data;
 	assert.equal(listed.default, "fast");
 	assert.deepEqual(
 		listed.profiles.map((profile) => profile.name),

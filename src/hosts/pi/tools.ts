@@ -707,7 +707,7 @@ export function registerAwTools(pi: PiExtensionApi, deps: PiHostDeps): void {
 		promptGuidelines: [
 			`Use ${AW_WAIT_TOOL} when ${AW_RUN_TOOL} or ${AW_DYNAMIC_TOOL} returned a running run and the current task needs its final result.`,
 			`Call ${AW_WAIT_TOOL} once with an appropriate timeoutMs; if it returns stillRunning=true (the timeout passed first), call it again only when the task still needs the result.`,
-			`If ${AW_WAIT_TOOL} returns terminal=false and actionRequired=true, report the blocker and suggest /${AW_COMMAND} inspect and /${AW_COMMAND} resume instead of treating the run as complete.`,
+			`If ${AW_WAIT_TOOL} returns terminal=false and actionRequired=true, report the blocker and suggest /${AW_COMMAND} status and /${AW_COMMAND} resume instead of treating the run as complete.`,
 			`Do not read run.json or task logs to poll workflow progress; call ${AW_WAIT_TOOL}.`,
 			`Cancelling ${AW_WAIT_TOOL} cancels only the wait; it does not stop the workflow.`,
 		],

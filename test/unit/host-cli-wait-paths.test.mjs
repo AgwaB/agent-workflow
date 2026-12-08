@@ -1,8 +1,6 @@
 // test-tier: integration
-// 2026-11-04 (coverage after the CLI//aw refactor): CLI paths no test reached — `doctor --fix`
-// (no terminal, declined, agreed, --yes) and the attached `resume` that wait for the
-// resumed run to settle. Executor fixtures and a scratch pi-web-access config only: no model or
-// agent-CLI calls.
+// Retained doctor API is read-only until an explicit fix; attached CLI resume waits for settlement.
+// Executor fixtures and scratch configuration only: no model or agent-CLI calls.
 import assert from "node:assert/strict";
 import {
 	mkdir,
@@ -133,55 +131,35 @@ const OFF = { tools: { fetchContent: { enabled: false } }, keep: "untouched" };
 const enabled = async (path) =>
 	JSON.parse(await readFile(path, "utf8")).tools.fetchContent.enabled;
 
-test("CLI doctor --fix: nothing to fix; no terminal changes nothing; n declines; y and --yes flip the key", async () => {
+test("doctor API diagnoses without changing config; an explicit fix preserves unrelated keys", async () => {
 	const { cwd, env, webConfig } = await project();
 	await writeFile(webConfig, JSON.stringify(OFF));
-
 	piWithWebToolOff(cwd, false);
-	const none = await runCli(cwd, env, ["doctor", "--fix"]);
-	assert.equal(none.code, 0, none.out + none.err);
-	assert.match(none.err, /doctor --fix: nothing to fix automatically\./);
+	const none = await api.doctorAction({ cwd, env });
+	assert.deepEqual(api.doctorFixes(none.data, env), []);
 	for (const undo of unregister.splice(0).reverse()) undo();
 	core.resetExecutorProbeCacheForTests();
 
 	piWithWebToolOff(cwd);
-	const noTerminal = await runCli(cwd, env, ["doctor", "--fix"]);
-	assert.match(
-		noTerminal.err,
-		/not changed \(no terminal to ask; add --yes to apply\): Turn on fetch_content in pi-web-access/,
+	const report = await api.doctorAction({ cwd, env });
+	const fixes = api.doctorFixes(report.data, env);
+	assert.equal(fixes.length, 1);
+	assert.equal(fixes[0].executor, "pi");
+	assert.equal(fixes[0].tool, "fetch_content");
+	assert.equal(
+		await enabled(webConfig),
+		false,
+		"diagnosis must not apply a fix",
 	);
-	assert.equal(await enabled(webConfig), false);
-
-	const declined = await runCli(cwd, env, ["doctor", "--fix"], ["n"]);
-	assert.deepEqual(declined.prompts, [
-		`Turn on fetch_content in pi-web-access (set tools.fetchContent.enabled to true in ${webConfig})? [y/N] `,
-	]);
-	assert.match(declined.err, /not changed \(declined\): Turn on fetch_content/);
-	assert.equal(await enabled(webConfig), false);
-
-	const agreed = await runCli(cwd, env, ["doctor", "--fix"], ["y"]);
-	assert.match(
-		agreed.err,
-		new RegExp(
-			`changed tools\\.fetchContent\\.enabled in ${webConfig.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`,
-		),
-	);
+	const fixed = await api.applyDoctorFix(fixes[0], env);
+	assert.equal(fixed.changed, true);
 	assert.equal(await enabled(webConfig), true);
 	assert.equal(JSON.parse(await readFile(webConfig, "utf8")).keep, "untouched");
-	// The report is printed again after the fixes.
-	assert.match(agreed.out, /agent-workflow doctor \(host: cli\)/);
+	assert.equal((await api.applyDoctorFix(fixes[0], env)).changed, false);
 
-	await writeFile(webConfig, JSON.stringify(OFF));
-	const yes = await runCli(cwd, env, ["doctor", "--fix", "--yes"]);
-	assert.deepEqual(yes.prompts, []);
-	assert.match(yes.err, /changed tools\.fetchContent\.enabled/);
-	assert.equal(await enabled(webConfig), true);
-	// Nothing left to flip: reported, not an error.
-	const again = await runCli(cwd, env, ["doctor", "--fix", "--yes"]);
-	assert.match(
-		again.err,
-		/not changed: .*no `enabled: false` setting for fetch_content/,
-	);
+	const rejected = await runCli(cwd, env, ["doctor", "--fix", "--yes"]);
+	assert.equal(rejected.code, 2);
+	assert.match(rejected.err, /Unknown command "doctor"/);
 });
 
 test("CLI resume (attached) of a stopped run waits until the run settles; --json carries the wait", async () => {

@@ -335,17 +335,20 @@ test("/aw refuses wait and its help topic without invoking the wait API", async 
 		"wait workflow_x",
 		"wait workflow_x 2m",
 		"wait workflow_x --timeout 90s",
-		"help wait",
 	]) {
 		await command.handler(args, ctx);
 		assert.equal(ctx.notes.at(-1).type, "error", args);
 		assert.match(ctx.notes.at(-1).message, /Unknown \/aw action "wait"/, args);
 	}
+	// 2026-11-29: `help` is not one of the eight commands either; help is `--help`.
+	await command.handler("help wait", ctx);
+	assert.equal(ctx.notes.at(-1).type, "error");
+	assert.match(ctx.notes.at(-1).message, /Unknown \/aw action "help"/);
 	assert.equal(
 		calls.some((call) => call.name === "waitAction"),
 		false,
 	);
-	for (const args of ["help", "help run", "help resume"]) {
+	for (const args of ["--help", "-h"]) {
 		await command.handler(args, ctx);
 		assert.equal(ctx.notes.at(-1).type, "info", args);
 		assert.doesNotMatch(ctx.notes.at(-1).message, /\/aw wait\b/);

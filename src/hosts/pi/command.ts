@@ -4,7 +4,6 @@ import { projectId } from "../../core/state-location.js";
 // Without dialog UI, show profile choices as text. The TUI opens the board for /aw
 // and /aw <run>; other modes keep text behavior.
 import {
-	COMMAND_HELP,
 	type HostResult,
 	HostUsageError,
 	formatHostError,
@@ -15,19 +14,12 @@ import {
 	tokenizeWorkflowArgs,
 } from "../api.js";
 import {
-	agentsRequest,
 	type CommandSyntax,
-	inspectRequest,
 	listRequest,
-	logsCommandRequest,
 	parseCommandArgs,
-	profileRequest,
-	showRequest,
 	statusRequest,
 	stopRequest,
 	usageError,
-	workflowPreferenceRequest,
-	workflowRefRequest,
 } from "../command-args.js";
 import { FOREGROUND_CANCELLED, withForegroundLoader } from "./active-ui.js";
 import { boardAvailable, showAwBoard } from "./board.js";
@@ -49,68 +41,22 @@ import {
 	mintLaunchUrl,
 	openInBrowser,
 } from "../dashboard/discovery.js";
-import { AW_COMMAND, AW_TOOL_NAMES } from "./names.js";
+import { AW_COMMAND } from "./names.js";
+import { PUBLIC_COMMANDS } from "../help.js";
 import type { PiExtensionContext } from "./pi-types.js";
 
-/** Every `/aw` action (the host API actions except `supervise`, which is CLI-only). */
-export const AW_ACTIONS = [
-	"help",
-	"list",
-	"validate",
-	"check",
-	"roles",
-	"agents",
-	"profile",
-	"run",
-	"dynamic",
-	"auto",
-	"status",
-	"show",
-	"inspect",
-	"logs",
-	"resume",
-	"stop",
-	"prune",
-	"notices",
-	"dashboard",
-] as const;
+export const AW_ACTIONS = PUBLIC_COMMANDS;
 
-const RUN_OPTIONS =
-	"--executor <id> --profile <name> --permission-mode free|safe --allow-unverified <a,b> --model <id> --effort <level> --input <key=value> --detach --force-new";
+export const AW_HELP = `/aw [run] — open the run board in Pi
 
-export const AW_HELP = `/aw — agent-workflow in Pi. Workers run on the selected executor (default pi; --executor codex or claude).
-
-Workflows:
-  /aw list [--query <text>] [--offset N] [--limit N]   list discoverable workflows
-  /aw validate <workflow>                              validate a workflow spec
-  /aw check <workflow> [options]                       launch preflight: executor, tools, models, effort (no run)
-  /aw roles <workflow>                                 show compiled role context
-  /aw agents                                           list agent definitions
-  /aw show <workflow>                                  print a workflow spec
-  /aw profile                                          (TUI) the profile picker: presets, saved, Custom
-  /aw profile list|show|set|delete|default|presets …   manage saved user profiles (roles, presets)
-  /aw profile workflow list|show|set|clear …           saved per-workflow preferences
-
-Runs:
-  /aw [<run>]                           open the run board (TUI only; r refresh, v launch, c copy, s stop, u resume, q close)
-  /aw run <workflow> <task> [options]   start a workflow; returns once it is launched
-  /aw dynamic <task> [options]          start a spec-less dynamic workflow
-  /aw auto <task> [options]             classify once and start the top recommendation without asking
-  /aw status [run]                      show runs
-  /aw show <run> [--raw]                show run details
-  /aw inspect <run> [--failures] [--results]
-  /aw logs <run> [--task <id>] [--lines N] [--stream output|stderr|events|all]
-  /aw resume <run> [--detach]           resume a failed, interrupted or blocked run
-  /aw stop <run>                        stop a run
-  /aw prune [--keep N] [--older-than DAYS] [--yes]
-  /aw notices list | acknowledge <run> --state <sha256> --reason <text> | clear <run>
-
-Run options: ${RUN_OPTIONS}
-Capability degradations are recorded without questions. With a Pi UI, a declared execution profile is chosen in a dialog; without one the default is used and choices are listed. Runs launched here show their progress in the status line and report back into this session when they finish or need action.
-Agent tools: ${AW_TOOL_NAMES.join(", ")}. /aw help <action> shows the agent-workflow help of one action.
-
-Dashboard:
-  /aw dashboard [<run-id-or-prefix>]                   open the local web dashboard in your browser (starts it when needed; never prints the token)`;
+  /aw list                        List workflows
+  /aw status [run]                Show runs or one run
+  /aw dashboard [run]             Open the dashboard
+  /aw run <workflow> "<task>"     Start a named workflow
+  /aw dynamic "<task>"            Start without a workflow spec
+  /aw auto "<task>"               Choose and start a workflow
+  /aw stop <run>                  Stop a run
+  /aw resume <run>                Continue a run`;
 
 /** `/aw` usage texts: "Usage: /aw …"; no `--json` (CLI only). */
 const PI_SYNTAX: CommandSyntax = {
@@ -123,19 +69,6 @@ function only(positionals: string[], count: number, usage: string): string[] {
 	return positionals;
 }
 
-/** `/aw help [action]`: the Pi command list, or the shared help of one action. */
-function helpText(deps: PiHostDeps, topic: string | undefined): string {
-	if (topic === undefined) return AW_HELP;
-	if (
-		!(AW_ACTIONS as readonly string[]).includes(topic) ||
-		!COMMAND_HELP[topic]
-	)
-		throw new HostUsageError(
-			`Unknown /${AW_COMMAND} action "${topic}". Try /${AW_COMMAND} help.`,
-		);
-	return `${deps.api.helpAction(topic).text.replaceAll("agent-workflow ", `/${AW_COMMAND} `)}\n\nIn Pi: --json and --timeout on run/resume are CLI-only; /${AW_COMMAND} run returns once the run is launched; /${AW_COMMAND} status <run> checks progress.`;
-}
-
 type Dispatched =
 	| (HostResult<unknown> & { note?: string | undefined })
 	| { text: string };
@@ -146,12 +79,9 @@ async function dispatch(
 	ctx: PiExtensionContext,
 ): Promise<Dispatched> {
 	const tokens = tokenizeWorkflowArgs(args).map((token) => token.text);
-	const [action = "help", ...rest] = tokens;
-	if (action === "help" || action === "--help" || action === "-h") {
-		if (rest.length > 1)
-			throw new HostUsageError(`Usage: /${AW_COMMAND} help [<action>]`);
-		return { text: helpText(deps, rest[0]) };
-	}
+	const [action, ...rest] = tokens;
+	if (action === undefined || action === "--help" || action === "-h")
+		return { text: AW_HELP };
 	const api = deps.api;
 	const host = () => hostContext(deps, ctx);
 	switch (action) {
@@ -160,58 +90,6 @@ async function dispatch(
 			const request = listRequest(rest, PI_SYNTAX);
 			return api.listWorkflowsAction(host(), request);
 		}
-		case "validate":
-		case "roles": {
-			const request = workflowRefRequest(action, rest, PI_SYNTAX);
-			return action === "validate"
-				? api.validateWorkflowAction(host(), request)
-				: api.workflowRolesAction(host(), request);
-		}
-		case "check": {
-			// The launch preflight only: `/aw run` options, task optional, no run.
-			const parsed = parseWorkflowRunArgs(
-				args.trim().replace(/^check(?:\s+|$)/iu, ""),
-			);
-			if (!parsed.specPath)
-				throw new HostUsageError(
-					`Usage: /${AW_COMMAND} check <workflow-name-or-path> ["<task>"] [options]`,
-				);
-			const { detach: _detach, ...request } = launchRequest({
-				...parsed,
-				task: parsed.task || "preflight check",
-			});
-			return api.checkWorkflowAction(
-				hostContext(deps, ctx, { executor: parsed.executor }),
-				{ workflow: parsed.specPath, ...request },
-			);
-		}
-		case "agents":
-			agentsRequest(rest, PI_SYNTAX);
-			return api.listAgentsAction(host());
-		case "profile":
-			// WP34: `/aw profile` alone opens the picker in the TUI (the text operations stay).
-			if (rest.length === 0 && boardAvailable(ctx)) {
-				const picked = await runProfilePicker(
-					piProfilePickerUi(ctx),
-					api,
-					host(),
-				);
-				return {
-					text:
-						picked.status === "saved"
-							? picked.text
-							: "Profile picker closed; nothing saved.",
-				};
-			}
-			// WP31: `/aw profile workflow …` manages saved per-workflow preferences.
-			if (rest[0] === "workflow") {
-				const request = workflowPreferenceRequest(rest.slice(1));
-				return api.workflowPreferenceAction(host(), request);
-			}
-			{
-				const request = profileRequest(rest, PI_SYNTAX);
-				return api.profileAction(host(), request);
-			}
 		case "run": {
 			const parsed = parseWorkflowRunArgs(args);
 			if (!parsed.specPath)
@@ -329,18 +207,6 @@ async function dispatch(
 			const request = statusRequest(rest, PI_SYNTAX);
 			return api.statusAction(host(), request);
 		}
-		case "show": {
-			const request = showRequest(rest, PI_SYNTAX);
-			return api.showAction(host(), request);
-		}
-		case "inspect": {
-			const request = inspectRequest(rest, PI_SYNTAX);
-			return api.inspectAction(host(), request);
-		}
-		case "logs": {
-			const request = logsCommandRequest(rest, PI_SYNTAX);
-			return api.logsAction(host(), request);
-		}
 		case "resume": {
 			const parsed = parseCommandArgs(rest, { flags: ["--detach"] });
 			const [runId] = only(
@@ -350,6 +216,7 @@ async function dispatch(
 			);
 			return api.resumeAction(host(), {
 				runId: runId!,
+				recoverRunning: true,
 				...(parsed.flags.has("--detach") ? { detach: true } : {}),
 			});
 		}
@@ -357,10 +224,6 @@ async function dispatch(
 			const request = stopRequest(rest, PI_SYNTAX);
 			return api.stopAction(host(), request);
 		}
-		case "prune":
-			return api.pruneAction(host(), { argv: rest });
-		case "notices":
-			return api.noticesAction(host(), { argv: rest });
 		case "dashboard": {
 			// WP43b: open the local web dashboard from Pi. Pi is a local TUI, so opening the browser
 			// is the right move (like `agent-workflow dashboard --open`); the one-time URL goes to the
@@ -393,7 +256,7 @@ async function dispatch(
 		}
 		default:
 			throw new HostUsageError(
-				`Unknown /${AW_COMMAND} action "${action}". Try /${AW_COMMAND} help.`,
+				`Unknown /${AW_COMMAND} action "${action}". Use /${AW_COMMAND} --help.`,
 			);
 	}
 }
@@ -542,7 +405,7 @@ export async function trackLaunched(
 }
 
 /** Actions whose first argument is a workflow name (completed from the discovered catalog). */
-const WORKFLOW_NAME_ACTIONS = ["run", "validate", "check", "roles", "show"];
+const WORKFLOW_NAME_ACTIONS = ["run"];
 
 export function awArgumentCompletions(
 	prefix: string,

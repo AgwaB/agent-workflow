@@ -108,7 +108,12 @@ test("probe: a web tool turned off is unavailable with its fix, and webTools dro
 	]);
 	assert.match(
 		probe.unavailableTools.fetch_content,
-		/does not register fetch_content: its configuration turns it off \(`tools\.fetchContent\.enabled` in .*web-search\.json\)\. Turn it on with `agent-workflow doctor --fix`/,
+		/does not register fetch_content: its configuration turns it off \(`tools\.fetchContent\.enabled` in .*web-search\.json\)/,
+	);
+	assert.match(probe.unavailableTools.fetch_content, /Enable it in that file/);
+	assert.doesNotMatch(
+		probe.unavailableTools.fetch_content,
+		/agent-workflow doctor/,
 	);
 	assert.equal(probe.capabilities.webTools.detail, "search");
 	assert.match(probe.capabilities.webTools.warning, /fetch_content/);

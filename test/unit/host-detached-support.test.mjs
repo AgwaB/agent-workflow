@@ -3,7 +3,14 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, watchFile, unwatchFile } from "node:fs";
-import { mkdir, mkdtemp, readFile, utimes, writeFile } from "node:fs/promises";
+import {
+	mkdir,
+	mkdtemp,
+	readFile,
+	rm,
+	utimes,
+	writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
@@ -313,6 +320,21 @@ for (const command of ["run", "resume", "blocked run"]) {
 		assert.equal(data.status, blocked ? "blocked" : "running");
 		assert.equal(data.taskSummary.pending, 1);
 		assert.equal(data.detached.pid, helperPid);
+		if (command === "run") {
+			const again = await f.launch(["resume", data.runId, "--detach", "--json"])
+				.result;
+			assert.equal(again.code, 0, again.stdout + again.stderr);
+			const repeated = JSON.parse(again.stdout).data;
+			assert.deepEqual(repeated.resetTaskIds, []);
+			assert.equal(
+				repeated.detached,
+				undefined,
+				"a live lease must prevent a competing supervisor",
+			);
+			assert.equal(await f.helperPid(), helperPid);
+			const active = await f.launch(["status", data.runId, "--json"]).result;
+			assert.equal(JSON.parse(active.stdout).data.run.live, true);
+		}
 		if (blocked) {
 			const snapshot = await f.launch(["status", data.runId, "--json"]).result;
 			assert.equal(JSON.parse(snapshot.stdout).data.run.live, true);
@@ -354,14 +376,8 @@ test("foreground run still executes and waits for the support stage in the launc
 	assert.equal(JSON.parse(stdout).data.status, "completed");
 });
 
-for (const command of [
-	"run",
-	"run with loop",
-	"resume",
-	"blocked with pending",
-]) {
-	test(`${command}: supervise recovers a publication whose launcher dies before spawn`, async (t) => {
-		const blocked = command === "blocked with pending";
+for (const command of ["run", "run with loop", "resume"]) {
+	test(`${command}: resume recovers a still-running publication whose launcher dies before spawn`, async (t) => {
 		const f = await fixture(
 			t,
 			command === "run with loop"
@@ -381,9 +397,7 @@ for (const command of [
 							},
 						],
 					}
-				: blocked
-					? { stages: [approval, independentSupport] }
-					: {},
+				: {},
 		);
 		let args = f.runArgs;
 		if (command === "resume") {
@@ -416,57 +430,111 @@ for (const command of [
 			AW_STATUS_CLOCK_OFFSET: "60000",
 		}).result;
 		assert.match(status.stdout, /no live driver/);
-		if (blocked) {
-			const list = await f.launch(["status"], {
-				AW_STATUS_CLOCK_OFFSET: "60000",
-			}).result;
-			assert.match(list.stdout, /no live driver/);
-		}
-		const supervisor = f.launch(["supervise", runId]);
-		assert.equal(await f.helperPid(), supervisor.pid);
+		const published = JSON.parse(await readFile(join(dir, "run.json"), "utf8"));
+		assert.equal(
+			published.status,
+			"running",
+			"only orphaned still-running runs use recovery",
+		);
+		const recovery = await f.launch(["resume", runId, "--detach", "--json"])
+			.result;
+		assert.equal(recovery.code, 0, recovery.stderr + recovery.stdout);
+		const data = JSON.parse(recovery.stdout).data;
+		assert.equal(data.runId, runId);
+		assert.deepEqual(
+			data.resetTaskIds,
+			[],
+			"recovering a publication must not reset or replay tasks",
+		);
+		assert.ok(data.detached, recovery.stdout);
+		assert.equal(await f.helperPid(), data.detached.pid);
+		const continued = JSON.parse(await readFile(join(dir, "run.json"), "utf8"));
+		assert.equal(continued.createdAt, published.createdAt);
+		assert.deepEqual(
+			continued.tasks.map((task) => task.taskId),
+			published.tasks.map((task) => task.taskId),
+		);
 		await f.release();
-		const result = await supervisor.result;
-		assert.equal(result.code, blocked ? 1 : 0, result.stderr + result.stdout);
 		assert.match(
-			result.stdout,
-			new RegExp(`done: ${runId} ${blocked ? "blocked" : "completed"}`),
+			await supervisorLog(t, data.detached.logPath),
+			new RegExp(`done: ${runId} completed`),
 		);
 		const final = await f.launch(["status", runId, "--json"]).result;
 		assert.equal(final.code, 0, final.stderr);
 		const { run } = JSON.parse(final.stdout).data;
 		assert.equal(run.runId, runId);
-		assert.equal(run.status, blocked ? "blocked" : "completed");
-		if (blocked) {
-			const run = JSON.parse(await readFile(join(dir, "run.json"), "utf8"));
-			assert.deepEqual(
-				run.tasks.map(({ status, statusDetail }) => [status, statusDetail]),
-				[
-					["blocked", "pending_approval"],
-					["completed", "support_completed"],
-				],
-			);
-			const settled = await f.launch(["status", runId], {
-				AW_STATUS_CLOCK_OFFSET: "60000",
-			}).result;
-			assert.doesNotMatch(settled.stdout, /no live driver/);
-		}
+		assert.equal(run.status, "completed");
 	});
 }
 
-for (const host of ["cli", "pi"]) {
-	test(`${host}: a spawn failure reports a working supervise hint for the published run`, async (t) => {
+test("retained supervisor API can drive a blocked publication without resetting its approval", async (t) => {
+	const f = await fixture(t, { stages: [approval, independentSupport] });
+	const launcher = f.launch([...f.runArgs, "--detach"], {
+		AW_PUBLICATION_HOOK: "pause",
+	});
+	const { lockFile, stdout, stderr } = await launcher.result;
+	assert.ok(lockFile, `${stdout ?? ""}${stderr ?? ""}`);
+	const dir = dirname(lockFile);
+	const runId = basename(dir);
+	assert.deepEqual(await launcher.kill(), [null, "SIGKILL"]);
+	await utimes(lockFile, new Date(0), new Date(0));
+	assert.equal(f.helperStarted(), false);
+	const status = await f.launch(["status", runId], {
+		AW_STATUS_CLOCK_OFFSET: "60000",
+	}).result;
+	assert.match(status.stdout, /no live driver/);
+	const list = await f.launch(["status"], { AW_STATUS_CLOCK_OFFSET: "60000" })
+		.result;
+	assert.match(list.stdout, /no live driver/);
+	const published = JSON.parse(await readFile(join(dir, "run.json"), "utf8"));
+	assert.equal(published.status, "blocked");
+	// Public resume's orphan-recovery path is only for still-running runs. Preserve the
+	// blocked/pending scheduler coverage via the retained typed API, not a hidden CLI alias.
+	const { superviseAction } = await import(host.href);
+	const driving = superviseAction(
+		{ cwd: f.cwd },
+		{ runId, pollMs: 250, maxRuntimeMs: 20_000, signal: t.signal },
+	);
+	assert.equal(await f.helperPid(), process.pid);
+	await f.release();
+	const result = await driving;
+	assert.equal(result.data.result, "blocked", result.text);
+	const run = JSON.parse(await readFile(join(dir, "run.json"), "utf8"));
+	assert.deepEqual(
+		run.tasks.map(({ status, statusDetail }) => [status, statusDetail]),
+		[
+			["blocked", "pending_approval"],
+			["completed", "support_completed"],
+		],
+	);
+	const settled = await f.launch(["status", runId], {
+		AW_STATUS_CLOCK_OFFSET: "60000",
+	}).result;
+	assert.doesNotMatch(settled.stdout, /no live driver/);
+});
+
+for (const [host, detach] of [
+	["cli", true],
+	["pi", true],
+	["cli", false],
+]) {
+	test(`${host}: recover a published run after spawn failure (${detach ? "detached" : "foreground"})`, async (t) => {
 		const f = await fixture(t, {
 			stages: [model("collect", { readOnly: true })],
 		});
-		const { code, stdout } = await f.launch([...f.runArgs, "--detach"], {
+		const failedLauncher = f.launch([...f.runArgs, "--detach"], {
 			AW_PUBLICATION_HOOK: "break-log",
 			...(host === "pi" ? { AW_DIRECT_HOST: "1", AW_HOST_ID: "pi" } : {}),
-		}).result;
+		});
+		const { code, stdout } = await failedLauncher.result;
+		await failedLauncher.kill(); // The IPC fixture deliberately keeps the process alive until stopped.
 		assert.equal(code, 1);
 		const { data } = JSON.parse(stdout);
 		assert.match(data.detachError, /Could not start detached supervisor/);
 		assert.ok(
-			data.detachError.includes(`agent-workflow supervise ${data.runId}`),
+			data.detachError.includes(
+				`${host === "pi" ? "/aw" : "agent-workflow"} resume ${data.runId}`,
+			),
 			data.detachError,
 		);
 		assert.doesNotMatch(
@@ -474,8 +542,30 @@ for (const host of ["cli", "pi"]) {
 			/agent-workflow wait\b|\/aw (?:wait|supervise)\b/,
 		);
 		assert.equal(data.detached, undefined);
-		const supervised = await f.launch(["supervise", data.runId]).result;
-		assert.equal(supervised.code, 0, supervised.stderr);
+		// Repair only the deliberately broken fixture log destination before retrying.
+		const { workflowRunDir } = await import(store.href);
+		await rm(join(workflowRunDir(f.cwd, data.runId), "supervise.log"), {
+			recursive: true,
+		});
+		const supervised = await f.launch([
+			"resume",
+			data.runId,
+			...(detach ? ["--detach"] : []),
+			"--json",
+		]).result;
+		assert.equal(supervised.code, 0, supervised.stdout + supervised.stderr);
+		const recovered = JSON.parse(supervised.stdout).data;
+		assert.deepEqual(recovered.resetTaskIds, []);
+		if (detach) {
+			assert.ok(recovered.detached, supervised.stdout);
+			assert.match(
+				await supervisorLog(t, recovered.detached.logPath),
+				new RegExp(`done: ${data.runId} completed`),
+			);
+		} else {
+			assert.equal(recovered.detached, undefined);
+			assert.equal(recovered.wait.status, "completed");
+		}
 		const final = await f.launch(["status", data.runId, "--json"]).result;
 		assert.equal(JSON.parse(final.stdout).data.run.status, "completed");
 	});

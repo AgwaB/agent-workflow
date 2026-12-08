@@ -1,6 +1,6 @@
 // test-tier: integration
 import { stateDir } from "../helpers/state-dir.mjs";
-// `agent-workflow check` (2026-10-30, owner): the launch preflight without the launch, and the short
+// The retained checkWorkflowAction host API: the launch preflight without the launch, and the short
 // preflight text a launch prints. Fixture executor only; no model or agent-CLI calls.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -15,7 +15,6 @@ import {
 	runWorkflowAction,
 	waitAction,
 } from "../../dist/hosts/api.js";
-import { runAgentWorkflowCli } from "../../dist/hosts/cli/index.js";
 import { compactCapabilityText } from "../../dist/hosts/launch.js";
 import { workflowFixtureDescriptor } from "../helpers/workflow-executor-fixture.mjs";
 
@@ -257,7 +256,7 @@ test("check: a pinned executor is named, and the other installed executors that 
 		new RegExp(`checked on ${executor} only; ${refusing} would refuse`),
 	);
 	assert.match(hints[0], /toolAllowlist\.fine/);
-	assert.match(hints[0], new RegExp(`check wfpin.json --executor ${refusing}`));
+	assert.match(hints[0], /preflight that executor for details/);
 	assert.deepEqual(
 		checked.data.wouldRefuse.map((entry) => entry.executor),
 		[refusing],
@@ -292,32 +291,6 @@ test("check: no hint when no other executor refuses, with an explicit --executor
 		executor,
 	});
 	assert.doesNotMatch(plain.text, /Hint:|pinned by/);
-});
-
-test("check CLI: exit 0 and the short check; unknown workflow is a usage error", async (t) => {
-	const { ctx, executor } = await project(t);
-	let out = "";
-	let err = "";
-	const io = {
-		cwd: ctx.cwd,
-		env: ctx.env,
-		isTTY: false,
-		stdout: (text) => {
-			out += text;
-		},
-		stderr: (text) => {
-			err += text;
-		},
-	};
-	assert.equal(
-		await runAgentWorkflowCli(["check", "wf.json", "--executor", executor], io),
-		0,
-		err,
-	);
-	assert.match(out, /^Preflight passed: check-fixture/);
-	out = "";
-	assert.notEqual(await runAgentWorkflowCli(["check"], io), 0);
-	assert.match(err, /Usage: agent-workflow check <workflow>/);
 });
 
 test("the launch's capability text is short: each warning once, with the stages it affects", () => {
@@ -398,7 +371,7 @@ test("compactCapabilityText lists every counted degradation, including entries w
 	);
 });
 
-test("check edge cases: its own action name; no dashboard even when auto-start is on; --detach starts nothing; allowed for workers", async (t) => {
+test("check edge cases: its own action name; no dashboard even when auto-start is on; starts nothing; allowed for workers", async (t) => {
 	const { ctx, executor, effects } = await project(t);
 	const autostart = { ...ctx, env: { ...ctx.env } };
 	delete autostart.env.AGENT_WORKFLOW_DASHBOARD_AUTOSTART;
@@ -414,33 +387,6 @@ test("check edge cases: its own action name; no dashboard even when auto-start i
 		false,
 		"a preflight starts no dashboard",
 	);
-	// Launch-only flags are accepted and do nothing (no detached supervisor, no run).
-	const out = [];
-	assert.equal(
-		await runAgentWorkflowCli(
-			[
-				"check",
-				"wf.json",
-				"--executor",
-				executor,
-				"--detach",
-				"--force-new",
-				"--json",
-			],
-			{
-				cwd: ctx.cwd,
-				env: autostart.env,
-				stdout: (text) => out.push(text),
-				stderr: () => {},
-				isTTY: false,
-			},
-		),
-		0,
-	);
-	const json = JSON.parse(out.join(""));
-	assert.equal(json.action, "check");
-	assert.equal(json.data.detached, undefined);
-	assert.equal(json.data.runId, undefined);
 	// A worker process may check (it may validate too): same answer, still nothing launched.
 	const worker = await checkWorkflowAction(
 		{ ...ctx, env: { ...ctx.env, AGENT_WORKFLOW_ROLE: "worker" } },
@@ -455,39 +401,4 @@ test("check edge cases: its own action name; no dashboard even when auto-start i
 			),
 		false,
 	);
-});
-
-test("check: every option its help lists is accepted (help named --preset/--role, which no launch command parses)", async (t) => {
-	const { ctx, executor } = await project(t);
-	const { COMMAND_HELP } = await import("../../dist/hosts/help.js");
-	const usage = COMMAND_HELP.check.slice(0, COMMAND_HELP.check.indexOf("\n\n"));
-	const options = [...usage.matchAll(/\[(--[a-z-]+)(?: ([^\]]+))?\]/g)].map(
-		([, flag, value]) => ({ flag, value }),
-	);
-	assert.ok(options.length >= 5, usage);
-	const sample = {
-		"--executor": executor,
-		"--profile": "codex",
-		"--model": "fixture-model",
-		"--effort": "medium",
-		"--permission-mode": "free",
-	};
-	let err = "";
-	const io = {
-		cwd: ctx.cwd,
-		env: ctx.env,
-		isTTY: false,
-		stdout: () => {},
-		stderr: (text) => {
-			err += text;
-		},
-	};
-	for (const { flag, value } of options) {
-		err = "";
-		const args = ["check", "wf.json", "--executor", executor];
-		if (flag !== "--executor")
-			args.push(flag, ...(value ? [sample[flag] ?? "x"] : []));
-		await runAgentWorkflowCli(args, io);
-		assert.doesNotMatch(err, /Unknown option/, `${flag}: ${err}`);
-	}
 });

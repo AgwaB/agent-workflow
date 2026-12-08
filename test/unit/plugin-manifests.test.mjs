@@ -5,7 +5,7 @@ import { stateDir } from "../helpers/state-dir.mjs";
 // package.json, the exact npx pin, the per-host `--host` value, the absence of manifests that would
 // register the server a second time or with the wrong working directory, and that both
 // marketplaces resolve to the plugin directory. docs/hosts.md#claude-code-and-codex.
-// WP36: the Claude Code manifest's inline UserPromptSubmit hook runs `agent-workflow notify-check`
+// WP36: the Claude Code manifest's inline UserPromptSubmit hook runs `node src/hosts/cli/service.mjs notify-check`
 // from the same pinned package (guarded by the project's run directory, always exit 0); Codex has no
 // plugin hook (host UX investigation record).
 import assert from "node:assert/strict";
@@ -118,21 +118,31 @@ test("WP36: Claude keeps the notify-check hook; Codex still ships no completion-
 	assert.equal(hook.timeout, plugins.NOTIFY_HOOK_TIMEOUT_SEC);
 	assert.equal(
 		hook.command,
-		plugins.notifyHookCommand(
-			{
-				command: "npx",
-				args: ["-y", `--package=${pkg.name}@${pkg.version}`, "agent-workflow"],
-			},
-			"claude-code",
-		),
+		plugins.notifyHookCommand(plugins.npxCliLaunch(pkg.version), "claude-code"),
 	);
-	assert.ok(
-		hook.command.includes(
-			`npx -y --package=${pkg.name}@${pkg.version} agent-workflow notify-check --host claude-code`,
-		),
+	assert.match(hook.command, /service\.mjs/);
+	assert.match(hook.command, /notify-check --host claude-code/);
+	assert.doesNotMatch(
 		hook.command,
+		/agent-workflow (?:notify-check|host-command)/,
 	);
+	assert.deepEqual(Object.keys(pkg.bin).sort(), [
+		"agent-workflow",
+		"agent-workflow-mcp",
+	]);
 	assert.equal(pkg.bin["agent-workflow"], "src/hosts/cli/cli.mjs");
+	for (const manifest of [claude, codex]) {
+		const hooks = manifest === claude ? manifest.hooks : manifest.hooks.hooks;
+		for (const group of Object.values(hooks).flat())
+			for (const entry of group.hooks) {
+				assert.match(entry.command, /service\.mjs|codex-host-command\.sh/);
+				assert.doesNotMatch(
+					entry.command,
+					/agent-workflow (?:notify-check|host-command)/,
+				);
+			}
+	}
+
 	// Phase 4 adds command handling, not next-prompt completion polling, to Codex.
 	assert.equal(
 		codex.hooks.hooks.UserPromptSubmit.flatMap((group) => group.hooks).find(
@@ -354,7 +364,10 @@ test("install docs pin the package version", () => {
 			if (version !== "<package") assert.equal(version, pkg.version, path);
 		}
 	}
-	assert.ok(count >= 5);
+	assert.ok(
+		count > 0,
+		"at least one documented install command pins the package",
+	);
 });
 
 test("the plugin is not part of the npm package", () => {

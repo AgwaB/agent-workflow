@@ -41,7 +41,8 @@ say the same.
 `default`/`clear-default`, `workflow_notices` `acknowledge`/`clear`, and changing
 `workflow_project_settings` operations show the user a confirmation dialog first (MCP elicitation). Call them only when the user asked for that change. If the user
 declines, nothing changes: do not retry. If the host cannot show the dialog, the tool refuses and
-names the terminal command; give that command to the user instead of trying another way.
+explain the refusal and ask them to use a client supporting confirmation dialogs (or the
+dashboard where that operation exists). Do not invoke removed CLI commands or bypass consent.
 
 Hosts prefix the names: with the Claude Code plugin they appear as
 `mcp__plugin_agent-workflow_agent-workflow__<tool>`, with `claude mcp add agent-workflow` as
@@ -75,12 +76,11 @@ Use whichever form your tool list shows.
    If it is still running when you stop waiting (for example a long rate-limit backoff: the wait
    result then has `nextRetry` with the retry time and reason), tell the user the `runId`, what the
    run is waiting for (the retry time and reason, or its running tasks), that they can ask you
-   again later for the result, and that they can follow it live in a terminal with
-   `agent-workflow watch <runId>` (in Claude Code, `agent-workflow statusline` as the `statusLine`
-   command shows active runs). A line containing `agent-workflow: workflow … finished — …` in a
+   again later for the result, and that they can follow it live using the dashboard link or check
+   `agent-workflow status <runId>` in a terminal. A line containing `agent-workflow: workflow … finished — …` in a
    later turn's context (Claude Code prefixes it, for example `UserPromptSubmit hook success: `)
-   comes from the completion check (`agent-workflow notify-check`, run by the Claude Code plugin's
-   prompt hook): tell the user, with the verdict and report path it names. A block headed
+   comes from the private completion check run by the Claude Code plugin's
+   prompt hook: tell the user, with the verdict and report path it names. A block headed
    `Unfinished agent-workflow run(s) in this project:` from the same hook lists failed or
    interrupted runs the user has not dismissed: before answering their message, tell them in one
    or two lines which runs and that you can inspect, resume or dismiss them; act only when asked
@@ -134,7 +134,10 @@ the user asks).
 
 ## Without the MCP tools
 
-The same operations exist in the CLI (`agent-workflow list|run|dynamic|auto|wait|status|inspect|logs|stop|
-validate|resume|show|roles|agents|notices|doctor|prune|profile|project-settings|supervise`). If the CLI is not
-installed, run it through npx:
-`npx -y --package=@agwab/agent-workflow agent-workflow <command>`.
+The CLI has eight named commands: `list`, `status`, `dashboard`, `run`, `dynamic`,
+`auto`, `stop`, and `resume`. `--help` and `--version` are flags.
+
+Use the dashboard for live inspection, results, logs and its settings/cleanup controls. Richer
+MCP operations are not all CLI actions; do not invent CLI equivalents. The exported host API
+(`@agwab/agent-workflow/hosts/api`) retains programmatic handlers where an SDK integration is
+appropriate. Never bypass an MCP confirmation refusal through an SDK call.

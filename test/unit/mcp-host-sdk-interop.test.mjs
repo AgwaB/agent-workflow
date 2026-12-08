@@ -306,7 +306,11 @@ test("WP28 official SDK client: confirmed profile changes (accept, decline, no e
 	assert.equal(refused.isError, true);
 	assert.match(
 		refused.content[0].text,
-		/does not support confirmation dialogs[\s\S]*agent-workflow profile delete fast/,
+		/does not support confirmation dialogs \(elicitation\)\. Use a client that supports confirmation\./,
+	);
+	assert.doesNotMatch(
+		refused.content[0].text,
+		/agent-workflow (dashboard|profile)\b/,
 	);
 	const kept = await call(headless.client, "workflow_profile", {});
 	assert.equal(kept.structuredContent.data.profiles.length, 1);

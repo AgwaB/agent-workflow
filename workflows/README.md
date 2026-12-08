@@ -6,13 +6,14 @@ Run them from the project root by exact workflow name with the `agent-workflow` 
 
 ```sh
 agent-workflow list
-agent-workflow show deep-research
-agent-workflow validate deep-research
 agent-workflow run deep-research "Research the current project architecture and verify the key claims." --input depth=max
 agent-workflow run deep-research "Compare the two storage designs." --profile high --executor claude
 ```
 
-In Pi: `/aw list`, `/aw show deep-research`, `/aw validate deep-research`, `/aw run deep-research "<task>" --input depth=max`, then `/aw dashboard <run>`.
+In Pi: `/aw list`, `/aw run deep-research "<task>" --input depth=max`, then `/aw dashboard <run>`.
+Inspect or validate the resolved spec with MCP `workflow_show {ref: "deep-research"}` /
+`workflow_validate {workflow: "deep-research"}`, or SDK `showWorkflowSpecAction` /
+`validateWorkflowAction` from `@agwab/agent-workflow/hosts/api`.
 
 For spec-less direct dynamic execution, use `agent-workflow dynamic "<task>"` (Pi: `/aw dynamic "<task>"`); it does not select one of the bundled workflow specs below.
 
@@ -25,7 +26,7 @@ For spec-less direct dynamic execution, use `agent-workflow dynamic "<task>"` (P
 | `spec-review` | `scout` | Use when you want to check whether requirements, an API spec, or a contract are reflected in the implementation and tests. |
 | `impact-review` | `scout` | Use before merging or releasing a change to check affected areas, risks, missing tests, and missing docs. |
 
-All four bundled workflows declare semantic `profileRole` values for every model-backed stage (`planning`, `research-execution`, `synthesis`, `verification`, `final-judgment`). agent-workflow has no per-workflow role picker yet; choose the executor, model and effort with `--executor`, `--model`, `--effort` or a saved user profile (`agent-workflow profile set <name> …`, `/aw profile set <name> …`). The Pi host still honors a per-workflow preference saved under `$AGENT_WORKFLOW_HOME/workflow-profiles/v1/` when no profile is named; missing model/capability combinations and stale definitions block rather than silently substitute or clamp.
+All four bundled workflows declare semantic `profileRole` values for every model-backed stage (`planning`, `research-execution`, `synthesis`, `verification`, `final-judgment`). agent-workflow has no per-workflow role picker yet; choose the executor, model and effort with `--executor`, `--model`, `--effort` or a saved user profile (MCP `workflow_profile` with `op: "set"`, or SDK `profileAction`). The Pi host still honors a per-workflow preference saved under `$AGENT_WORKFLOW_HOME/workflow-profiles/v1/` when no profile is named; missing model/capability combinations and stale definitions block rather than silently substitute or clamp.
 
 Separately, `deep-research` declares workflow-owned `low`, `medium`, and `high` execution profiles and defaults to `medium`. With no saved user profile, interactive Pi launches (`/aw run`, `aw_run` with a UI) offer those declared profiles plus Base, and the CLI and headless launches use `medium`. `low` is an explicit faster/cheaper quality trade-off, `low` and `medium` use profile-only max-2 batching for compatible `verify-claims` items, and `high` spends more reasoning while retaining singleton verification. Pass `--profile <name>` to choose one explicitly. A saved user profile overlays model/effort on the `medium` default and therefore preserves its batching. Declared names are workflow-defined rather than reserved; see `docs/usage.md` for both profile layers and fallback guarantees.
 

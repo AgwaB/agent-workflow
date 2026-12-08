@@ -1,6 +1,6 @@
 // test-tier: integration
 import { stateDir } from "../helpers/state-dir.mjs";
-// New in agent-workflow (WP17): `agent-workflow doctor` (host API `doctorAction` and the CLI) and the
+// New in agent-workflow (WP17): the internal host API `doctorAction` and the
 // host identity plumbing (CLI → "cli", Pi host → "pi"). Fakes only: probes come from injected
 // probers or fixture descriptors registered in-process under the built-in ids; the unit runner's
 // fail-fast `pi`/`codex`/`claude` shims stand in for "nothing installed". No model calls.
@@ -276,7 +276,7 @@ test("doctorAction: host default, saved default profile, unsupported Node, unusa
 	assert.match(none.text, /No executor is usable\./);
 });
 
-test("doctorAction: Codex environment warnings are counts only; stale run-index entries get a prune hint", async () => {
+test("doctorAction: Codex environment warnings are counts only; stale run-index entries point to dashboard maintenance", async () => {
 	const { cwd, env, codexHome } = await project();
 	await writeFile(
 		join(codexHome, "rules", "default.rules"),
@@ -335,7 +335,8 @@ test("doctorAction: Codex environment warnings are counts only; stale run-index 
 		{ entries: 3, dangling: 2, prunable: 0, stale: 2 },
 	);
 	assert.match(result.text, /3 entries, 2 stale \(2 missing run\.json/);
-	assert.match(result.text, /run `agent-workflow prune` to preview/);
+	assert.match(result.text, /(?:dashboard|settings)/i);
+	assert.doesNotMatch(result.text, /`agent-workflow (?:doctor|prune)/);
 });
 
 test("doctorAction: an unwritable AGENT_WORKFLOW_HOME is reported", async (t) => {
@@ -361,39 +362,6 @@ test("doctorAction: an unwritable AGENT_WORKFLOW_HOME is reported", async (t) =>
 	} finally {
 		await chmod(locked, 0o700);
 	}
-});
-
-test("CLI doctor: exit 1 when nothing is usable (shimmed CLIs), --json shape, exit 0 with one usable executor", async () => {
-	const { cwd, env } = await project();
-	const none = capture(cwd, env);
-	assert.equal(await cli.runAgentWorkflowCli(["doctor"], none.io), 1);
-	assert.match(none.out(), /agent-workflow doctor \(host: cli\)/);
-	assert.match(none.out(), /pi\s+not usable\s+not installed/);
-	assert.match(none.out(), /claude\s+not usable\s+not installed/);
-	assert.match(none.out(), /codex\s+not usable\s+not installed/);
-	assert.match(none.out(), /antigravity\s+not usable/);
-	assert.match(none.out(), /No executor is usable/);
-
-	const json = capture(cwd, env);
-	assert.equal(await cli.runAgentWorkflowCli(["doctor", "--json"], json.io), 1);
-	const parsed = JSON.parse(json.out());
-	assert.equal(parsed.action, "doctor");
-	assert.equal(parsed.ok, false);
-	assert.equal(parsed.data.host, "cli");
-	assert.equal(parsed.data.defaultExecutor.id, null);
-	assert.equal(parsed.data.executors.length, 4);
-
-	const usage = capture(cwd, env);
-	assert.equal(await cli.runAgentWorkflowCli(["doctor", "extra"], usage.io), 2);
-
-	shadowBuiltins({ pi: NOT_INSTALLED, claude: NOT_INSTALLED, codex: READY });
-	const ok = capture(cwd, env);
-	assert.equal(await cli.runAgentWorkflowCli(["doctor"], ok.io), 0);
-	assert.match(ok.out(), /Default executor here: codex \(installed-default\)/);
-	assert.match(ok.out(), /OK: 1 of 4 executors usable\./);
-	const help = capture(cwd, env);
-	assert.equal(await cli.runAgentWorkflowCli(["help", "doctor"], help.io), 0);
-	assert.match(help.out(), /Usage: agent-workflow doctor/);
 });
 
 test("CLI run without an executor: nothing usable is refused before any run record, with fix commands", async () => {

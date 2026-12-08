@@ -14,7 +14,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { resolveWorkflowRef } from "../../dist/core/workflow-specs.js";
-import { COMMAND_HELP } from "../../dist/hosts/help.js";
+import { COMMAND_HELP, PUBLIC_COMMANDS } from "../../dist/hosts/help.js";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const readRoot = (path) => readFile(join(root, path), "utf8");
@@ -106,7 +106,7 @@ test("public command and troubleshooting docs mirror runtime help", async () => 
 		cli.indexOf("## Commands"),
 		cli.indexOf("## Launch options"),
 	);
-	for (const command of Object.keys(COMMAND_HELP)) {
+	for (const command of PUBLIC_COMMANDS) {
 		assert.match(
 			help,
 			new RegExp(`Usage: agent-workflow ${escapeRegExp(command)}\\b`),
@@ -129,7 +129,7 @@ test("public command and troubleshooting docs mirror runtime help", async () => 
 		);
 	for (const movedDetail of [
 		/## Troubleshooting/,
-		/inspect <run> --failures --results/,
+		/workflow_inspect/,
 		/explicit speed\/cost-for-quality trade-off/,
 		/required_reads_missing_exhausted/,
 	]) {

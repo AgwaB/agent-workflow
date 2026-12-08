@@ -152,7 +152,14 @@ test("dashboard (default, WP43d) prints a plain URL that opens without sign-in",
 test("dashboard is listed in general and command help", async () => {
 	assert.match(GENERAL_HELP, /dashboard/);
 	assert.match(COMMAND_HELP.dashboard, /--port/);
-	assert.equal((await invoke(["dashboard", "--help"])).code, 0);
+	for (const flag of ["--help", "-h"]) {
+		const help = await invoke(["dashboard", flag]);
+		assert.equal(help.code, 0);
+		assert.match(help.stdout, /Usage: agent-workflow dashboard/);
+	}
+	const positional = await invoke(["help", "dashboard"]);
+	assert.equal(positional.code, 2);
+	assert.match(positional.stderr, /Unknown command "help"/);
 });
 
 test("real CLI closes cleanly on SIGTERM and exits 0", {

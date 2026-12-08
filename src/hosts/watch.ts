@@ -198,7 +198,7 @@ export function renderRunView(
 	if (run.status === "running" && !view.live)
 		lines.push(
 			s.yellow(
-				`⚠ No live supervisor is driving this run. Start one with: agent-workflow supervise ${run.runId}`,
+				`⚠ No live supervisor is driving this run. Start one with: agent-workflow resume ${run.runId}`,
 			),
 		);
 	lines.push(

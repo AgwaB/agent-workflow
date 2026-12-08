@@ -1,7 +1,6 @@
 // test-tier: integration
 import { stateDir } from "../helpers/state-dir.mjs";
-// New in agent-workflow (WP16): the `logs` host action (`logsAction`, `agent-workflow logs`,
-// `/aw logs`): a bounded tail of task output, stderr and the latest attempt's executor events, with
+// The retained `logsAction` host API provides a bounded tail of task output, stderr and the latest attempt's executor events, with
 // shared redaction (credential assignments, bearer tokens, home paths, values of sensitive host env
 // variables). Runs use the workflow executor fixture (no model or agent-CLI calls).
 import assert from "node:assert/strict";
@@ -18,12 +17,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 
-import { fakeCtx, fakePi } from "../helpers/pi-host-fake.mjs";
 import { workflowFixtureDescriptor } from "../helpers/workflow-executor-fixture.mjs";
 
 const api = await import("../../dist/hosts/api.js");
-const cli = await import("../../dist/hosts/cli/index.js");
-const ext = await import("../../dist/hosts/pi/extension.js");
 const core = await import("../../dist/core/index.js");
 const slots = await import("../../dist/core/launch-slots.js");
 
@@ -218,52 +214,4 @@ test("logs: line, line-length and total bounds; secrets are redacted", async () 
 		),
 		/not allowed when AGENT_WORKFLOW_ROLE=worker/,
 	);
-});
-
-test("CLI logs and /aw logs call the same handler", async () => {
-	const { cwd, env, runId } = await completedRun();
-	const out = [];
-	const err = [];
-	const io = {
-		cwd,
-		env,
-		stdout: (text) => out.push(text),
-		stderr: (text) => err.push(text),
-		isTTY: false,
-	};
-	assert.equal(
-		await cli.runAgentWorkflowCli(
-			["logs", runId, "--stream", "events", "--lines", "3", "--json"],
-			io,
-		),
-		0,
-		err.join(""),
-	);
-	const json = JSON.parse(out.join(""));
-	assert.equal(json.action, "logs");
-	assert.equal(json.data.tasks[0].streams[0].lines.length, 3);
-	out.length = 0;
-	assert.equal(
-		await cli.runAgentWorkflowCli(["logs", runId, "--stream", "bogus"], io),
-		2,
-	);
-	assert.equal(await cli.runAgentWorkflowCli(["logs"], io), 2);
-	out.length = 0;
-	assert.equal(await cli.runAgentWorkflowCli(["help", "logs"], io), 0);
-	assert.match(out.join(""), /Usage: agent-workflow logs <run-id-or-prefix>/);
-
-	const pi = fakePi();
-	ext.createAgentWorkflowPiExtension({ env })(pi);
-	const ctx = fakeCtx(cwd);
-	await pi.commands
-		.get("aw")
-		.handler(`logs ${runId} --stream events --lines 3`, ctx);
-	const note = ctx.notes.at(-1);
-	assert.equal(note.type, "info");
-	assert.match(note.message, /^Logs: wp16-logs \(completed\)/);
-	assert.match(note.message, /-- events: /);
-	await pi.commands.get("aw").handler("help logs", ctx);
-	assert.match(ctx.notes.at(-1).message, /Usage: \/aw logs <run-id-or-prefix>/);
-	await pi.commands.get("aw").handler("help", ctx);
-	assert.match(ctx.notes.at(-1).message, /\/aw logs <run>/);
 });

@@ -2,6 +2,7 @@
 import { stateDir } from "../helpers/state-dir.mjs";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { createHash } from "node:crypto";
 import {
 	link,
@@ -17,8 +18,6 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
 import {
 	readRunRecord,
 	setRunLeaseTestHooksForTests,
@@ -27,12 +26,13 @@ import {
 	executeWorkflowNoticesCommand as command,
 	parseWorkflowNoticesArgs,
 } from "../../dist/core/workflow-notices.js";
-import { COMMAND_HELP, noticesAction } from "../../dist/hosts/api.js";
+import { noticesAction, inspectAction } from "../../dist/hosts/api.js";
 
 const exec = promisify(execFile);
-const cli = fileURLToPath(
-	new URL("../../src/hosts/cli/cli.mjs", import.meta.url),
-);
+const noticesModule = new URL(
+	"../../dist/core/workflow-notices.js",
+	import.meta.url,
+).href;
 const sidecarName = "notice-acknowledgements.json";
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const env = { ...process.env, AGENT_WORKFLOW_ROLE: "supervisor" };
@@ -133,13 +133,11 @@ test("notices list/ack/clear preserve all original files and leave status/inspec
 		(await readRunRecord(cwd, "workflow_preserved")).status,
 		"failed",
 	);
-	const inspected = await exec(
-		process.execPath,
-		[cli, "inspect", "workflow_preserved", "--json"],
+	const inspected = await inspectAction(
 		{ cwd, env },
+		{ runId: "workflow_preserved" },
 	);
-	// agent-workflow CLI: --json prints {action, ok, outcome, data}; data.run is the record.
-	assert.equal(JSON.parse(inspected.stdout).data.run.status, "failed");
+	assert.equal(inspected.data.run.status, "failed");
 	await command(cwd, ["clear", "workflow_preserved"]);
 	assert.deepEqual((await list(cwd)).acknowledgements, []);
 	for (const [path, original] of Object.entries(before))
@@ -195,7 +193,7 @@ test("ineligible runs and prefixes cannot be acknowledged; stale and unrelated e
 	);
 });
 
-test("independent concurrent CLI acknowledgements keep every entry and leave run evidence untouched", async (t) => {
+test("independent concurrent process acknowledgements keep every entry and leave run evidence untouched", async (t) => {
 	const cwd = await project(t);
 	for (let index = 0; index < 8; index++)
 		await fixture(cwd, `workflow_concurrent_${index}`);
@@ -206,8 +204,9 @@ test("independent concurrent CLI acknowledgements keep every entry and leave run
 			exec(
 				process.execPath,
 				[
-					cli,
-					"notices",
+					"--input-type=module",
+					"--eval",
+					`import { executeWorkflowNoticesCommand } from ${JSON.stringify(noticesModule)}; await executeWorkflowNoticesCommand(process.cwd(), process.argv.slice(1));`,
 					"acknowledge",
 					run.runId,
 					"--state",
@@ -440,26 +439,16 @@ for (const change of ["sidecar", "run"]) {
 	});
 }
 
-// Changed: "slash/standalone commands share list, acknowledge, clear, errors and help registration"
-// now compares the agent-workflow CLI with the host API handler the Pi host calls (no Pi slash
-// handler here); help registration is the CLI command help; usage errors exit 2 (was 1).
-test("CLI and host API notices share list, acknowledge, clear, errors and help", async (t) => {
+test("host API notices retain list, acknowledge, clear and errors", async (t) => {
 	const cwd = await project(t);
 	await fixture(cwd, "workflow_parity");
-	assert.match(COMMAND_HELP.notices, /notices acknowledge <exact-run-id>/);
-	const cliList = await exec(
-		process.execPath,
-		[cli, "notices", "list", "--json"],
-		{ cwd, env },
-	);
 	const hostList = await noticesAction(
 		{ cwd, env },
 		{ argv: ["list", "--json"] },
 	);
 	assert.equal(hostList.outcome, "success");
-	assert.deepEqual(JSON.parse(hostList.text), JSON.parse(cliList.stdout));
-	assert.deepEqual(hostList.data, JSON.parse(cliList.stdout));
-	const state = JSON.parse(cliList.stdout).notices[0].sha256;
+	assert.deepEqual(hostList.data, await list(cwd));
+	const state = hostList.data.notices[0].sha256;
 	const acknowledged = await noticesAction(
 		{ cwd, env },
 		{
@@ -481,52 +470,27 @@ test("CLI and host API notices share list, acknowledge, clear, errors and help",
 	await assert.rejects(
 		noticesAction(
 			{ cwd, env },
-			{ argv: ["acknowledge", "workflow_parity", "--state", state] },
+			{
+				argv: ["acknowledge", "workflow_parity", "--state", state],
+			},
 		),
 		/Usage: notices/,
 	);
-	const cleared = await exec(
-		process.execPath,
-		[cli, "notices", "clear", "workflow_parity", "--json"],
+	const cleared = await noticesAction(
 		{ cwd, env },
+		{ argv: ["clear", "workflow_parity"] },
 	);
-	assert.equal(JSON.parse(cleared.stdout).notificationOnly, true);
-	await exec(
-		process.execPath,
-		[
-			cli,
-			"notices",
-			"acknowledge",
-			"workflow_parity",
-			"--state",
-			state,
-			"--reason",
-			"CLI parity reason",
-		],
-		{ cwd, env },
-	);
-	assert.equal(
-		(await noticesAction({ cwd, env }, { argv: ["clear", "workflow_parity"] }))
-			.outcome,
-		"success",
-	);
+	assert.equal(cleared.outcome, "success");
 	assert.deepEqual((await list(cwd)).acknowledgements, []);
 	await assert.rejects(
 		noticesAction({ cwd, env }, { argv: ["clear", "../escape"] }),
 		/Invalid workflow run id/,
 	);
 	await assert.rejects(
-		exec(process.execPath, [cli, "notices", "clear", "../escape"], {
-			cwd,
-			env,
-		}),
-		(error) => error.code === 2,
-	);
-	await assert.rejects(
-		exec(process.execPath, [cli, "notices", "list"], {
-			cwd,
-			env: { ...env, AGENT_WORKFLOW_ROLE: "worker" },
-		}),
+		noticesAction(
+			{ cwd, env: { ...env, AGENT_WORKFLOW_ROLE: "worker" } },
+			{ argv: ["list"] },
+		),
 		/not allowed/,
 	);
 	assert.equal(

@@ -1,10 +1,7 @@
 // test-tier: integration
 import { stateDir } from "../helpers/state-dir.mjs";
-// New in agent-workflow (WP36, owner decisions E1/E2): host UX for Claude Code and Codex without a
-// model call: `agent-workflow statusline` (Claude Code statusLine command), `agent-workflow watch`
-// (terminal live view) and `agent-workflow notify-check` (runs that finished since the last check,
-// each settled state once). Synthetic run records in temporary projects, plus one real
-// workflow run on the workflow executor fixture; no model or agent-CLI calls.
+// Retained progress/statusline/watch/notification helpers, called directly rather than exposed as
+// public CLI commands. Synthetic run records and fixture executors only; no model or agent-CLI calls.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -20,7 +17,6 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { fileURLToPath } from "node:url";
 
 const cli = await import("../../dist/hosts/cli/index.js");
 const api = await import("../../dist/hosts/api.js");
@@ -31,9 +27,6 @@ const notify = await import("../../dist/hosts/notify-check.js");
 const core = await import("../../dist/core/index.js");
 const slots = await import("../../dist/core/launch-slots.js");
 
-const BIN = fileURLToPath(
-	new URL("../../src/hosts/cli/cli.mjs", import.meta.url),
-);
 const NOW = Date.parse("2026-10-28T12:00:00.000Z");
 const minutesAgo = (minutes) => new Date(NOW - minutes * 60_000).toISOString();
 
@@ -150,30 +143,39 @@ function capture() {
 	return { out, write: (text) => out.push(text), text: () => out.join("") };
 }
 
-async function runCli(cwd, argv, extra = {}) {
+async function watchView(cwd, options = {}) {
 	const out = [];
-	const err = [];
-	const code = await cli.runAgentWorkflowCli(argv, {
+	const code = await watch.runWatch({
 		cwd,
-		env: process.env,
-		stdout: (text) => out.push(text),
-		stderr: (text) => err.push(text),
+		write: (text) => out.push(text),
 		isTTY: false,
 		now: () => NOW,
-		...extra,
+		...options,
 	});
-	return { code, out: out.join(""), err: err.join("") };
+	return { code, out: out.join("") };
 }
 
-/** The real bin in a fresh process; `stdin` text is piped and closed. */
-function runBin(cwd, argv, stdin) {
+/** Direct statusline module in a fresh process; no retired CLI command is dispatched. */
+function runStatuslineProcess(cwd, stdin) {
 	return new Promise((resolveRun) => {
 		const started = Date.now();
-		const child = spawn(process.execPath, [BIN, ...argv], {
-			cwd,
-			env: process.env,
-			stdio: ["pipe", "pipe", "pipe"],
-		});
+		const module = new URL(
+			"../../dist/hosts/cli/statusline.js",
+			import.meta.url,
+		);
+		const child = spawn(
+			process.execPath,
+			[
+				"--input-type=module",
+				"-e",
+				`import { statusLineMain } from ${JSON.stringify(module.href)}; process.exitCode = await statusLineMain();`,
+			],
+			{
+				cwd,
+				env: process.env,
+				stdio: ["pipe", "pipe", "pipe"],
+			},
+		);
 		let out = "";
 		let err = "";
 		child.stdout.on("data", (chunk) => {
@@ -214,10 +216,17 @@ test("statusline: empty when idle; the newest active run with progress, state, e
 		await statusline.statusLineText([cwd], NOW),
 		"aw: deep-review 1/3 running (no supervisor) 12m · +1 more",
 	);
-	const result = await runCli(cwd, ["statusline"]);
-	assert.equal(result.code, 0);
+	const shown = capture();
 	assert.equal(
-		result.out,
+		await statusline.runStatusLine({
+			cwd,
+			stdout: shown.write,
+			now: () => NOW,
+		}),
+		0,
+	);
+	assert.equal(
+		shown.text(),
 		"aw: deep-review 1/3 running (no supervisor) 12m · +1 more\n",
 	);
 });
@@ -311,12 +320,11 @@ test("statusline: reads Claude Code's stdin JSON (project_dir, current_dir, cwd)
 	assert.equal(await statusline.statusLineText([cwd], NOW), "");
 });
 
-test("statusline bin: fast path with stdin JSON, silent and exit 0 on idle, bad input or a corrupt run", async () => {
+test("statusline module: fast path with stdin JSON, silent and exit 0 on idle, bad input or a corrupt run", async () => {
 	const cwd = await project();
 	await writeRun(cwd, { runId: "workflow_bin", tasks: RUNNING });
-	const shown = await runBin(
+	const shown = await runStatuslineProcess(
 		"/",
-		["statusline"],
 		JSON.stringify({ workspace: { project_dir: cwd, current_dir: cwd }, cwd }),
 	);
 	assert.equal(shown.code, 0, shown.err);
@@ -328,9 +336,9 @@ test("statusline bin: fast path with stdin JSON, silent and exit 0 on idle, bad 
 	// Generous bound for a loaded CI machine; typical is well under 200 ms.
 	assert.ok(shown.ms < 5_000, `statusline took ${shown.ms} ms`);
 
-	const idle = await runBin(await project(), ["statusline"], "{}");
+	const idle = await runStatuslineProcess(await project(), "{}");
 	assert.deepEqual([idle.code, idle.out, idle.err], [0, "", ""]);
-	const garbage = await runBin(cwd, ["statusline", "--bogus"], "{{{");
+	const garbage = await runStatuslineProcess(cwd, "{{{");
 	assert.equal(garbage.code, 0);
 	assert.equal(garbage.err, "");
 	await writeFile(
@@ -343,21 +351,19 @@ test("statusline bin: fast path with stdin JSON, silent and exit 0 on idle, bad 
 		),
 		"{ torn",
 	);
-	const torn = await runBin(cwd, ["statusline"], "");
+	const torn = await runStatuslineProcess(cwd, "");
 	assert.deepEqual([torn.code, torn.err], [0, ""]);
-	const help = await runBin(cwd, ["statusline", "--help"], "");
-	assert.match(help.out, /Usage: agent-workflow statusline/);
 });
 
 // --- watch ---
 
 test("watch: project view of active runs, one frame; nothing active exits at once", async () => {
 	const cwd = await project();
-	const empty = await runCli(cwd, ["watch"]);
+	const empty = await watchView(cwd, {});
 	assert.equal(empty.code, 0);
 	assert.match(empty.out, /No active workflow runs in this project/);
 	await writeRun(cwd, { runId: "workflow_w1", tasks: RUNNING });
-	const once = await runCli(cwd, ["watch", "--once"]);
+	const once = await watchView(cwd, { once: true });
 	assert.equal(once.code, 0);
 	assert.match(
 		once.out,
@@ -407,7 +413,7 @@ test("watch <run>: tasks, elapsed, supervisor warning; exits when the run ends (
 	);
 	assert.match(
 		first,
-		/No live supervisor is driving this run\. Start one with: agent-workflow supervise workflow_live/,
+		/No live supervisor is driving this run\. Start one with: agent-workflow resume workflow_live/,
 	);
 	assert.match(first, /✓ scope\s+completed\s+2m/);
 	assert.match(first, /▶ reviewer\s+running\s+10m/);
@@ -431,7 +437,7 @@ test("watch: a failed run exits 1; --follow keeps watching until stopped; a term
 			},
 		],
 	});
-	const failed = await runCli(cwd, ["watch", "workflow_failed"]);
+	const failed = await watchView(cwd, { runRef: "workflow_failed" });
 	assert.equal(failed.code, 1);
 	assert.match(failed.out, /✗ a\s+failed\s+.*worker exited with code 3/);
 	assert.match(failed.out, /Finished: failed — status failed/);
@@ -472,28 +478,38 @@ test("watch: a failed run exits 1; --follow keeps watching until stopped; a term
 	assert.equal(bell.out.at(-1), "\u0007");
 });
 
-test("watch: usage errors", async () => {
+test("retired progress commands reject even when help or JSON is requested", async () => {
 	const cwd = await project();
-	for (const argv of [
-		["watch", "--interval", "0.5"],
-		["watch", "--interval", "11"],
-		["watch", "a", "b"],
-		["watch", "--json"],
-	]) {
-		const result = await runCli(cwd, argv);
-		assert.equal(result.code, 2, argv.join(" "));
+	for (const command of ["statusline", "watch", "notify-check"]) {
+		for (const flag of ["--help", "--json"]) {
+			const out = [];
+			const err = [];
+			const code = await cli.runAgentWorkflowCli([command, flag], {
+				cwd,
+				env: process.env,
+				isTTY: false,
+				stdout: (text) => out.push(text),
+				stderr: (text) => err.push(text),
+			});
+			assert.equal(code, 2, `${command} ${flag}`);
+			assert.ok(
+				(flag === "--json"
+					? JSON.parse(out.join("")).error
+					: err.join("")
+				).includes(`Unknown command "${command}"`),
+			);
+		}
 	}
-	const unknown = await runCli(cwd, ["watch", "workflow_nope"]);
-	assert.equal(unknown.code, 1);
-	assert.match(unknown.err, /not found/);
+	await assert.rejects(watch.readWatchRun(cwd, "workflow_nope"), /not found/);
 });
 
 // --- notify-check ---
 
 test("notify-check: nothing (and nothing written) without runs; each settled state printed once; verdict, report, host hints", async () => {
 	const cwd = await project();
-	const none = await runCli(cwd, ["notify-check"]);
-	assert.deepEqual([none.code, none.out], [0, ""]);
+	const none = await notify.notifyCheck(cwd, { now: NOW });
+	assert.equal(none.text, "");
+	assert.deepEqual(none.data.notifications, []);
 	assert.equal(existsSync(join(stateDir(cwd), ".agent-workflow")), false);
 
 	await writeRun(cwd, {
@@ -509,14 +525,19 @@ test("notify-check: nothing (and nothing written) without runs; each settled sta
 		tasks: DONE,
 		updatedAt: minutesAgo(3 * 60),
 	});
-	const first = await runCli(cwd, ["notify-check", "--host", "claude-code"]);
-	assert.equal(first.code, 0);
+	const first = await notify.notifyCheck(cwd, {
+		now: NOW,
+		host: "claude-code",
+	});
 	assert.equal(
-		first.out,
-		'agent-workflow: workflow "deep-review" (run workflow_report) finished — verdict NEEDS_WORK, report .agent-workflow/workflows/workflow_report/render/final-report.md. Details: workflow_status {"runId":"workflow_report"}\n',
+		first.text,
+		'agent-workflow: workflow "deep-review" (run workflow_report) finished — verdict NEEDS_WORK, report .agent-workflow/workflows/workflow_report/render/final-report.md. Details: workflow_status {"runId":"workflow_report"}',
 	);
-	const second = await runCli(cwd, ["notify-check", "--host", "claude-code"]);
-	assert.equal(second.out, "", "printed once");
+	const second = await notify.notifyCheck(cwd, {
+		now: NOW,
+		host: "claude-code",
+	});
+	assert.equal(second.text, "", "printed once");
 
 	// The running run finishes (failed): reported with CLI hints.
 	await writeRun(cwd, {
@@ -527,8 +548,8 @@ test("notify-check: nothing (and nothing written) without runs; each settled sta
 			{ specId: "reviewer", status: "failed", dependsOn: ["scope"] },
 		],
 	});
-	const third = await runCli(cwd, ["notify-check", "--json"]);
-	const parsed = JSON.parse(third.out);
+	const third = await notify.notifyCheck(cwd, { now: NOW });
+	const parsed = third;
 	assert.equal(parsed.data.notifications.length, 1);
 	const [note] = parsed.data.notifications;
 	assert.equal(note.runId, "workflow_running");
@@ -547,7 +568,7 @@ test("notify-check: nothing (and nothing written) without runs; each settled sta
 		],
 	});
 	assert.match(
-		(await runCli(cwd, ["notify-check"])).out,
+		(await notify.notifyCheck(cwd, { now: NOW })).text,
 		/workflow_running\) finished — status completed/,
 	);
 	// A pruned run's marker is removed.
@@ -557,14 +578,13 @@ test("notify-check: nothing (and nothing written) without runs; each settled sta
 			recursive: true,
 		},
 	);
-	await runCli(cwd, ["notify-check"]);
+	await notify.notifyCheck(cwd, { now: NOW });
 	const markers = await readdir(
 		join(stateDir(cwd), ".agent-workflow", "notify-check"),
 	);
 	assert.ok(markers.includes("baseline.json"));
 	assert.ok(!markers.some((name) => name.startsWith("workflow_report.")));
 	assert.ok(markers.some((name) => name.startsWith("workflow_running.")));
-	assert.equal((await runCli(cwd, ["notify-check", "--host", "nope"])).code, 2);
 });
 
 test("notify-check: concurrent checks print a state once; at most 5 runs per check, the rest next time", async () => {
@@ -605,44 +625,27 @@ test("notify-check: concurrent checks print a state once; at most 5 runs per che
 	assert.match(deferred.text, /2 more finished run\(s\).*workflow_status \{\}/);
 });
 
-test("notify-check --follow: one line per newly settled run until stopped; usage errors", async () => {
+test("notification checks observe only newly settled runs across repeated reads", async () => {
 	const cwd = await project();
 	await writeRun(cwd, { runId: "workflow_f1", tasks: RUNNING });
-	const controller = new AbortController();
-	const out = [];
-	let ticks = 0;
-	const code = await cli.runAgentWorkflowCli(
-		["notify-check", "--follow", "--interval", "1", "--host", "claude-code"],
-		{
-			cwd,
-			env: process.env,
-			stdout: (text) => out.push(text),
-			stderr: () => {},
-			isTTY: false,
-			now: () => NOW,
-			signal: controller.signal,
-			sleep: async (ms) => {
-				assert.equal(ms, 1_000);
-				ticks += 1;
-				if (ticks === 2)
-					await writeRun(cwd, { runId: "workflow_f1", tasks: DONE });
-				if (ticks === 4) controller.abort();
-			},
-		},
+	assert.equal(
+		(await notify.notifyCheck(cwd, { now: NOW, host: "claude-code" })).text,
+		"",
 	);
-	assert.equal(code, 0);
-	assert.equal(out.length, 1);
+	await writeRun(cwd, { runId: "workflow_f1", tasks: DONE });
+	const finished = await notify.notifyCheck(cwd, {
+		now: NOW,
+		host: "claude-code",
+	});
+	assert.equal(finished.data.notifications.length, 1);
 	assert.match(
-		out[0],
+		finished.text,
 		/workflow_f1\) finished — status completed\. Details: workflow_status/,
 	);
-	for (const argv of [
-		["notify-check", "--follow", "--json"],
-		["notify-check", "--interval", "5"],
-		["notify-check", "--follow", "--interval", "0"],
-		["notify-check", "extra"],
-	])
-		assert.equal((await runCli(cwd, argv)).code, 2, argv.join(" "));
+	assert.equal(
+		(await notify.notifyCheck(cwd, { now: NOW, host: "claude-code" })).text,
+		"",
+	);
 });
 
 test("progress helpers: elapsed formatting and name cutting", () => {

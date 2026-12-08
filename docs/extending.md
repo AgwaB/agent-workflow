@@ -597,6 +597,9 @@ Live isolation checks cover project instruction files only; a passing check is n
 ## Host API
 
 The CLI, Pi extension and host MCP server call shared typed handlers. The module has no Pi imports.
+Its exported handlers are broader than the eight CLI/Pi named actions; an exported handler does
+not imply a public CLI command. MCP tools and Pi agent tools retain their existing surfaces.
+Generation and rehearsal remain SDK-only authoring operations: [authoring guide](#workflow-authoring-through-the-sdk).
 
 ```ts
 import { runWorkflowAction, waitAction } from "@agwab/agent-workflow/hosts/api";
@@ -645,6 +648,9 @@ allow `worker` / `disabled` processes only `validate` and `help`.
 |---|---|---|
 | `helpAction` | command? | `{command?}` |
 | `listWorkflowsAction` | `{query?, offset?, limit?}` | `{workflows, total, nextOffset?, omitted}`; entries include name, aliases, specPath, description?, agent?, readOnly? |
+| `newAction` | `{list?}` or `{pattern, name, scope?, force?}` | Pattern list or created bundle paths; [SDK authoring](#workflow-authoring-through-the-sdk) |
+| `rehearseAction` | `{workflow, task?, items?, loop?, keep?, signal?}` | Synthetic wiring report; [SDK authoring](#workflow-authoring-through-the-sdk) |
+| `checkWorkflowAction` | Launch options plus `workflow` (task optional) | Preflight `LaunchData`; no run or model call |
 | `validateWorkflowAction` | `{workflow}` | `{valid, name?, specPath, workflowName?, type, tasks, roles, maxConcurrency, blockedPermissionPreviews, warnings}` |
 | `workflowRolesAction` | `{workflow}` | `{specPath, roles}` |
 | `listAgentsAction` | — | `{agents}` with name, displayName, description?, scope, model?, effort?, tools?, readOnly?, sourcePath |
@@ -690,7 +696,7 @@ executors?, permissionMode?, statusDetail? (`driver_lost`: an `interrupted` run 
 | `allowUnverifiedCapabilities` | Capability opt-in keys |
 | `model`, `effort` | Overrides for every stage |
 | `inputOverrides` | Typed values for declared inputs |
-| `detach` | Spawn detached `agent-workflow supervise`; return `{pid, logPath}`, log at `<run dir>/supervise.log` |
+| `detach` | Spawn a detached private supervisor; return `{pid, logPath}`, log at `<run dir>/supervise.log` |
 | `forceNew` | Bypass duplicate guard |
 | `selectProfile(title, options, meta?)` | Declared-profile chooser; `meta.headlessOption` is the default profile, otherwise Base |
 | `launchOrigin` | Host command/tool provenance |
@@ -856,6 +862,180 @@ id beginning `test-`; otherwise throws `TestExecutorHookError`. Handlers never i
 
 Pi completion delivery/audiences/receipts, footer, parent-session usage tracking, session-start
 notices, board and profile-picker UI belong to the [Pi host](hosts.md), not shared handlers.
+
+## Workflow authoring through the SDK
+
+Generation and rehearsal remain exported host API handlers in
+`@agwab/agent-workflow/hosts/api`; they are not CLI or Pi `/aw` actions, and have no MCP tools.
+Validation, preflight, roles and spec inspection also remain available through MCP
+(`workflow_validate`, `workflow_check`, `workflow_roles`, `workflow_show`). Pi's four agent tools
+are unchanged; an authoring agent without MCP can import the host API instead.
+
+The examples below are ES modules run from the intended project with the package installed.
+Use an isolated process for rehearsal, and only trusted workflow helpers. See
+[workflow-guide](../skills/workflow-guide/SKILL.md) for graph and quality rules.
+
+### Generate a bundle (`newAction`)
+
+```js
+import { newAction } from "@agwab/agent-workflow/hosts/api";
+const ctx = { cwd: process.cwd(), host: "generic" };
+const patterns = await newAction(ctx, { list: true });
+const created = await newAction(ctx, {
+  pattern: "foreach-reduce", name: "my-workflow", scope: "private",
+});
+console.log(created.text);
+```
+
+`newAction` writes a complete workflow bundle for a pattern, so authoring starts from something that already
+passes `validate` with no warnings and `rehearse` with no findings, and the one thing you must edit is the
+prompts. `newAction(ctx, {list: true})` returns the patterns:
+
+| Pattern | Stages |
+|---|---|
+| `single` | `run`: one model stage with a closed control schema |
+| `foreach-reduce` | `plan` → `work` (foreach over the plan's items) → `report` (partial fan-in). For items that come from the task, not from files |
+| `inventory-foreach` | For items that exist in repo files (functions, endpoints, configs): `plan` (each row cites `evidence: {file, quote}`) → `verify-inventory` (code; drops rows whose name is not in the cited file, lists them with the reason, fails the run when none survive) → `work` (foreach over the verified rows only) → `report` |
+| `loop-refine` | `refine` loop (`draft`, `review`; at most 3 rounds, until the review approves) → `publish` (reads the loop through `from`) |
+| `parallel-review-merge` | `reviewer-1..3` (independent roots) → `merge-findings` (code) → `summary` (`require-success`, required read of the merge) |
+| `classify-count` | `load` → `classify` (foreach with `itemIdentityPath`) → `count` (code; reconciles ids, lists missing ones) → `report` |
+| `write-verify` | `write` (write-capable, `readOnly: false`, `worktreePolicy: "on"`, edits files in its managed worktree; never merged) → `verify` (code; the files exist, are non-empty and hold the markers set in `support.options.files`, else the run fails) |
+| `collect-render` | `collect` (code; `git log` → commit list) → `render` (code; grouped Markdown changelog). No model stage, no `TODO:` prompt, no model call at run time |
+| `fix-loop` | Fix failing tests with bounded retries: writer → code test → report. Every round runs `write` in the same managed worktree and `test` runs the configured command with a timeout. A zero exit stops the loop; `report` uses Git-derived deltas and test evidence without rerunning the command. Nothing is merged. |
+| `adaptive-depth` | Use when items need different effort ("investigate each as deeply as it needs"): `load` (code; items file) → `triage` (model: `quick` or `deep` per item with a reason) → `plan` (code; caps: `maxDeep`, `maxSteps` model calls) → `quick` (foreach, one call per item) and `investigate` → `attach-findings` (code) → `challenge` (foreach; two model steps per deep item) → `collect` (code; one disposition per item, a missing one fails the run) → `report` (code; table) |
+
+Each bundle has `spec.json`, closed control schemas (`additionalProperties: false`, including `schema`
+and `digest`), support helpers where the pattern has code stages, a `profileRole` on every model stage and
+a `minItems` and `maxItems` on every foreach source array. Every prompt starts with a `TODO:` paragraph that already works
+as generic placeholder text: replace it with your domain instructions. The paragraph after it (the
+Contract) is generated from the stage's schema (allowed keys, exact enum values, caps, and a few-shot
+`<control>` skeleton that is checked against the schema); keep it, and if you change a schema, change its
+stage's Contract sentences and example with it. The same arguments always write byte-identical files.
+
+`write-verify` also writes the writer agent, `<name>-writer.md` (tools `read, grep, find, ls, edit, write`, `readOnly:
+false`), because a bundle cannot carry its own agent: it goes to `<project>/.agent-workflow/agents/` (scopes `private` and
+`shared`; commit it with a shared workflow) or `$AGENT_WORKFLOW_HOME/agents/` (`global`), is listed in the output and is
+refused without `force: true` like every other file. Set the files to check in the `verify` stage's `support.options.files`
+(`[{"path": "OUTPUT.md", "markers": ["# Output"]}]`, paths relative to the worktree root) and keep the `write` prompt in step.
+The project must be a git repository with a commit: the writer runs in a managed worktree (branch
+`agent-workflow/<run>-<task>`) that is kept for review; nothing merges or commits. `inventory-foreach` checks each plan row in the project directory (the workflow's cwd): a relative path to a regular file of at most 4 MiB with no symlink on the way, a unique id, and the row's `name`: the row is *exact* when its quote (at least 8 characters, whitespace runs and CRLF vs LF ignored) is in the file and contains the `name` as a whole identifier; otherwise it is *corrected* when the `name` occurs in the file as a whole word (not inside a longer identifier): it passes with `quoteCorrected: true`, its evidence becomes the first line holding the name, and the model's quote is kept in `corrected`. Trade-off: a row whose name occurs in the cited file passes even when its quote is wrong; a row naming something absent from the file is still rejected. The check reports proposed / verified (exact) / verified (corrected) / rejected. `rehearse` skips the file reads. `collect-render` reads `git log` in the
+project (`support.options`: `maxCommits`, `range`) and renders Conventional Commits groups; in a directory that is not a
+git repository the run fails (only `rehearse` gets an empty list); `run` still wants a task argument, any text will do. While `rehearse` runs, helpers see
+`AGENT_WORKFLOW_REHEARSAL=1`: `verify` then still looks up the worktree but skips the file checks, which the synthetic
+writer cannot satisfy. A `rehearse` of a workflow with a write stage runs in a throwaway clone of the project's `HEAD` plus the current
+`.agent-workflow/agents` and `.agent-workflow/workflows` (other uncommitted changes are not copied), so the project's worktrees, branches and working tree stay unchanged.
+
+`fix-loop` writes a writer agent (`<name>-writer.md`) and needs a Git repository with a commit. Set the test
+command on the loop's `test` child in `support.options.command` (an argument array run without a shell;
+default `["npm", "test"]`) and keep the `write` prompt in step. Options also include `timeoutMs` and
+`protectedPrefixes` (default `test/` and `tests/`). The report separates pre-existing dirt, net changes since
+worktree setup, and final dirt relative to HEAD. Per-round Git-derived deltas are unknown if the baseline
+is missing. A nonzero exit is a real failure; a timeout or a command that could not run is not. Only run
+trusted project tests: the worktree is not a sandbox. `rehearse` runs a Git worktree probe, not project tests.
+`adaptive-depth` loads items from a JSON array or lines file (`load` `support.options`: `file`,
+`format`, `idPath`, `maxItems` up to 50); `plan` demotes the last deep items to quick when `maxDeep` (default 5) or
+`maxSteps` (default 60: one triage call, one per quick item, two per deep item) is exceeded and fails when even an all-quick run
+does not fit. Edit the verdict labels in `schemas/disposition.schema.json` and the Contract together. While `rehearse` runs,
+`plan` takes the first item as deep so the deep path is rehearsed.
+
+`scope: "private"` (default) writes `.agent-workflow/workflows/<name>/` in the project, `scope: "shared"` writes
+`workflows/<name>/`, `scope: "global"` writes under `$AGENT_WORKFLOW_HOME/workflows/` ([where workflows are
+found](usage.md#where-workflows-are-found)). Existing files are never overwritten: the handler refuses the write and lists them, and `force: true` replaces only the files the pattern writes (other files in the directory stay). A
+symlinked workflow directory, `schemas/` or `helpers/` directory, or target file is refused even with
+`force: true`, and so is a flat `<name>.json` beside the new directory. Names Windows reserves (`CON`, `PRN`, `AUX`,
+`NUL`, `COM1`-`COM9`, `LPT1`-`LPT9`, any case, with or without an extension) are a usage error. The bundle is
+written all-or-nothing: if a write fails part-way, the files and directories this call created are removed and
+replaced files are restored. When the same name exists in a
+higher-priority scope the output says it takes priority. The output lists the created paths and the next
+steps: edit the prompts → `validate` → `check` → `rehearse` → a smoke run on the cheapest model. The handler returns a `HostResult`; usage errors and refused writes throw `HostUsageError`. Generation and rehearsal have no MCP tool or Pi command.
+
+### Validate a spec (`validateWorkflowAction`)
+
+```js
+import { validateWorkflowAction } from "@agwab/agent-workflow/hosts/api";
+const validated = await validateWorkflowAction(ctx, { workflow: "my-workflow" });
+console.log(validated.text);
+```
+
+MCP exposes `workflow_validate {workflow}` too. Validation compiles without launching a run and
+returns the summary and warnings; fix every warning before proceeding. Its compiled task count
+counts a foreach or loop once, not the number of materialized tasks in a real run.
+See [validation rules](usage.md#what-validate-checks).
+
+### Launch preflight (`checkWorkflowAction`)
+
+```js
+import { checkWorkflowAction } from "@agwab/agent-workflow/hosts/api";
+const checked = await checkWorkflowAction(ctx, {
+  workflow: "my-workflow", executor: "codex", model: "gpt-6-luna",
+});
+console.log(checked.text);
+```
+
+MCP exposes the same check as `workflow_check {workflow, executor?, model?, effort?, profile?, …}`.
+
+The launch preflight without the launch: the same executor selection, compile and
+checks as `run` — executor installed and logged in, every stage's tools, model and effort available
+on the executor that would run it (names rewritten to that tool's form), capabilities, and a git repository with a commit for
+every write-capable stage (its managed worktree). Prints the
+short check in `text`, with `ok: true`, or `Not started: …` with each problem (`✗`) and `ok: false`. No run, no
+duplicate-launch claim, no model call. When the workflow pins its executor (`executionProfileExecutors`, a profile) and you pass no `executor`, it names the pinned executor and adds one `Hint:` line if another installed executor (pi, claude, codex) would refuse the workflow, since a launch with another `executor` overrides the pin. See [usage.md](usage.md#preflight-capability-tools-models-and-effort).
+
+### Rehearse wiring (`rehearseAction`)
+
+```js
+import { rehearseAction } from "@agwab/agent-workflow/hosts/api";
+const rehearsed = await rehearseAction(ctx, {
+  workflow: "my-workflow", items: 2, loop: "exhaust",
+});
+console.log(rehearsed.text);
+```
+
+Optional request fields are `task`, `items`, `loop` (`"pass"` or `"exhaust"`), `keep` and `signal`.
+
+`validate` checks form; `rehearse` checks wiring. It runs the workflow through the real engine
+(scheduler, foreach, loops, source manifests, support helpers, dynamic controllers, the final render) but
+every model task is answered by a synthetic worker: a control generated from the stage's own control
+schema (required fields, enums, bounds, `schema` and `digest`), with the required `workflow_artifact`
+reads made through the real tool. The synthetic worker calls no model and uses no network. The engine's
+run state goes to a temporary directory that is removed afterwards (`keep: true` keeps it and prints its
+path); the engine does not touch the user's run state, credentials or provider pause, and nothing can
+select the synthetic executor for a real run. Support helpers are trusted code that is not confined
+(see "What a rehearsal confines" below). The same spec and options give the same report.
+
+The report lists per stage the tasks and their statuses, whether a stage that names `from` sources
+received any, each required read (and the tool's message when its path does not resolve), foreach
+item counts, loop rounds and end status, helper errors with their message, and whether the final
+report rendered. `items` (0–20, default 2) sets how many items an unbounded array gets;
+For model-decided loops, `loop: "exhaust"` keeps a bounded loop's `until` false to exercise
+`onExhausted` (default `"pass"`: `until` holds on round 1). Neither mode changes a support helper's
+control. The `fix-loop` pattern rehearses the managed worktree and wiring, not the project test command. A support helper that itself
+declares `failed` or `blocked` on the synthetic data is listed as a declared failed/blocked, not as a wiring problem:
+the text names each such helper and its reason and says the rehearsal cannot tell a content check from a setup
+problem (the reason is the only evidence: a message about placeholder data versus one naming a missing source or
+setup, which is a wiring problem), and lists the stages it made skip; `data.status` is then `content-gates` (the name
+is kept; `data.runStatus` keeps `failed` or `blocked`).
+A support helper whose text looks up a literal source name its stage cannot receive (`sources.x`, `sources["x"]`,
+`Object.hasOwn(sources, "x")`, `"x" in sources`, `const { x } = sources`) gets a `validate`/`compile` warning, and
+`rehearse` prints it among its warnings; it is advisory and never changes the result outcome. It is a static scan of the
+helper file: computed or template names, field checks on a declared source (`"x" in sources.a`), object literals
+and regular expressions are not lookups, and a helper that reassigns `sources` is not judged. The helper itself runs
+exactly as in the engine.
+`ok: true` means no wiring fault was diagnosed (`wiring OK`, with or without declared failed/blocked), not that the
+wiring is proven; `ok: false` means it found wiring problems (a helper that throws is one) or the spec is invalid. Usage errors throw. The returned
+`{action, ok, outcome, data, text}` carries the report in `data`.
+What a rehearsal confines: the engine's managed worktrees, branches and run state live in the temporary root
+(a write stage, also inside a `loop` or `onExhausted`, runs in a throwaway clone), its own git commands run without your
+system or global git config and with an empty template and hooks path, and a managed writer whose `cwd` names the real
+project is refused with an error. It does not sandbox helpers: a support helper is trusted bundle code run as ordinary
+JavaScript in the rehearsing process and can write anywhere you can (its fallback `cwd` can even be the real project),
+so only rehearse workflows whose helpers you trust. The clone holds the repository's raw blobs: no clean/smudge filter
+or LFS download runs (the global config is ignored), so a tracked file that normally materializes through a filter
+appears as its stored text. Rehearsals in one process run one after another. An in-process rehearsal swaps process-wide environment (the state home, the run index and git settings), so an embedding host must not run other engine work in the same process at the same time (use an isolated embedding process); a rehearsal waits for the supervision and index work of its run and of every nested workflow it started before restoring that environment. If a process still uses the temporary
+root when the wait ends (or `ps` cannot say), the root is kept and its path reported as left behind (also on the error
+when a rehearsal throws). Only a root whose last check found no process using it is safe to delete by hand; when the
+report says a worker may still use it, or that this could not be checked, wait for workers to exit before removing it.
+See [usage](usage.md#rehearse-a-workflow).
 
 ## Workflow artifact MCP server
 

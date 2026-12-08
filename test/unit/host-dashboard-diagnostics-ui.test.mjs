@@ -10,8 +10,7 @@ const chrome = await findChrome();
 test("F: stale index hint has a subject and real zero counts remain diagnostic facts", {
 	timeout: 60000,
 }, async (t) => {
-	const hint =
-		"run `agent-workflow prune` to preview the cleanup, then `agent-workflow prune --yes`";
+	const hint = "preview cleanup under Advanced maintenance in the dashboard";
 	const { b } = await setup(
 		t,
 		{
