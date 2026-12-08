@@ -251,6 +251,30 @@ function replayText(req, config) {
 		.join(req.cwd);
 }
 
+/** The recorded user-tool calls of a replayed task, as normalized tool_call events (each attempt re-emits them). */
+function replayUserToolEvents(req, config) {
+	const calls =
+		replayFixture(config).tasks[replaySpecId(req)]?.userToolCalls ?? [];
+	return calls.flatMap((call, index) => [
+		{
+			type: "tool_call",
+			name: call.name,
+			kind: "other",
+			status: "running",
+			callId: `replay-${index}`,
+			input: call.input,
+		},
+		{
+			type: "tool_call",
+			name: call.name,
+			kind: "other",
+			status: "completed",
+			callId: `replay-${index}`,
+			output: call.output,
+		},
+	]);
+}
+
 function sequenceAnswerText(entry) {
 	return typeof entry === "string" ? entry : workflowControlText(entry);
 }
@@ -288,6 +312,7 @@ function scriptFor(req, config) {
 	return [
 		{ type: "started", sessionId: null },
 		...(config.beforeOutputSteps ?? []),
+		...(config.replay ? replayUserToolEvents(req, config) : []),
 		{ type: "message_delta", text: finalText },
 		{
 			type: "usage",

@@ -4,7 +4,11 @@
 // pages its quote check read. test/regression/engine-replay.test.mjs replays it through the real engine with the
 // fixture executor's `replay` option and compares the outcome with a golden file.
 //
-//   node test/helpers/regression-fixtures.mjs --capture <run dir> <name>   freeze a recorded run
+//   node test/helpers/regression-fixtures.mjs --capture <run dir> <name> [--user-tools <tools.json>]
+//                                                                          freeze a recorded run
+// 2026-12-08: with --user-tools, the registry the run used and every user-tool call its workers made (the
+// receipts its web quote check reads) are frozen too; the replay registers the tools and re-emits the calls.
+// The run's workflow inputs (`--input`) are kept as overrides of the bundled spec's input.
 import {
 	existsSync,
 	mkdirSync,
@@ -147,7 +151,86 @@ function replaySpecOf(runDir, run, name) {
 	return relative(REPO, frozen);
 }
 
-export function captureRegressionFixture(runDir, name) {
+const squash = (text) => text.toLowerCase().replace(/\s+/g, " ").trim();
+
+/**
+ * A user tool may read pages with the user's logged-in browser, so its raw output never goes into a fixture: only
+ * the first line (the source URL) and the lines a checked quote covers (the same words are already in the
+ * recorded model outputs) are kept, which is what the web quote check needs from it.
+ */
+function minimizedUserToolOutput(output, quotes) {
+	const lines = output.split("\n");
+	// No page title (it can carry the account's notification count), no short line (counters, labels).
+	const kept = lines.slice(1).filter((line) => {
+		const text = squash(line);
+		return (
+			text.length >= 20 &&
+			!/^title:/.test(text) &&
+			quotes.some((quote) => quote.includes(text) || text.includes(quote))
+		);
+	});
+	return [lines[0] ?? "", "", ...kept].join("\n");
+}
+
+/**
+ * The user-tool calls each task's workers made, in order (completed calls only; input from the running event
+ * when the completed one has none), from the run's worker attempts; outputs minimized (above).
+ */
+function userToolCallsOf(runDir, run, controls) {
+	const quotes = controls
+		.filter((control) => control?.schema === "deep-research-web-quote-check-v1")
+		.flatMap((control) => control.results ?? [])
+		.map((row) => (typeof row.quote === "string" ? squash(row.quote) : ""))
+		.filter((quote) => quote.length >= 8);
+	const names = new Set(Object.keys(run.userToolEvidence ?? {}));
+	const calls = {};
+	if (names.size === 0) return calls;
+	const workerRuns = join(dirname(dirname(runDir)), "worker-runs", run.runId);
+	for (const task of run.tasks) {
+		const taskRoot = join(workerRuns, task.taskId);
+		if (!existsSync(taskRoot)) continue;
+		const list = [];
+		for (const workerRun of readdirSync(taskRoot).sort()) {
+			const attempts = join(taskRoot, workerRun, "attempts");
+			if (!existsSync(attempts)) continue;
+			for (const attempt of readdirSync(attempts).sort()) {
+				const path = join(attempts, attempt, "exec-events.jsonl");
+				if (!existsSync(path)) continue;
+				const inputs = new Map();
+				for (const line of readFileSync(path, "utf8").split("\n")) {
+					if (!line.includes('"tool_call"')) continue;
+					const event = JSON.parse(line);
+					if (event.type !== "tool_call" || !names.has(event.name)) continue;
+					if (event.input !== undefined) inputs.set(event.callId, event.input);
+					if (event.status !== "completed" || typeof event.output !== "string")
+						continue;
+					list.push({
+						name: event.name,
+						input: event.input ?? inputs.get(event.callId) ?? null,
+						output: minimizedUserToolOutput(event.output, quotes),
+					});
+				}
+			}
+		}
+		if (list.length > 0) calls[task.specId] = list;
+	}
+	return calls;
+}
+
+/** The registry a replay installs: grants, MCP names and evidence as recorded; no local path or command. */
+function replayRegistry(registry) {
+	return {
+		...registry,
+		tools: Object.fromEntries(
+			Object.entries(registry.tools ?? {}).map(([name, tool]) => [
+				name,
+				{ ...tool, command: "node", args: [`/replay/${name}.mjs`] },
+			]),
+		),
+	};
+}
+
+export function captureRegressionFixture(runDir, name, options = {}) {
 	const run = readJson(join(runDir, "run.json"));
 	const compiled = readJson(join(runDir, "compiled.json"));
 	const tasks = {};
@@ -161,6 +244,12 @@ export function captureRegressionFixture(runDir, name) {
 		if (attempts.length === 0) continue;
 		tasks[task.specId] = { attempts, reads: readsOf(dir) };
 	}
+	const userToolCalls = options.userTools
+		? userToolCallsOf(runDir, run, controls)
+		: {};
+	for (const [specId, calls] of Object.entries(userToolCalls))
+		if (tasks[specId] !== undefined) tasks[specId].userToolCalls = calls;
+	const frozenSpec = readJson(join(runDir, "spec.json"));
 	const fixture = {
 		schema: "agent-workflow-regression-fixture-v1",
 		name,
@@ -174,6 +263,14 @@ export function captureRegressionFixture(runDir, name) {
 		workflow: run.name,
 		spec: replaySpecOf(runDir, run, name),
 		task: compiled.task,
+		...(frozenSpec.input !== undefined &&
+		frozenSpec.input !== null &&
+		typeof frozenSpec.input === "object"
+			? { inputs: frozenSpec.input }
+			: {}),
+		...(options.userTools
+			? { userTools: replayRegistry(readJson(options.userTools)) }
+			: {}),
 		profile: run.executionProfile?.name ?? null,
 		files: projectFiles(run.cwd),
 		tasks,
@@ -190,14 +287,23 @@ export function captureRegressionFixture(runDir, name) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-	const [flag, runDir, name] = process.argv.slice(2);
-	if (flag !== "--capture" || !runDir || !name) {
+	const [flag, runDir, name, ...rest] = process.argv.slice(2);
+	const userTools =
+		rest[0] === "--user-tools" && rest[1] ? resolve(rest[1]) : undefined;
+	if (
+		flag !== "--capture" ||
+		!runDir ||
+		!name ||
+		(rest.length > 0 && !userTools)
+	) {
 		console.error(
-			"usage: node test/helpers/regression-fixtures.mjs --capture <run dir> <name>",
+			"usage: node test/helpers/regression-fixtures.mjs --capture <run dir> <name> [--user-tools <tools.json>]",
 		);
 		process.exit(2);
 	}
-	const result = captureRegressionFixture(resolve(runDir), name);
+	const result = captureRegressionFixture(resolve(runDir), name, {
+		...(userTools ? { userTools } : {}),
+	});
 	console.log(
 		`${result.path}: ${result.tasks} model tasks, ${result.pages} pages, ${(statSync(result.path).size / 1024).toFixed(0)} KB`,
 	);
