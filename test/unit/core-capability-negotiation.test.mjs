@@ -561,3 +561,53 @@ test("launch-time check: runtime-generated tasks are negotiated from the record;
 		{ forcedReadOnly: false },
 	);
 });
+
+test("a loop child that shares its id with a root stage is negotiated before launch too", async () => {
+	const cwd = await project();
+	await writeFile(
+		join(cwd, ".agent-workflow", "agents", "searcher.md"),
+		"---\nname: searcher\ndescription: reads and searches\ntools: read, grep\n---\nSearch.\n",
+	);
+	// The executor maps `read` only: the loop child's `grep` must be refused before anything starts.
+	const { id, effectLog } = fixture({
+		toolMapping: {
+			executorId: "wf-loop-ids",
+			entries: { read: { type: "tool", names: ["read"] } },
+		},
+	});
+	const specPath = await writeSpec(cwd, {
+		schemaVersion: 1,
+		name: "loop-shared-id",
+		defaults: { agent: "searcher", readOnly: true },
+		artifactGraph: {
+			stages: [
+				{ id: "a", type: "single", prompt: "Collect.", tools: ["read"] },
+				{
+					id: "l",
+					type: "loop",
+					from: "a",
+					maxRounds: 2,
+					until: { stage: "b", path: "$.passed", equals: true },
+					stages: [
+						{
+							id: "a",
+							type: "single",
+							prompt: "Search.",
+							tools: ["read", "grep"],
+						},
+						{ id: "b", type: "single", prompt: "Judge.", tools: ["read"] },
+					],
+				},
+			],
+		},
+	});
+	await assert.rejects(
+		engine.runWorkflowSpec(specPath, cwd, {
+			task: "t",
+			executor: id,
+			permissionMode: "free",
+		}),
+		capabilityError("CAPABILITY_REFUSED", /no mapping for grep/),
+	);
+	assertNothingStarted(cwd, effectLog);
+});

@@ -394,15 +394,19 @@ export function workflowTaskRequirementContext(
 	};
 }
 
-/** Stage templates to negotiate before launch: executor tasks plus loop child/exhaustion templates. */
+/**
+ * Stage templates to negotiate before launch: executor tasks plus loop child/exhaustion templates.
+ * Collected by object, not id: a loop child's template id is `<child>.main`, so it can share its id with
+ * a root stage or another loop's child, and was then never negotiated before launch (astra review
+ * 2026-12-08).
+ */
 export function workflowNegotiationTargets(
 	compiled: Pick<CompiledWorkflow, "tasks" | "stages">,
 ): CompiledTask[] {
-	const targets = new Map<string, CompiledTask>();
+	const targets = new Set<CompiledTask>();
 	const add = (task: CompiledTask | undefined) => {
-		if (task === undefined || !isExecutorTask(task) || targets.has(task.id))
-			return;
-		targets.set(task.id, task);
+		if (task === undefined || !isExecutorTask(task)) return;
+		targets.add(task);
 	};
 	for (const task of compiled.tasks) add(task);
 	for (const stage of compiled.stages ?? []) {
@@ -411,7 +415,7 @@ export function workflowNegotiationTargets(
 		for (const template of loop.childTemplates ?? []) add(template);
 		add(loop.onExhausted?.template);
 	}
-	return [...targets.values()];
+	return [...targets];
 }
 
 function optInHint(code: string, policy: WorkflowCapabilityPolicy): string {

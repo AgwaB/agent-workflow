@@ -17,6 +17,7 @@ import {
 	mkdirSync,
 	readdirSync,
 	readFileSync,
+	rmSync,
 	writeFileSync,
 } from "node:fs";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
@@ -206,12 +207,34 @@ async function replay(name) {
 			}),
 		),
 	);
-	const started = await engine.runWorkflowSpec(join(REPO, fixture.spec), cwd, {
-		task: fixture.task,
-		executor: id,
-		...(fixture.profile ? { executionProfile: fixture.profile } : {}),
-	});
-	const run = await engine.waitForRun(cwd, started.runId, 600_000);
+	// 2026-12-08: a run that used user tools replays with the same registry (the fixture executor starts no MCP
+	// server; it re-emits the recorded calls, which the web quote check reads as the workers' receipts).
+	const registry = join(
+		process.env.AGENT_WORKFLOW_HOME,
+		"user-tools",
+		"v1",
+		"tools.json",
+	);
+	if (fixture.userTools) {
+		mkdirSync(dirname(registry), { recursive: true });
+		writeFileSync(registry, JSON.stringify(fixture.userTools));
+	}
+	let run;
+	try {
+		const started = await engine.runWorkflowSpec(
+			join(REPO, fixture.spec),
+			cwd,
+			{
+				task: fixture.task,
+				executor: id,
+				...(fixture.inputs ? { inputOverrides: fixture.inputs } : {}),
+				...(fixture.profile ? { executionProfile: fixture.profile } : {}),
+			},
+		);
+		run = await engine.waitForRun(cwd, started.runId, 600_000);
+	} finally {
+		if (fixture.userTools) rmSync(registry, { force: true });
+	}
 	const runDir = store.workflowRunDir(cwd, run.runId);
 	const tasks = run.tasks
 		.map((task) => {
