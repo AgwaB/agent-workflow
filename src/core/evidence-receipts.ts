@@ -35,12 +35,16 @@ const TOOL_FORMS: Readonly<Record<string, WebReceiptForm>> = {
 	WebSearch: "search-results",
 };
 
-/** host (no `www.`, lower case) + path (no trailing slash) + query; no scheme or fragment. */
+/**
+ * host (no `www.`, lower case) + non-default port + path (no trailing slash) + query; no scheme or
+ * fragment. A port names a different server, so it stays (astra review 2026-12-08, finding 8).
+ */
 export function receiptUrlKey(url: string): string {
 	try {
 		const parsed = new URL(url.trim());
 		const path = parsed.pathname.replace(/\/+$/, "");
-		return `${parsed.hostname.toLowerCase().replace(/^www\./, "")}${path}${parsed.search}`;
+		const port = parsed.port === "" ? "" : `:${parsed.port}`;
+		return `${parsed.hostname.toLowerCase().replace(/^www\./, "")}${port}${path}${parsed.search}`;
 	} catch {
 		return url.trim().toLowerCase();
 	}
@@ -97,6 +101,8 @@ export async function readTaskWebReceipts(
 	cwd: string,
 	runId: string,
 	taskId: string,
+	/** 2026-12-07: forms of the run's user tools by MCP name (`run.userToolEvidence`). */
+	userToolForms: Readonly<Record<string, WebReceiptForm>> = {},
 ): Promise<WebReceipt[]> {
 	const taskRoot = join(
 		dirname(workflowsRoot(cwd)),
@@ -123,7 +129,11 @@ export async function readTaskWebReceipts(
 					continue;
 				}
 				const name = typeof event.name === "string" ? event.name : "";
-				const form = TOOL_FORMS[name];
+				const form =
+					TOOL_FORMS[name] ??
+					(Object.hasOwn(userToolForms, name)
+						? userToolForms[name]
+						: undefined);
 				if (event.type !== "tool_call" || form === undefined) continue;
 				const callId = typeof event.callId === "string" ? event.callId : "";
 				if (event.input !== undefined && callId)
@@ -137,7 +147,13 @@ export async function readTaskWebReceipts(
 					form === "search-results" ? urlsInText(text) : urlsOf(input);
 				receipts.push({
 					tool: name,
-					form: callForm(name, form, input, targets),
+					// A user tool's page text is one page's text only when the call names one URL.
+					form:
+						TOOL_FORMS[name] === undefined
+							? form === "page-text" && targets.length > 1
+								? "search-results"
+								: form
+							: callForm(name, form, input, targets),
 					targets: [...new Set(targets.map(receiptUrlKey))],
 					text,
 				});

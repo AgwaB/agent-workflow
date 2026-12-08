@@ -67,6 +67,7 @@ import type {
 	WorkflowRunRecord,
 	WorkflowTaskRunRecord,
 } from "./types.js";
+import { userToolFormsForTask } from "./user-tools.js";
 
 import {
 	sourceNameForTask,
@@ -185,6 +186,15 @@ export async function executeSupportTask(
 					runId: run.runId,
 					signal: stop.signal,
 					enabled: run.evidenceRefetch === true,
+					...(run.userToolEvidence === undefined
+						? {}
+						: {
+								userToolForms: (taskId: string) =>
+									userToolFormsForTask(
+										run.userToolEvidence!,
+										run.tasks.find((item) => item.taskId === taskId)?.tools,
+									),
+							}),
 				}),
 				...(compiledTask.artifactGraph?.enabled
 					? {

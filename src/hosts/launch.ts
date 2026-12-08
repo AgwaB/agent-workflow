@@ -62,6 +62,7 @@ import type {
 	WorkflowRoleMap,
 	WorkflowRunRecord,
 } from "../core/types.js";
+import { userToolsDigest } from "../core/user-tools.js";
 import type { WorkflowRuntimeDefaults } from "../core/workflow-runtime.js";
 import {
 	hostCommandHints,
@@ -1245,6 +1246,7 @@ async function launch(
 		snapshot,
 		capture,
 	);
+	const userTools = await userToolsDigest();
 	const fingerprint = launchFingerprint({
 		execution,
 		kind: action,
@@ -1263,6 +1265,8 @@ async function launch(
 			: {}),
 		...(request.model ? { model: request.model } : {}),
 		...(request.effort ? { effort: request.effort } : {}),
+		// A changed (or broken) registry is a different launch, never answered by the earlier run.
+		...(userTools === undefined ? {} : { userTools }),
 	});
 	let guard: Extract<
 		Awaited<ReturnType<typeof claimLaunch>>,

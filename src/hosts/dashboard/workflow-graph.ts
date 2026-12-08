@@ -1,4 +1,5 @@
 import { compileWorkflow } from "../../core/compiler.js";
+import { loadUserTools } from "../../core/user-tools.js";
 import {
 	collectWorkflowRoleSlots,
 	type WorkflowRoleProfileSlot,
@@ -41,9 +42,12 @@ export async function workflowSettingsGraph(
 	const loaded = await loadWorkflowSpec(workflow, ctx.cwd);
 	let compiled: CompiledWorkflow;
 	try {
+		// The tools a run would get, including the user's registered tools.
+		const userTools = await loadUserTools();
 		compiled = await compileWorkflow(loaded.spec, {
 			cwd: ctx.cwd,
 			specPath: loaded.specPath,
+			...(userTools === undefined ? {} : { userTools }),
 		});
 	} catch (error) {
 		return {

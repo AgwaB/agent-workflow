@@ -18,6 +18,12 @@ import type {
 	WorkflowRoutingHints,
 } from "../core/types.js";
 import {
+	type UserToolRegistry,
+	loadUserTools,
+	userToolNotice,
+	userToolTasks,
+} from "../core/user-tools.js";
+import {
 	listWorkflows,
 	resolveWorkflowRef,
 	resolveProjectWorkflowSettingsTarget,
@@ -277,16 +283,21 @@ async function loadAndCompile(
 ): Promise<{
 	loaded: Awaited<ReturnType<typeof loadWorkflowSpec>>;
 	compiled: CompiledWorkflow;
+	userTools?: UserToolRegistry;
 }> {
 	if (typeof workflow !== "string" || !workflow.trim())
 		throw new HostUsageError("a workflow name or spec path is required");
 	const loaded = await loadWorkflowSpec(workflow, cwd);
+	// The same user-tool registry a launch uses, so validate accepts and shows what a run gets.
+	const userTools = await loadUserTools();
 	return {
 		loaded,
 		compiled: await compileWorkflow(loaded.spec, {
 			cwd,
 			specPath: loaded.specPath,
+			...(userTools === undefined ? {} : { userTools }),
 		}),
+		...(userTools === undefined ? {} : { userTools }),
 	};
 }
 
@@ -323,7 +334,10 @@ export async function validateWorkflowAction(
 	request: { workflow: string },
 ): Promise<HostResult<ValidateData>> {
 	assertActionAllowed(ctx, "validate");
-	const { loaded, compiled } = await loadAndCompile(request.workflow, ctx.cwd);
+	const { loaded, compiled, userTools } = await loadAndCompile(
+		request.workflow,
+		ctx.cwd,
+	);
 	const blocked = compiled.tasks.filter(
 		(task) => task.safety.permission.status === "blocked",
 	);
@@ -335,6 +349,11 @@ export async function validateWorkflowAction(
 		`Roles: ${compiled.roles.length}`,
 		`Max concurrency: ${compiled.maxConcurrency}`,
 	];
+	const userToolLine =
+		userTools === undefined
+			? undefined
+			: userToolNotice(userToolTasks(compiled), userTools);
+	if (userToolLine !== undefined) lines.push(userToolLine);
 	if (blocked.length > 0) {
 		lines.push("Blocked permission previews:");
 		for (const task of blocked)

@@ -58,6 +58,7 @@ import type {
 	WorkflowRunRecord,
 	WorkflowStageCapabilityNegotiation,
 } from "./types.js";
+import { executorToolNames, userToolNames } from "./user-tools.js";
 
 /** Default bound for one executor probe (version/auth/status commands only). */
 export const DEFAULT_EXECUTOR_PROBE_TIMEOUT_MS = 30_000;
@@ -329,7 +330,7 @@ export function workflowTaskInheritsContext(
 }
 
 /** Compiled tasks that never reach an executor themselves. */
-function isExecutorTask(task: CompiledTask): boolean {
+export function isExecutorTask(task: CompiledTask): boolean {
 	return (
 		task.support === undefined &&
 		task.loopPlaceholder === undefined &&
@@ -358,7 +359,11 @@ export function workflowTaskRequirementContext(
 	return {
 		readOnly: workflowTaskReadOnly(task),
 		hasRequiredReads: requiredReads.length > 0,
-		...(task.runtime.tools === undefined ? {} : { tools: task.runtime.tools }),
+		// User tools reach the worker through their own MCP server (mcpInjection above), not the
+		// executor's tool mapping.
+		...(task.runtime.tools === undefined
+			? {}
+			: { tools: executorToolNames(task) }),
 		allowReadOnlyDowngrade: policy.allowReadOnlyDowngrade,
 		inherit: workflowTaskInheritsContext(task),
 		wantsCost: true,
@@ -366,8 +371,22 @@ export function workflowTaskRequirementContext(
 		sameSessionRepair:
 			task.artifactGraph?.enabled === true && policy.sameSessionRepair === true,
 		fastTier: task.runtime.fast === "on",
-		...(needsMcp
-			? { requirements: { mcpInjection: DEFAULT_REQUIREMENTS.mcpInjection } }
+		// A stage with user tools selected an explicit tool list even when no native tool is left in it:
+		// the executor must still be able to withhold its other native tools (astra review, finding 1).
+		...(needsMcp || userToolNames(task.runtime.toolProviders).length > 0
+			? {
+					requirements: {
+						...(needsMcp
+							? { mcpInjection: DEFAULT_REQUIREMENTS.mcpInjection }
+							: {}),
+						...(userToolNames(task.runtime.toolProviders).length > 0
+							? {
+									"toolAllowlist.fine":
+										DEFAULT_REQUIREMENTS["toolAllowlist.fine"],
+								}
+							: {}),
+					},
+				}
 			: {}),
 		allowUnverified: policy.allowUnverified as RequirementKey[],
 		strict: policy.strict as RequirementKey[],
@@ -644,8 +663,8 @@ function unmappedToolRefusals(
 ): string[] {
 	const byExecutor = new Map<string, Map<string, string[]>>();
 	for (const task of tasks) {
-		const tools = task.runtime.tools;
-		if (tools === undefined || tools.length === 0) continue;
+		const tools = executorToolNames(task);
+		if (tools.length === 0) continue;
 		const id = task.runtime.executor ?? runExecutorId;
 		const mapping = probes.get(id)?.toolMapping;
 		if (mapping === undefined) continue;
@@ -683,7 +702,7 @@ function unavailableToolRefusals(
 		const id = task.runtime.executor ?? runExecutorId;
 		const unavailable = probes.get(id)?.unavailableTools;
 		if (unavailable === undefined) continue;
-		for (const tool of task.runtime.tools ?? []) {
+		for (const tool of executorToolNames(task)) {
 			const reason = unavailable[tool];
 			if (reason === undefined) continue;
 			const key = `${id}\0${tool}`;
@@ -1122,9 +1141,7 @@ export function resolveGeneratedTaskNames(
 	const unmapped =
 		names?.tools === undefined
 			? []
-			: (task.runtime.tools ?? []).filter(
-					(tool) => !names.tools!.includes(tool),
-				);
+			: executorToolNames(task).filter((tool) => !names.tools!.includes(tool));
 	const resolved = resolveTaskNames(
 		[task],
 		executorId,

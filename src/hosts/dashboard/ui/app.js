@@ -4431,7 +4431,7 @@ function renderSelection() {
 					hidden: ["result", "events"].includes(tab) ? "" : null,
 				}),
 				element("div", {
-					class: "activity",
+					class: "activity-log",
 					id: "activity-view",
 					tabindex: "0",
 					role: "log",

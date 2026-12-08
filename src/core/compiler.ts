@@ -85,6 +85,12 @@ import {
 	applyWorkflowToolPolicy,
 	INHERITED_HOST_TOOLS_CLASSIFICATION,
 } from "./tool-policy.js";
+import {
+	dynamicUserToolSnapshot,
+	type UserToolRegistry,
+	userToolProvider,
+	userToolsForStage,
+} from "./user-tools.js";
 
 const COMPILE_CANONICAL_SLOT = Symbol("workflow.compileCanonicalSlot");
 
@@ -112,6 +118,11 @@ const DEFAULT_DYNAMIC_DECISION_LOOP_MAX_STALLS = 3;
 
 export interface CompileOptions {
 	configuration?: WorkflowConfiguration;
+	/**
+	 * The user's tool registry (`user-tools.ts`), loaded by the launching host. Registered names a
+	 * stage selects, and `addTo` additions, get a read-only provider served by their own MCP server.
+	 */
+	userTools?: UserToolRegistry;
 	roleAssignments?: Record<string, WorkflowStageRoleAssignment>;
 	cwd: string;
 	specPath?: string;
@@ -744,6 +755,35 @@ function validateToolName(
 	}
 	if (!TOOL_NAME_PATTERN.test(tool))
 		issues.push({ path, message: `invalid tool name "${tool}"` });
+}
+
+/**
+ * 2026-12-07: registered user tools (`user-tools.ts`). Phase `registered`: names the stage selected get
+ * their provider. Phase `added`: `addTo` tools are added when the stage's effective tools (after the
+ * readOnly filter) still have their `alongside` tool (astra review 2026-12-08, finding 5).
+ */
+function withUserTools(
+	selection: ToolSelection,
+	registry: UserToolRegistry | undefined,
+	workflowName: string,
+	phase: "registered" | "added",
+): ToolSelection {
+	const found = userToolsForStage(registry, workflowName, selection.tools);
+	const registered = phase === "registered" ? found.registered : [];
+	const added = phase === "added" ? found.added : [];
+	if (registry === undefined || registered.length + added.length === 0)
+		return selection;
+	const providers: Record<string, CompiledToolProvider> = {
+		...(selection.toolProviders ?? {}),
+	};
+	for (const name of [...registered, ...added]) {
+		const tool = registry.tools.get(name);
+		if (tool !== undefined) providers[name] = userToolProvider(tool);
+	}
+	return {
+		tools: [...(selection.tools ?? []), ...added],
+		toolProviders: providers,
+	};
 }
 
 function filterToolSelection(selection: ToolSelection): ToolSelection {
@@ -1849,9 +1889,11 @@ async function compileArtifactGraphPlan(
 				issues,
 				`$.artifactGraph.stages.${jsonKey(stage.id)}.tools`,
 			);
-			const rawDynamicToolSelection = resolveToolSelection(
-				[spec.defaults?.tools, stage.tools],
-				undefined,
+			const rawDynamicToolSelection = withUserTools(
+				resolveToolSelection([spec.defaults?.tools, stage.tools], undefined),
+				options.userTools,
+				typeof spec.name === "string" ? spec.name : "",
+				"registered",
 			);
 			const dynamicToolPath =
 				stage.tools !== undefined
@@ -1864,7 +1906,12 @@ async function compileArtifactGraphPlan(
 				issues,
 				dynamicToolPath,
 			);
-			const dynamicToolSelection = filterToolSelection(rawDynamicToolSelection);
+			const dynamicToolSelection = withUserTools(
+				filterToolSelection(rawDynamicToolSelection),
+				options.userTools,
+				typeof spec.name === "string" ? spec.name : "",
+				"added",
+			);
 			const effectiveDynamicToolPolicy = applyWorkflowToolPolicy(
 				dynamicToolSelection.tools,
 				dynamicToolSelection.toolProviders,
@@ -1939,6 +1986,13 @@ async function compileArtifactGraphPlan(
 			if (stageAvailableModels?.length) {
 				dynamicTask.dynamic.availableModels = stageAvailableModels;
 			}
+			// The workers it generates get user tools from this copy, not from the registry at that time.
+			const dynamicUserTools = dynamicUserToolSnapshot(
+				options.userTools,
+				typeof spec.name === "string" ? spec.name : "",
+			);
+			if (dynamicUserTools !== undefined)
+				dynamicTask.dynamic.userTools = dynamicUserTools;
 			dynamicTask.runtime = {
 				...dynamicTask.runtime,
 				...(effectiveDynamicToolPolicy.tools === undefined
@@ -2065,9 +2119,14 @@ async function compileArtifactGraphPlan(
 		)
 			.filter(Boolean)
 			.join("\n\n");
-		const toolSelection = resolveToolSelection(
-			[spec.defaults?.tools, authoredTools],
-			stageAgent.tools,
+		const toolSelection = withUserTools(
+			resolveToolSelection(
+				[spec.defaults?.tools, authoredTools],
+				stageAgent.tools,
+			),
+			options.userTools,
+			typeof spec.name === "string" ? spec.name : "",
+			"registered",
 		);
 		const toolPath =
 			authoredTools !== undefined
@@ -2075,7 +2134,17 @@ async function compileArtifactGraphPlan(
 				: spec.defaults?.tools !== undefined
 					? "$.defaults.tools"
 					: `$.artifactGraph.stages.${jsonKey(stage.id)}.agent`;
-		validateToolSubset(toolSelection.tools, stageAgent, issues, toolPath);
+		// A registered user tool is the user's own grant: the agent's ceiling does not cover it, and a
+		// selection of user tools only needs no ceiling.
+		const executorSelection = toolSelection.tools?.filter(
+			(tool) => !options.userTools?.tools.has(tool),
+		);
+		if (
+			executorSelection === undefined ||
+			executorSelection.length > 0 ||
+			toolSelection.tools?.length === 0
+		)
+			validateToolSubset(executorSelection, stageAgent, issues, toolPath);
 		validateDelegationBoundary(toolSelection.tools, issues, toolPath);
 		const readOnlyDeclared =
 			each?.readOnly ??
@@ -2086,15 +2155,20 @@ async function compileArtifactGraphPlan(
 			false;
 		// WP12d-1 (review #1): a declared readOnly stage stays read-only in both permission modes.
 		// Tools that are not read-only are removed (warning); when none remains the stage is refused.
-		const filteredToolSelection = readOnlyDeclared
-			? filterReadOnlyToolSelection(
-					filterToolSelection(toolSelection),
-					stage.id,
-					toolPath,
-					issues,
-					warnings,
-				)
-			: filterToolSelection(toolSelection);
+		const filteredToolSelection = withUserTools(
+			readOnlyDeclared
+				? filterReadOnlyToolSelection(
+						filterToolSelection(toolSelection),
+						stage.id,
+						toolPath,
+						issues,
+						warnings,
+					)
+				: filterToolSelection(toolSelection),
+			options.userTools,
+			typeof spec.name === "string" ? spec.name : "",
+			"added",
+		);
 		// WP35: a declared readOnly stage never inherits host tools (they are mutation-capable).
 		const effectiveToolPolicy = applyWorkflowToolPolicy(
 			filteredToolSelection.tools,

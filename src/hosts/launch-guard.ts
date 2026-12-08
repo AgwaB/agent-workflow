@@ -98,6 +98,8 @@ export interface LaunchFingerprintInput {
 	effort?: string;
 	/** WP19 (review #8): the resolved execution identity (see launch.ts). */
 	execution?: Record<string, unknown>;
+	/** 2026-12-08: digest of the user-tool registry file (`userToolsDigest`); absent without one. */
+	userTools?: string;
 }
 
 interface LaunchClaim {
@@ -164,6 +166,8 @@ export function launchFingerprint(input: LaunchFingerprintInput): string {
 		].sort(),
 		model: input.model ?? "",
 		effort: input.effort ?? "",
+		// Only with a registry, so launches without one keep their identity (astra review, finding 12).
+		...(input.userTools === undefined ? {} : { userTools: input.userTools }),
 	};
 	return createHash("sha256")
 		.update(JSON.stringify(canonical(identity)))

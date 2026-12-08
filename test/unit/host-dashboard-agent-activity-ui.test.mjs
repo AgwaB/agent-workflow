@@ -198,3 +198,48 @@ test("loading draws no spinner in the panel corner; screen readers still hear it
 		spinners: 0,
 	});
 });
+
+test("a running row in a stage list is one quiet line, not the Activity panel's box", {
+	timeout: 90000,
+}, async (t) => {
+	// 2026-11-30 (owner screenshot): the Activity panel's `.activity` box also styled the list
+	// row's `agent-sub activity` line, drawing a bordered box right under each running title.
+	const { f, b } = await setup(t);
+	await b.open(`${f.origin}/?run=${RUN}&stage=reviewers`);
+	await b.waitFor(
+		() => !!document.querySelector(".agent-item.running .agent-sub"),
+	);
+	const row = await b.evaluate(() => {
+		const sub = document.querySelector(".agent-item.running .agent-sub");
+		const title = sub
+			.closest(".agent-item")
+			.querySelector(".agent-title")
+			.getBoundingClientRect();
+		const style = getComputedStyle(sub);
+		return {
+			border: style.borderTopWidth,
+			padding: style.paddingTop,
+			font: style.fontFamily,
+			gap: Math.round(sub.getBoundingClientRect().top - title.bottom),
+		};
+	});
+	assert.equal(row.border, "0px", "no box border");
+	assert.equal(row.padding, "0px", "no box padding");
+	assert.doesNotMatch(row.font, /mono/i, "reads as a status line, not a log");
+	assert.ok(
+		row.gap >= 0 && row.gap <= 4,
+		`line sits under its title (gap ${row.gap}px)`,
+	);
+	await b.open(`${f.origin}/?run=${RUN}&task=reviewers.ledger-double-write`);
+	await b.waitFor(
+		() => !!document.querySelector("#activity-view .activity-label"),
+	);
+	const panel = await b.evaluate(() => ({
+		border: getComputedStyle(document.querySelector("#activity-view"))
+			.borderTopWidth,
+		shimmer: getComputedStyle(
+			document.querySelector("#activity-view .activity-label"),
+		).animationName,
+	}));
+	assert.deepEqual(panel, { border: "1px", shimmer: "none" });
+});

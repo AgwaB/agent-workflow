@@ -74,6 +74,14 @@ export interface CompiledToolProvider {
 	 * through `SubmitRequest.mcpServers`.
 	 */
 	mcpServer?: { name: string; command: string; args: string[] };
+	/**
+	 * A tool from the user's registry (`user-tools.ts`, never authored in a spec): the MCP tool its
+	 * server serves and what its output is to the web quote check. Never sent as a native tool.
+	 */
+	userTool?: {
+		mcpTool: string;
+		evidence?: "page-text" | "summary" | "search-results";
+	};
 }
 
 export interface WorkflowDefaults {
@@ -664,6 +672,14 @@ export interface CompiledDynamicWorkflowTask {
 	decisionLoop?: CompiledDynamicDecisionLoop;
 	runtimeOverrides?: WorkflowRuntimeDefaults;
 	availableModels?: WorkflowModelInfo[];
+	/**
+	 * 2026-12-08: the user's registered tools (`user-tools.ts`) frozen at launch for the workers this stage
+	 * generates: each tool's provider and the tools it is added alongside in this workflow (`addTo`).
+	 */
+	userTools?: Record<
+		string,
+		{ provider: CompiledToolProvider; alongside: string[] }
+	>;
 }
 
 /**
@@ -1931,6 +1947,19 @@ export interface WorkflowRunRecord {
 	 * the stage does not depend on the environment of whichever process later drives the run.
 	 */
 	evidenceRefetch?: true;
+	/**
+	 * 2026-12-07: what each user tool's output is to the web quote check, keyed by the tool's MCP
+	 * name (`mcp__<server>__<tool>`); only tools registered with `evidence`. Absent: none. Since
+	 * 2026-12-08 each entry names its registered tool and counts only for tasks that have that tool;
+	 * a bare form (runs recorded on 2026-12-07) counts for every task.
+	 */
+	userToolEvidence?: Record<
+		string,
+		| "page-text"
+		| "summary"
+		| "search-results"
+		| { tool: string; form: "page-text" | "summary" | "search-results" }
+	>;
 	/**
 	 * 2026-11-01: run-scoped experimental flags enabled at launch (experimental-speed-flags.ts
 	 * RUN_SCOPED_EXPERIMENTAL_FLAGS); absent on runs created before, which read the environment.

@@ -15,6 +15,9 @@
 //                 (sessionId / resumeSessionId); "always": for every attempt (an adapter that keeps
 //                 sessions regardless, to test the engine's release)
 //   logPrompt     true: the submit log entry carries the task prompt sent to the executor
+//   toolMapping   the executor's declared tool mapping (pre-launch unmapped-tool refusals)
+//   logLaunch     true: the submit log entry carries the system prompt and the injected MCP servers'
+//                 name, command and args
 //   deleteResult  deleteOwnedSession result (default "deleted"); "missing": no deleteOwnedSession
 //   beforeOutputSteps normalized events / fake approval steps after started (blocked-action tests)
 //   stepDelayMs   delay between script steps
@@ -397,6 +400,9 @@ export function createExecutor(config) {
 		contractVersion: "0.1.0",
 		probe: () => probeInner.probe(),
 		capabilities: () => probeInner.capabilities(),
+		...(config.toolMapping === undefined
+			? {}
+			: { toolMapping: config.toolMapping }),
 		async submit(req) {
 			log(effectLog, {
 				type: "submit",
@@ -416,6 +422,16 @@ export function createExecutor(config) {
 				sessionId: req.sessionId ?? null,
 				resumeSessionId: req.resumeSessionId ?? null,
 				...(config.logPrompt === true ? { prompt: req.prompt } : {}),
+				...(config.logLaunch === true
+					? {
+							systemPrompt: req.systemPrompt ?? null,
+							mcpServerSpecs: (req.mcpServers ?? []).map((server) => ({
+								name: server.name,
+								command: server.command,
+								args: server.args,
+							})),
+						}
+					: {}),
 				...(isAutoClassifierRequest(req) ? { autoClassifier: true } : {}),
 				// WP35: Pi-only per-task descriptor config the engine added for this attempt.
 				...Object.fromEntries(

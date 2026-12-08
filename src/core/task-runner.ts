@@ -27,6 +27,7 @@ import {
 	renderWorkerPromptToolNames,
 	renderWorkerTaskPromptToolNames,
 	workflowArtifactToolGuidelinesSection,
+	mcpPrefixedToolName,
 } from "./artifact-tool-names.js";
 import { DEFAULT_WORKER_TOOLS, workflowTaskReadOnly } from "./tool-policy.js";
 import {
@@ -34,6 +35,11 @@ import {
 	setWorkflowTaskRunner,
 } from "./task-launch.js";
 import { type WorkflowLaunchAuthorityGrant } from "./types.js";
+import {
+	userToolNames,
+	userToolSafeModeMessage,
+	userToolSafeModeRefusal,
+} from "./user-tools.js";
 import { cleanupWorkerRun } from "./task-cancellation.js";
 import { createHash } from "node:crypto";
 import {
@@ -266,6 +272,18 @@ async function launchWorkerTaskGated(
 			message: error instanceof Error ? error.message : String(error),
 		};
 	}
+	// The last gate for every task, generated and replayed ones included: in safe mode a task that runs
+	// readOnly (declared or forced here) never starts with a user's MCP server.
+	const userToolRefusal = userToolSafeModeRefusal(
+		workflowRunPermissionMode(run),
+		compiledTask,
+		capabilityLaunch.forcedReadOnly,
+	);
+	if (userToolRefusal !== undefined)
+		return {
+			kind: "fatal",
+			message: userToolSafeModeMessage([userToolRefusal]),
+		};
 	// R#5 (D2): a task that requires a worktree must run inside its managed worktree. This is
 	// the last gate before an executor effect, whatever engine path prepared the task.
 	assertWorktreeEnforced(task, compiledTask);
@@ -630,10 +648,14 @@ async function launchWorkerTaskGated(
 				);
 				// `undefined` tools meant "the host's default tool selection" for Pi; the
 				// runtime requires an explicit list, so use the same default worker tools.
+				// User tools are served by their own injected MCP server, never as native tools.
 				workerOptions.tools =
 					effectiveLaunchTools === undefined
 						? [...DEFAULT_WORKER_TOOLS]
-						: [...effectiveLaunchTools];
+						: effectiveLaunchTools.filter(
+								(tool) =>
+									!userToolNames(sealedLaunch.toolProviders).includes(tool),
+							);
 				workerOptions.mcpServers = preparedMcpServers(sealedLaunch, {
 					artifactOutputLimitChars: artifactServerOutputLimitForRun(
 						run,
@@ -1452,7 +1474,20 @@ function buildSystemPrompt(
 				: [
 						"When complete, provide a concise final report with findings, changed files if any, and blockers.",
 					];
-	const enabledTools = effectiveLaunchTools ?? [];
+	// A user tool is called by its MCP name (`mcp__<server>__<tool>`, the same on Pi, Codex and Claude).
+	const userToolNamesByTool = new Map<string, string>();
+	for (const tool of effectiveLaunchTools ?? []) {
+		const provider = task.runtime.toolProviders?.[tool];
+		if (provider?.userTool !== undefined && provider.mcpServer !== undefined)
+			userToolNamesByTool.set(
+				tool,
+				mcpPrefixedToolName(provider.mcpServer.name, provider.userTool.mcpTool),
+			);
+	}
+	const enabledTools = (effectiveLaunchTools ?? []).map(
+		(tool) => userToolNamesByTool.get(tool) ?? tool,
+	);
+	const userTools = [...userToolNamesByTool.values()];
 	const inheritedHostTools = options.inheritedHostTools ?? [];
 	const hostTools = inheritedHostTools.length > 0;
 	const toolPolicy = [
@@ -1462,6 +1497,11 @@ function buildSystemPrompt(
 			: enabledTools.length > 0
 				? `Only these ${hostTools ? "workflow tools" : "tools"} are enabled for this workflow task: ${enabledTools.join(", ")}.`
 				: `No ${hostTools ? "workflow tools" : "tools"} are enabled for this workflow task.`,
+		// 2026-12-07 live check: with only the built-in web line below, workers read social pages with
+		// fetch_content (login wall) and left the user's reader unused.
+		userTools.length > 0
+			? `User tools registered on this machine: ${userTools.join(", ")}. Read each one's description; where it says the tool handles something better than a built-in tool (for example pages the built-in tools cannot read), use it for that instead.`
+			: undefined,
 		// WP39b (live bundle 5, O8): inherited host tools (Pi executor only, never readOnly stages).
 		hostTools
 			? `Host tools inherited from the Pi session are also available: ${inheritedHostTools.map((name) => (name === "mcp__*" ? "mcp__* (matching MCP tools)" : name)).join(", ")}; use them when the task needs them. Discover MCP tools through tool_search or codemode; trust, exposure and permission checks still apply.`

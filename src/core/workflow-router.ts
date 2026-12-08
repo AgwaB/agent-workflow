@@ -44,6 +44,7 @@ import type {
 	WorkflowAutoRoute,
 	WorkflowToolSpec,
 } from "./types.js";
+import { loadUserTools } from "./user-tools.js";
 import type {
 	WorkflowModelInfo,
 	WorkflowRuntimeDefaults,
@@ -787,6 +788,7 @@ async function resolveEffectiveCandidateFacts(
 		return;
 	try {
 		assertBoundedWorkflowAutoJson(candidate.spec);
+		const userTools = await loadUserTools();
 		const sourceRoot = await realpath(dirname(candidate.specPath));
 		const rootPath = await realpath(candidate.specPath);
 		const documents: Array<{
@@ -850,6 +852,8 @@ async function resolveEffectiveCandidateFacts(
 			}
 			compiled.push(
 				await compileWorkflow(document.spec, {
+					// The same tool selection a launch compiles (astra review, finding 11).
+					...(userTools === undefined ? {} : { userTools }),
 					cwd: request.cwd,
 					specPath: document.path,
 					runtimeDefaults: request.runtimeDefaults,
