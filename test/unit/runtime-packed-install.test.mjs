@@ -118,10 +118,11 @@ test("packed tarball installs Pi-free and runs the runtime from dist", async (t)
 			"dist/runtime/native/darwin-process-identity.manifest.json",
 		])
 			assert.ok(files.has(path), `tarball must contain ${path}`);
+		// 2026-11-29: plus the private service launcher (supervision and hooks run through it; not an npm bin).
 		assert.deepEqual(
 			[...files.keys()].filter((path) => path.startsWith("src/")).sort(),
-			Object.values(pkg.bin).sort(),
-			"only bin launchers ship under src; native source stays in the source checkout",
+			[...Object.values(pkg.bin), "src/hosts/cli/service.mjs"].sort(),
+			"only launchers ship under src; native source stays in the source checkout",
 		);
 		const helper = files.get(`dist/${HELPER}`);
 		assert.ok(helper, `tarball must contain dist/${HELPER}`);

@@ -378,7 +378,8 @@ test("workflow_profile workflow-* ops: reads are free, writes ask through elicit
 		(await api.workflowPreferenceAction(ctx, { op: "list" })).data.preferences,
 		[],
 	);
-	// Without elicitation support a write is refused with the terminal command.
+	// Without elicitation support a write is refused; since 2026-11-29 it names no terminal command (the
+	// profile commands are not public any more).
 	const plain = await inProcessHostServer({ root: cwd, env });
 	clients.push(plain);
 	await plain.initialize("2025-06-18");
@@ -388,10 +389,7 @@ test("workflow_profile workflow-* ops: reads are free, writes ask through elicit
 		profile: "codex",
 	});
 	assert.equal(refused.isError, true);
-	assert.equal(
-		refused.structuredContent.data.command,
-		"agent-workflow dashboard --open",
-	);
+	assert.equal(refused.structuredContent.data.command, undefined);
 });
 
 function fakePi() {

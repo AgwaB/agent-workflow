@@ -484,7 +484,7 @@ class Picker {
 			isExecutorProfileName(name) &&
 			!(await this.ui.confirm(
 				`"${name}" is the default profile of ${name} stages`,
-				`Saving it changes the model and effort ${name} stages use where the workflow, the launch and the chosen profile set none. Removing the saved profile restores the built-in one.`,
+				`Saving it changes the model and effort ${name} stages use where the workflow, the launch and the chosen profile set none. Removing it in the dashboard's profile settings restores the built-in one.`,
 			))
 		)
 			return undefined;

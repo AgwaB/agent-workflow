@@ -414,10 +414,9 @@ test(
 					(n) => n.textContent,
 				);
 			});
-			assert.equal(commands.length, 1);
-			assert.ok(commands[0].endsWith(`--stream ${stream}`), commands[0]);
-			assert.ok(commands[0].includes(r.runId));
-			assert.ok(commands[0].includes(task.specId));
+			// 2026-11-29: `logs` is not a public command any more; the panel names no shell command
+			// for the stream (the stream itself stays in the tab).
+			assert.deepEqual(commands, [], `${tab} → ${stream}`);
 		}
 	},
 );
