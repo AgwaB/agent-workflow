@@ -329,9 +329,9 @@ export async function startDashboardServer(
 		if (!run || run.runId !== runId) throw new HttpError(404, "run not found");
 		return safe(run);
 	};
-	const runsPayload = async (source: DashboardSource) => ({
+	const runsPayload = async (source: DashboardSource, poll = false) => ({
 		serverTime: serverTime(),
-		runs: safe(await source.listRuns()),
+		runs: safe(await source.listRuns({ poll })),
 	});
 
 	const management = createDashboardManagement({
@@ -383,7 +383,7 @@ export async function startDashboardServer(
 			if (busy || closed || response.writableNeedDrain) return;
 			busy = true;
 			void (async () => {
-				const runs = await runsPayload(source);
+				const runs = await runsPayload(source, true);
 				send("runs", runs, runs.runs);
 				if (runId) send("run", await getRun(source, runId));
 				if (now() - lastHeartbeat >= 15_000) heartbeat();

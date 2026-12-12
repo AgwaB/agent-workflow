@@ -1,3 +1,4 @@
+import { assertHostContext } from "../core/host-context.js";
 import { outputRetriesUsed } from "../core/output-retry-count.js";
 import {
 	blockedActionsLabel,
@@ -48,6 +49,7 @@ import {
 	compiledWorkflowPath,
 	isWorkflowRunLeaseLive,
 	listRunRecords,
+	scanRunRecords,
 	readRunRecord,
 	workflowRunDir,
 } from "../core/store.js";
@@ -223,6 +225,66 @@ async function terminalPresentation(
 	).catch(() => undefined);
 }
 
+function statusSnapshot(
+	run: WorkflowRunRecord,
+	driverLive: boolean | undefined,
+	presentation: WorkflowResultPresentation | undefined,
+): NonNullable<StatusData["run"]> {
+	return {
+		...summarizeRun(run),
+		live: driverLive ?? false,
+		...(presentation?.verdict ? { verdict: presentation.verdict } : {}),
+		...(presentation?.verdictGate ? { verdictGate: true as const } : {}),
+		reportArtifacts: presentation?.artifacts ?? [],
+		tasks: run.tasks.map((task) => ({
+			...(projectBlockedActions(task.blockedActions)
+				? { blockedActions: projectBlockedActions(task.blockedActions) }
+				: {}),
+			taskId: task.taskId,
+			specId: task.specId,
+			status: task.status,
+			statusDetail: String(task.statusDetail),
+			...(task.runtime?.executor
+				? {
+						executor: task.runtime.executor,
+						...(task.runtime.model ? { model: task.runtime.model } : {}),
+						...(task.runtime.effort ? { effort: task.runtime.effort } : {}),
+					}
+				: {}),
+		})),
+	};
+}
+
+/** Project list rows from one consistent record each. Skip logs, parent usage and human cards. */
+export async function* runListSnapshots(
+	ctx: HostApiContext,
+	skip: Parameters<typeof scanRunRecords>[1],
+) {
+	assertActionAllowed(ctx, "status");
+	assertActionAllowed(ctx, "show");
+	for (const record of await scanRunRecords(ctx.cwd, skip)) {
+		if (record.parentRunId) continue;
+		// Keep the same context check as the point read this replaces.
+		if (record.hostContext !== undefined) assertHostContext(record.hostContext);
+		const run = await readRunInterruptingDriverLost(ctx.cwd, record);
+		const [live, presentation, launch, runtimeTask] = await Promise.all([
+			readDriverLive(ctx.cwd, run),
+			terminalPresentation(ctx.cwd, run, REPORT_MAX_BYTES),
+			launchSummary(ctx.cwd, run),
+			readRuntimeTask(ctx, run.runId),
+		]);
+		yield {
+			run: statusSnapshot(run, live, presentation),
+			shown: {
+				kind: "run" as const,
+				run,
+				...(launch ? { launch } : {}),
+				...(runtimeTask !== undefined ? { runtimeTask } : {}),
+			},
+		};
+	}
+}
+
 /** `status [run]`: one run (refreshed) or every top-level run. */
 export async function statusAction(
 	ctx: HostApiContext,
@@ -310,27 +372,7 @@ export async function statusAction(
 		"success",
 		{
 			run: {
-				...summarizeRun(run),
-				live: driverLive ?? false,
-				...(presentation?.verdict ? { verdict: presentation.verdict } : {}),
-				...(presentation?.verdictGate ? { verdictGate: true as const } : {}),
-				reportArtifacts: presentation?.artifacts ?? [],
-				tasks: run.tasks.map((task) => ({
-					...(projectBlockedActions(task.blockedActions)
-						? { blockedActions: projectBlockedActions(task.blockedActions) }
-						: {}),
-					taskId: task.taskId,
-					specId: task.specId,
-					status: task.status,
-					statusDetail: String(task.statusDetail),
-					...(task.runtime?.executor
-						? {
-								executor: task.runtime.executor,
-								...(task.runtime.model ? { model: task.runtime.model } : {}),
-								...(task.runtime.effort ? { effort: task.runtime.effort } : {}),
-							}
-						: {}),
-				})),
+				...statusSnapshot(run, driverLive, presentation),
 				...(parentUsage ? { parentUsage } : {}),
 			},
 		},
