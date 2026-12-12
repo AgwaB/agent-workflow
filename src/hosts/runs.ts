@@ -8,6 +8,7 @@ import {
 // Wait calls are bounded to 45 seconds and return terminal=false for an unsettled run.
 // A returned settled state is marked seen for notification checks.
 import { readFile } from "node:fs/promises";
+import { setTimeout as delay } from "node:timers/promises";
 import { join } from "node:path";
 
 import {
@@ -755,6 +756,37 @@ export async function waitAction(
 			readRunRecord(ctx.cwd, resolved.runId),
 		);
 	}
+	return waitResult(ctx, run, timeoutMs);
+}
+
+/** A bounded CLI wait must never take the scheduler lease from the supervisor. */
+export async function observeRun(
+	ctx: HostApiContext,
+	request: WaitRequest,
+): Promise<HostResult<WaitData>> {
+	assertActionAllowed(ctx, "wait");
+	const timeoutMs = boundedWaitTimeout(request.timeoutMs, false);
+	const deadline = Date.now() + timeoutMs;
+	const id = requireRunRef(request.runId, "wait");
+	for (;;) {
+		request.signal?.throwIfAborted();
+		const run = await readRunRecord(ctx.cwd, id);
+		request.onProgress?.(summarizeRun(run));
+		const remaining = deadline - Date.now();
+		if (!hasActiveSchedulerWork(run) || remaining <= 0)
+			return waitResult(ctx, run, timeoutMs, true);
+		await delay(Math.min(250, remaining), undefined, {
+			signal: request.signal,
+		});
+	}
+}
+
+async function waitResult(
+	ctx: HostApiContext,
+	run: WorkflowRunRecord,
+	timeoutMs: number,
+	observing = false,
+): Promise<HostResult<WaitData>> {
 	const stillRunning = hasActiveSchedulerWork(run);
 	const terminal = await summarizeWorkflowTerminal(ctx.cwd, run);
 	const presentation = terminal.terminal
@@ -815,7 +847,10 @@ export async function waitAction(
 	const hints = hostCommandHints(ctx.host);
 	let text: string;
 	if (stillRunning) {
-		text = `Workflow still running: ${run.name ?? "workflow"}\nRun: ${run.runId}\nProgress: ${run.taskSummary.completed}/${run.taskSummary.total} completed, ${run.taskSummary.running} running (waited ${timeoutMs}ms; wait again to keep driving it)`;
+		const next = observing
+			? `check progress: ${hints.status(run.runId)}`
+			: "wait again to keep driving it";
+		text = `Workflow still running: ${run.name ?? "workflow"}\nRun: ${run.runId}\nProgress: ${run.taskSummary.completed}/${run.taskSummary.total} completed, ${run.taskSummary.running} running (waited ${timeoutMs}ms; ${next})`;
 		if (nextRetry)
 			text += `\nNow ${formatScheduledRetryWait(nextRetry)}${nextRetry.message ? `: ${nextRetry.message}` : ""}; no progress before then.`;
 		const providerPause = formatProviderPauseLine(run);
