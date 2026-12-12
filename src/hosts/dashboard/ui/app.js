@@ -734,6 +734,7 @@ async function navigateDashboard(
 	if (projectChanged) {
 		runs = [];
 		noticeState = { acknowledged: new Set(), states: new Map() };
+		noticeRevision++;
 		cleanup = {
 			key: "",
 			preview: null,
@@ -988,9 +989,9 @@ const dismissKey = () =>
 	`agent-workflow:dismissed-needs:${session?.project?.path ?? session?.project?.name ?? ""}`;
 const needKey = (need, runId) =>
 	[runId, need.kind, need.requestId ?? need.taskId ?? "", need.since].join("|");
-function dismissedNeeds() {
+function dismissedNeeds(storageKey = dismissKey()) {
 	try {
-		const value = JSON.parse(localStorage.getItem(dismissKey()) || "[]");
+		const value = JSON.parse(localStorage.getItem(storageKey) || "[]");
 		return new Set(
 			Array.isArray(value)
 				? value.filter((key) => typeof key === "string")
@@ -1000,9 +1001,9 @@ function dismissedNeeds() {
 		return new Set();
 	}
 }
-function saveDismissedNeeds(keys) {
+function saveDismissedNeeds(keys, storageKey = dismissKey()) {
 	try {
-		localStorage.setItem(dismissKey(), JSON.stringify([...keys].slice(-200)));
+		localStorage.setItem(storageKey, JSON.stringify([...keys].slice(-200)));
 	} catch {
 		// Storage unavailable: the dismissal lasts until the next repaint only.
 	}
@@ -1019,22 +1020,36 @@ function allNeeds() {
  * not a notice, and a refused write fall back to this browser's own list (the previous behavior).
  */
 let noticeState = { acknowledged: new Set(), states: new Map() };
+// A late read must not overwrite a newer read, dismissal or project switch.
+let noticeRevision = 0;
+const noticesRoute = (project, path = "") =>
+	`/api/projects/${encodeURIComponent(project)}/notices${path}`;
+async function readNotices(project) {
+	const listed = (await api(noticesRoute(project))).data;
+	return {
+		acknowledged: new Set(
+			(listed.acknowledgements || [])
+				.filter((entry) => entry.active)
+				.map((entry) => entry.runId),
+		),
+		states: new Map(
+			(listed.notices || []).map((entry) => [entry.runId, entry]),
+		),
+	};
+}
+// Never use a newer failure's digest to dismiss the failure the user actually saw.
+function noticeDigest(notices, run) {
+	const entry = notices?.states.get(run.runId);
+	return entry?.updatedAt === run.updatedAt ? entry?.sha256 : undefined;
+}
 async function refreshNotices() {
 	if (!state.project || state.project === "all") return;
-	const project = state.project;
+	const project = state.project,
+		revision = ++noticeRevision;
 	try {
-		const listed = (await api(projectRoute("notices"))).data;
-		if (state.project !== project) return;
-		noticeState = {
-			acknowledged: new Set(
-				(listed.acknowledgements || [])
-					.filter((entry) => entry.active)
-					.map((entry) => entry.runId),
-			),
-			states: new Map(
-				(listed.notices || []).map((entry) => [entry.runId, entry.sha256]),
-			),
-		};
+		const read = await readNotices(project);
+		if (state.project !== project || revision !== noticeRevision) return;
+		noticeState = read;
 	} catch {
 		// Keep the last known notices: a failed read never shows a dismissed item again.
 	}
@@ -1058,60 +1073,80 @@ function visibleNeeds() {
 }
 function setNeedDismissed(needs, dismissed) {
 	// The rail changes at once; the shared acknowledgement is written after, and a refused write
-	// falls back to this browser's list.
-	const current = dismissedNeeds();
+	// falls back to this browser's list. A failure that appeared after the last notice read is
+	// hidden at once too and acknowledged with the state read just before the write.
+	const storageKey = dismissKey();
+	const current = dismissedNeeds(storageKey);
 	const shared = [];
+	const project = state.project;
 	for (const need of needs) {
 		const runId = need.run.runId;
-		const sha256 = noticeState.states.get(runId);
+		const sha256 = noticeDigest(noticeState, need.run);
 		if (dismissed) {
-			if (!readonly() && sha256) {
+			if (!readonly() && project) {
 				noticeState.acknowledged.add(runId);
 				shared.push({ need, runId, sha256 });
 			} else current.add(need.key);
 		} else {
 			current.delete(need.key);
-			if (!readonly() && noticeState.acknowledged.has(runId)) {
+			if (!readonly() && project && noticeState.acknowledged.has(runId)) {
 				noticeState.acknowledged.delete(runId);
 				shared.push({ need, runId });
 			}
 		}
 	}
 	saveDismissedNeeds(current);
+	if (shared.length) noticeRevision++;
 	renderTop();
 	renderRail();
 	if (homeShown()) renderHome();
 	if (!shared.length) return;
-	Promise.all(
-		shared.map(async ({ need, runId, sha256 }) => {
-			try {
-				await api(
-					projectRoute(
-						`notices/${encodeURIComponent(runId)}/${dismissed ? "acknowledge" : "clear"}`,
-					),
-					{
-						method: "POST",
-						headers: {
-							"Content-Type": "application/json",
-							"X-AW-CSRF": session.csrf,
-						},
-						body: JSON.stringify(
-							dismissed
-								? { state: sha256, reason: "Dismissed in the dashboard" }
-								: {},
-						),
-					},
-				);
-			} catch {
-				if (!dismissed) return;
-				const kept = dismissedNeeds();
-				kept.add(need.key);
-				saveDismissedNeeds(kept);
-			}
-		}),
-	)
-		.then(refreshNotices)
+	const keepLocally = (need) => {
+		const kept = dismissedNeeds(storageKey);
+		kept.add(need.key);
+		saveDismissedNeeds(kept, storageKey);
+	};
+	const latest =
+		dismissed && shared.some((entry) => !entry.sha256)
+			? readNotices(project).catch(() => null)
+			: Promise.resolve(null);
+	latest
+		.then((read) =>
+			Promise.all(
+				shared.map(async ({ need, runId, sha256 }) => {
+					const digest = dismissed
+						? (sha256 ?? noticeDigest(read, need.run))
+						: undefined;
+					// Not a notice (or the list could not be read): this browser's list, as before.
+					if (dismissed && !digest) return keepLocally(need);
+					try {
+						await api(
+							noticesRoute(
+								project,
+								`/${encodeURIComponent(runId)}/${dismissed ? "acknowledge" : "clear"}`,
+							),
+							{
+								method: "POST",
+								headers: {
+									"Content-Type": "application/json",
+									"X-AW-CSRF": session.csrf,
+								},
+								body: JSON.stringify(
+									dismissed
+										? { state: digest, reason: "Dismissed in the dashboard" }
+										: {},
+								),
+							},
+						);
+					} catch {
+						if (dismissed) keepLocally(need);
+					}
+				}),
+			),
+		)
+		.then(() => state.project === project && refreshNotices())
 		.then(() => {
+			if (state.project !== project) return;
 			renderTop();
 			renderRail();
 			if (homeShown()) renderHome();
@@ -1383,7 +1418,9 @@ function renderRail() {
 				{ class: "need-restore link" },
 			),
 		);
-	if (!runs.length)
+	if (!state.project)
+		rail.append(element("p", { class: "muted" }, RUN_HISTORY_HINT));
+	else if (!runs.length)
 		rail.append(element("p", { class: "muted" }, "No runs yet"));
 	// Today / Earlier headings (2026-11-11, owner chose the compact rail), only when both occur.
 	const today = new Date(now()).toDateString();
@@ -7665,11 +7702,31 @@ function connectEvents() {
 		"runs",
 		receive((data) => {
 			syncClock(data.serverTime);
+			const previous = new Map(
+				allNeeds()
+					.filter(dismissible)
+					.map((need) => [need.key, need.run.updatedAt]),
+			);
 			runs = data.runs;
+			// Ordinary progress events must not trigger another project-wide notice scan.
+			let changed = false;
+			for (const need of allNeeds()) {
+				if (!dismissible(need) || previous.get(need.key) === need.run.updatedAt)
+					continue;
+				noticeState.acknowledged.delete(need.run.runId);
+				changed = true;
+			}
 			renderTop();
 			renderRail();
-			// No run open: the overview follows the run list.
 			if (homeShown()) renderHome();
+			if (!changed) return;
+			const project = state.project;
+			refreshNotices().then(() => {
+				if (eventSource !== source || state.project !== project) return;
+				renderTop();
+				renderRail();
+				if (homeShown()) renderHome();
+			});
 		}),
 	);
 	source.addEventListener(
@@ -8089,6 +8146,7 @@ window.addEventListener("pageshow", (event) => {
 		navigateDashboard(readState(), { traversal: true });
 });
 const PROJECT_KEY = "agent-workflow:project";
+const RUN_HISTORY_HINT = "Choose a project to see its run history.";
 function selectProject(id) {
 	if (!discardSettingsDrafts()) {
 		const chooser = document.querySelector('[aria-label="Project"]');
@@ -8102,7 +8160,7 @@ function selectProject(id) {
 	}
 	navigateDashboard(
 		readState(
-			`/?project=${encodeURIComponent(id)}${managementView() ? `&view=${state.view}` : ""}`,
+			`/?project=${encodeURIComponent(id)}${managementView() || state.view === "runs" ? `&view=${state.view}` : ""}`,
 		),
 	);
 }
@@ -8116,6 +8174,9 @@ function renderOverview() {
 			"section",
 			{ class: "projects-overview" },
 			element("h1", {}, "All projects"),
+			state.view === "runs"
+				? element("p", { class: "run-history-hint" }, RUN_HISTORY_HINT)
+				: null,
 			element(
 				"p",
 				{ class: "muted" },
