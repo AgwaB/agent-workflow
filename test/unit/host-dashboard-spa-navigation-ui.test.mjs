@@ -367,3 +367,39 @@ test("N5: reduced motion disables centre transitions during in-app navigation", 
 	);
 	assert.deepEqual(b.errors, []);
 });
+
+// 2026-12-12 (review): Run history belongs to one project. With all projects shown it asks for a
+// project instead of reading "No runs yet", and choosing one keeps Run history.
+test("N6: Run history with all projects asks for a project and keeps the view on selection", {
+	timeout: 60000,
+}, async (t) => {
+	const fixture = await createFixtureServer();
+	t.after(() => fixture.close());
+	const b = await browser(t);
+	await b.send("Page.navigate", {
+		url: `${fixture.origin}/?project=all&view=runs`,
+	});
+	await b.waitFor(() => !!document.querySelector(".projects-overview"));
+	const shown = await b.evaluate(() => ({
+		rail: document.querySelector("#rail").textContent,
+		center: document.querySelector("#center").textContent,
+		current: document
+			.querySelector('#rail .management-nav a[href*="view=runs"]')
+			?.getAttribute("aria-current"),
+	}));
+	assert.equal(shown.current, "page");
+	assert.doesNotMatch(shown.rail, /No runs yet/);
+	assert.match(shown.rail, /Choose a project to see its run history/);
+	assert.match(shown.center, /Choose a project to see its run history/);
+	await b.click(".project-card button");
+	await b.waitFor(() => !!document.querySelector(".run-header"));
+	const after = await b.evaluate(() => ({
+		view: new URL(location.href).searchParams.get("view"),
+		run: new URL(location.href).searchParams.get("run"),
+		current: document
+			.querySelector('#rail .management-nav a[href*="view=runs"]')
+			?.getAttribute("aria-current"),
+	}));
+	assert.equal(after.current, "page");
+	assert.ok(after.view === "runs" || after.run, "Run history stays selected");
+});

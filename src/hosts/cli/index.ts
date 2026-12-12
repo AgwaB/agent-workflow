@@ -48,6 +48,7 @@ import {
 	type WaitData,
 	waitAction,
 } from "../api.js";
+import { observeRun } from "../runs.js";
 import { findProjectRoot, runProject } from "../project-root.js";
 import {
 	CLI_SYNTAX,
@@ -204,8 +205,12 @@ export function exitCodeFor(result: HostResult<unknown>): number {
 	return result.ok ? EXIT_OK : EXIT_FAILED;
 }
 
+// The bin exits as soon as this command returns. An embedded caller supplying IO
+// keeps its own process (including any in-memory executors) and scheduler.
+type CliContext = HostApiContext & { standalone: boolean };
+
 async function waitUntilSettled(
-	ctx: HostApiContext,
+	ctx: CliContext,
 	io: CliIo,
 	runId: string,
 	totalTimeoutMs: number | undefined,
@@ -213,6 +218,8 @@ async function waitUntilSettled(
 ): Promise<HostResult<WaitData>> {
 	const deadline =
 		totalTimeoutMs === undefined ? undefined : Date.now() + totalTimeoutMs;
+	const wait =
+		ctx.standalone && deadline !== undefined ? observeRun : waitAction;
 	let lastProgress = "";
 	const slice = Math.min(
 		HOST_WAIT_MAX_TIMEOUT_MS,
@@ -220,7 +227,7 @@ async function waitUntilSettled(
 	);
 	while (true) {
 		const remaining = deadline === undefined ? slice : deadline - Date.now();
-		const waited = await waitAction(ctx, {
+		const waited = await wait(ctx, {
 			runId,
 			timeoutMs: Math.max(1_000, Math.min(slice, remaining)),
 			...(io.signal ? { signal: io.signal } : {}),
@@ -245,7 +252,7 @@ async function waitUntilSettled(
 async function launchCommand(
 	command: "run" | "dynamic",
 	argv: readonly string[],
-	ctx: HostApiContext,
+	ctx: CliContext,
 	io: CliIo,
 	emit: Emit,
 ): Promise<number> {
@@ -263,7 +270,7 @@ async function launchCommand(
 				? 'Missing task. Usage: agent-workflow run <workflow> "<task>"'
 				: 'Missing task. Usage: agent-workflow dynamic "<task>"',
 		);
-	const options = launchOptionsFromArgs(parsed);
+	const options = launchOptionsFromArgs(parsed, ctx);
 	const request = {
 		task,
 		...options.request,
@@ -288,15 +295,29 @@ interface CliLaunchOptions {
 	totalTimeoutMs: number | undefined;
 }
 
-/** The launch options shared by `run`, `dynamic` and `auto`. */
-function launchOptionsFromArgs(parsed: ParsedArgs): CliLaunchOptions {
-	const json = parsed.flags.has("--json");
+function waitOptions(parsed: ParsedArgs, ctx: CliContext) {
 	const detach = parsed.flags.has("--detach");
 	const timeout = parsed.values.get("--timeout");
 	const totalTimeoutMs =
 		timeout === undefined ? undefined : parseDuration(timeout);
 	if (detach && totalTimeoutMs !== undefined)
 		throw new HostUsageError("--timeout cannot be combined with --detach");
+	// With a deadline the supervisor must own the run from the first stage;
+	// an in-process helper cannot be handed off midway through its side effects.
+	return {
+		detach,
+		totalTimeoutMs,
+		background: detach || (ctx.standalone && totalTimeoutMs !== undefined),
+	};
+}
+
+/** The launch options shared by `run`, `dynamic` and `auto`. */
+function launchOptionsFromArgs(
+	parsed: ParsedArgs,
+	ctx: CliContext,
+): CliLaunchOptions {
+	const json = parsed.flags.has("--json");
+	const { detach, totalTimeoutMs, background } = waitOptions(parsed, ctx);
 	const permission = parsed.values.get("--permission-mode");
 	const allow = parsed.values.get("--allow-unverified");
 	const effort = parsed.values.get("--effort");
@@ -326,7 +347,7 @@ function launchOptionsFromArgs(parsed: ParsedArgs): CliLaunchOptions {
 			? { model: parsed.values.get("--model")! }
 			: {}),
 		...(effort ? { effort: parseEffortLevel(effort) } : {}),
-		...(detach ? { detach: true } : {}),
+		...(background ? { detach: true } : {}),
 		...(parsed.flags.has("--force-new") ? { forceNew: true } : {}),
 	};
 	return {
@@ -355,7 +376,7 @@ async function followLaunch(
 		  }
 		| undefined,
 	options: CliLaunchOptions,
-	ctx: HostApiContext,
+	ctx: CliContext,
 	io: CliIo,
 	emit: Emit,
 ): Promise<number> {
@@ -398,11 +419,13 @@ async function followLaunch(
 			}
 		}
 	}
-	if (detach || data?.status !== "running" || !data.runId)
+	if (!launched.ok || detach || data?.status !== "running" || !data.runId)
 		return json ? emit(launched) : exitCodeFor(launched);
 	if (!json)
 		io.stderr(
-			`Waiting for ${data.runId} (Ctrl-C exits the foreground driver and kills any helper it is running; inspect with \`agent-workflow status ${data.runId}\`)\n`,
+			ctx.standalone && totalTimeoutMs !== undefined
+				? `Waiting for ${data.runId} (Ctrl-C stops waiting; check with \`agent-workflow status ${data.runId}\`)\n`
+				: `Waiting for ${data.runId} (Ctrl-C exits the foreground driver and kills any helper it is running; inspect with \`agent-workflow status ${data.runId}\`)\n`,
 		);
 	const waited = await waitUntilSettled(
 		ctx,
@@ -424,7 +447,7 @@ async function followLaunch(
 /** Classify once and launch the top recommendation without prompting. */
 async function autoCommand(
 	argv: readonly string[],
-	ctx: HostApiContext,
+	ctx: CliContext,
 	io: CliIo,
 	emit: Emit,
 ): Promise<number> {
@@ -434,7 +457,7 @@ async function autoCommand(
 		throw new HostUsageError(
 			'Missing task. Usage: agent-workflow auto "<task>"',
 		);
-	const options = launchOptionsFromArgs(parsed);
+	const options = launchOptionsFromArgs(parsed, ctx);
 	const out = await autoAction(ctx, {
 		task,
 		...options.request,
@@ -450,7 +473,7 @@ async function autoCommand(
 async function dispatch(
 	command: string,
 	argv: readonly string[],
-	ctx: HostApiContext,
+	ctx: CliContext,
 	io: CliIo,
 	emit: Emit,
 ): Promise<number> {
@@ -472,14 +495,11 @@ async function dispatch(
 				values: ["--timeout"],
 			});
 			const [runId] = only(parsed, 1, "resume <run-id-or-prefix> [--detach]");
-			const detach = parsed.flags.has("--detach");
-			const timeout = parsed.values.get("--timeout");
-			if (detach && timeout !== undefined)
-				throw new HostUsageError("--timeout cannot be combined with --detach");
+			const { detach, totalTimeoutMs, background } = waitOptions(parsed, ctx);
 			const resumed = await resumeAction(ctx, {
 				runId: runId!,
 				recoverRunning: true,
-				...(detach ? { detach: true } : {}),
+				...(background ? { detach: true } : {}),
 			});
 			if (!resumed.ok || detach || resumed.data.status !== "running")
 				return emit(resumed);
@@ -489,7 +509,7 @@ async function dispatch(
 				ctx,
 				io,
 				resumed.data.runId,
-				timeout === undefined ? undefined : parseDuration(timeout),
+				totalTimeoutMs,
 				parsed.flags.has("--json"),
 			);
 			return emit(
@@ -737,10 +757,13 @@ function permissionHint(error: unknown): string {
 
 export async function runAgentWorkflowCli(
 	argv: readonly string[],
-	io: CliIo = processCliIo(),
+	suppliedIo?: CliIo,
 ): Promise<number> {
+	let io = suppliedIo ?? processCliIo();
 	const [command, ...rest] = argv;
-	const json = rest.includes("--json");
+	const separator = rest.indexOf("--");
+	const options = separator < 0 ? rest : rest.slice(0, separator);
+	const json = options.includes("--json");
 	try {
 		if (command === undefined || command === "--help" || command === "-h") {
 			io.stdout(`${helpAction().text}\n`);
@@ -764,7 +787,7 @@ export async function runAgentWorkflowCli(
 			);
 			io = { ...io, cwd: project };
 		}
-		if (rest.includes("--help") || rest.includes("-h")) {
+		if (options.includes("--help") || options.includes("-h")) {
 			io.stdout(`${helpAction(command).text}\n`);
 			return EXIT_OK;
 		}
@@ -775,7 +798,8 @@ export async function runAgentWorkflowCli(
 			);
 		// WP17: the terminal CLI's default executor is the first installed and logged-in of
 		// pi → claude → codex (host "cli").
-		const ctx: HostApiContext = {
+		const ctx: CliContext = {
+			standalone: suppliedIo === undefined,
 			cwd: io.cwd,
 			env: io.env,
 			host: "cli",

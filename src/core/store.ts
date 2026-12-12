@@ -3225,6 +3225,14 @@ export async function readFreshIndex(
 export async function listRunRecords(
 	cwd: string,
 ): Promise<WorkflowRunRecord[]> {
+	return scanRunRecords(cwd);
+}
+
+/** A reader with an unchanged snapshot may skip parsing that file during the scan. */
+export async function scanRunRecords(
+	cwd: string,
+	skip?: (runId: string, info: Stats) => boolean,
+): Promise<WorkflowRunRecord[]> {
 	const root = workflowsRoot(cwd);
 	let entries: string[];
 	try {
@@ -3240,7 +3248,7 @@ export async function listRunRecords(
 			const file = workflowRunPath(cwd, entry);
 			try {
 				const fileStat = await stat(file);
-				if (!fileStat.isFile()) return undefined;
+				if (!fileStat.isFile() || skip?.(entry, fileStat)) return undefined;
 				const parsed = JSON.parse(
 					await readFile(file, "utf8"),
 				) as WorkflowRunRecord;

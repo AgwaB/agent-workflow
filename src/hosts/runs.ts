@@ -1,3 +1,4 @@
+import { assertHostContext } from "../core/host-context.js";
 import { outputRetriesUsed } from "../core/output-retry-count.js";
 import {
 	blockedActionsLabel,
@@ -8,6 +9,7 @@ import {
 // Wait calls are bounded to 45 seconds and return terminal=false for an unsettled run.
 // A returned settled state is marked seen for notification checks.
 import { readFile } from "node:fs/promises";
+import { setTimeout as delay } from "node:timers/promises";
 import { join } from "node:path";
 
 import {
@@ -47,6 +49,7 @@ import {
 	compiledWorkflowPath,
 	isWorkflowRunLeaseLive,
 	listRunRecords,
+	scanRunRecords,
 	readRunRecord,
 	workflowRunDir,
 } from "../core/store.js";
@@ -222,6 +225,66 @@ async function terminalPresentation(
 	).catch(() => undefined);
 }
 
+function statusSnapshot(
+	run: WorkflowRunRecord,
+	driverLive: boolean | undefined,
+	presentation: WorkflowResultPresentation | undefined,
+): NonNullable<StatusData["run"]> {
+	return {
+		...summarizeRun(run),
+		live: driverLive ?? false,
+		...(presentation?.verdict ? { verdict: presentation.verdict } : {}),
+		...(presentation?.verdictGate ? { verdictGate: true as const } : {}),
+		reportArtifacts: presentation?.artifacts ?? [],
+		tasks: run.tasks.map((task) => ({
+			...(projectBlockedActions(task.blockedActions)
+				? { blockedActions: projectBlockedActions(task.blockedActions) }
+				: {}),
+			taskId: task.taskId,
+			specId: task.specId,
+			status: task.status,
+			statusDetail: String(task.statusDetail),
+			...(task.runtime?.executor
+				? {
+						executor: task.runtime.executor,
+						...(task.runtime.model ? { model: task.runtime.model } : {}),
+						...(task.runtime.effort ? { effort: task.runtime.effort } : {}),
+					}
+				: {}),
+		})),
+	};
+}
+
+/** Project list rows from one consistent record each. Skip logs, parent usage and human cards. */
+export async function* runListSnapshots(
+	ctx: HostApiContext,
+	skip: Parameters<typeof scanRunRecords>[1],
+) {
+	assertActionAllowed(ctx, "status");
+	assertActionAllowed(ctx, "show");
+	for (const record of await scanRunRecords(ctx.cwd, skip)) {
+		if (record.parentRunId) continue;
+		// Keep the same context check as the point read this replaces.
+		if (record.hostContext !== undefined) assertHostContext(record.hostContext);
+		const run = await readRunInterruptingDriverLost(ctx.cwd, record);
+		const [live, presentation, launch, runtimeTask] = await Promise.all([
+			readDriverLive(ctx.cwd, run),
+			terminalPresentation(ctx.cwd, run, REPORT_MAX_BYTES),
+			launchSummary(ctx.cwd, run),
+			readRuntimeTask(ctx, run.runId),
+		]);
+		yield {
+			run: statusSnapshot(run, live, presentation),
+			shown: {
+				kind: "run" as const,
+				run,
+				...(launch ? { launch } : {}),
+				...(runtimeTask !== undefined ? { runtimeTask } : {}),
+			},
+		};
+	}
+}
+
 /** `status [run]`: one run (refreshed) or every top-level run. */
 export async function statusAction(
 	ctx: HostApiContext,
@@ -309,27 +372,7 @@ export async function statusAction(
 		"success",
 		{
 			run: {
-				...summarizeRun(run),
-				live: driverLive ?? false,
-				...(presentation?.verdict ? { verdict: presentation.verdict } : {}),
-				...(presentation?.verdictGate ? { verdictGate: true as const } : {}),
-				reportArtifacts: presentation?.artifacts ?? [],
-				tasks: run.tasks.map((task) => ({
-					...(projectBlockedActions(task.blockedActions)
-						? { blockedActions: projectBlockedActions(task.blockedActions) }
-						: {}),
-					taskId: task.taskId,
-					specId: task.specId,
-					status: task.status,
-					statusDetail: String(task.statusDetail),
-					...(task.runtime?.executor
-						? {
-								executor: task.runtime.executor,
-								...(task.runtime.model ? { model: task.runtime.model } : {}),
-								...(task.runtime.effort ? { effort: task.runtime.effort } : {}),
-							}
-						: {}),
-				})),
+				...statusSnapshot(run, driverLive, presentation),
 				...(parentUsage ? { parentUsage } : {}),
 			},
 		},
@@ -755,6 +798,37 @@ export async function waitAction(
 			readRunRecord(ctx.cwd, resolved.runId),
 		);
 	}
+	return waitResult(ctx, run, timeoutMs);
+}
+
+/** A bounded CLI wait must never take the scheduler lease from the supervisor. */
+export async function observeRun(
+	ctx: HostApiContext,
+	request: WaitRequest,
+): Promise<HostResult<WaitData>> {
+	assertActionAllowed(ctx, "wait");
+	const timeoutMs = boundedWaitTimeout(request.timeoutMs, false);
+	const deadline = Date.now() + timeoutMs;
+	const id = requireRunRef(request.runId, "wait");
+	for (;;) {
+		request.signal?.throwIfAborted();
+		const run = await readRunRecord(ctx.cwd, id);
+		request.onProgress?.(summarizeRun(run));
+		const remaining = deadline - Date.now();
+		if (!hasActiveSchedulerWork(run) || remaining <= 0)
+			return waitResult(ctx, run, timeoutMs, true);
+		await delay(Math.min(250, remaining), undefined, {
+			signal: request.signal,
+		});
+	}
+}
+
+async function waitResult(
+	ctx: HostApiContext,
+	run: WorkflowRunRecord,
+	timeoutMs: number,
+	observing = false,
+): Promise<HostResult<WaitData>> {
 	const stillRunning = hasActiveSchedulerWork(run);
 	const terminal = await summarizeWorkflowTerminal(ctx.cwd, run);
 	const presentation = terminal.terminal
@@ -815,7 +889,10 @@ export async function waitAction(
 	const hints = hostCommandHints(ctx.host);
 	let text: string;
 	if (stillRunning) {
-		text = `Workflow still running: ${run.name ?? "workflow"}\nRun: ${run.runId}\nProgress: ${run.taskSummary.completed}/${run.taskSummary.total} completed, ${run.taskSummary.running} running (waited ${timeoutMs}ms; wait again to keep driving it)`;
+		const next = observing
+			? `check progress: ${hints.status(run.runId)}`
+			: "wait again to keep driving it";
+		text = `Workflow still running: ${run.name ?? "workflow"}\nRun: ${run.runId}\nProgress: ${run.taskSummary.completed}/${run.taskSummary.total} completed, ${run.taskSummary.running} running (waited ${timeoutMs}ms; ${next})`;
 		if (nextRetry)
 			text += `\nNow ${formatScheduledRetryWait(nextRetry)}${nextRetry.message ? `: ${nextRetry.message}` : ""}; no progress before then.`;
 		const providerPause = formatProviderPauseLine(run);

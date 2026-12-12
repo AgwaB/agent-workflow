@@ -542,6 +542,146 @@ async function eventually(check, what, timeoutMs = 20_000) {
 	assert.fail(`timed out waiting for ${what}`);
 }
 
+test("run: help and JSON flags following -- are task text", async () => {
+	const cwd = await project();
+	const id = fixture();
+	const printed = await runCli(cwd, [
+		"run",
+		"wf.json",
+		"--executor",
+		id,
+		"--",
+		"--json",
+	]);
+	assert.equal(printed.code, 0, printed.err());
+	assert.match(printed.out(), /Workflow started/);
+	const result = await runCli(cwd, [
+		"run",
+		"wf.json",
+		"--executor",
+		id,
+		"--json",
+		"--",
+		"--help",
+		"-h",
+	]);
+	assert.equal(result.code, 0, result.err());
+	assert.equal(JSON.parse(result.out()).outcome, "completed");
+});
+
+test("resume rejects a malformed timeout before changing a failed run or submitting work", async () => {
+	const cwd = await project();
+	const env = hookEnv(cwd, {
+		failures: { "*": [{ class: "permanent", message: "fixture" }] },
+	});
+	const failed = await bin(
+		cwd,
+		["run", "wf.json", "first", "--executor", "test-fixture", "--json"],
+		env,
+	);
+	const { outcome, data } = JSON.parse(failed.stdout);
+	assert.equal(outcome, "failed");
+	const invalid = await bin(
+		cwd,
+		["resume", data.runId, "--timeout", "1x", "--json"],
+		env,
+	);
+	assert.equal(invalid.code, 2, invalid.stderr);
+	assert.equal(JSON.parse(invalid.stdout).outcome, "usage");
+	const status = await bin(cwd, ["status", data.runId, "--json"], env);
+	assert.equal(JSON.parse(status.stdout).data.run.status, "failed");
+	const effects = (await readFile(env.AW_HOST_TEST_EFFECT_LOG, "utf8"))
+		.trim()
+		.split("\n")
+		.map((line) => JSON.parse(line));
+	assert.equal(effects.filter((entry) => entry.type === "submit").length, 1);
+});
+
+for (const action of ["run", "resume"]) {
+	test(`${action} --timeout: a local helper survives CLI exit and finishes exactly once`, async () => {
+		const cwd = await project();
+		const env = hookEnv(
+			cwd,
+			action === "resume"
+				? {
+						failures: {
+							"task-1": [{ class: "permanent", message: "fixture" }],
+						},
+					}
+				: {},
+		);
+		const marker = join(cwd, "events");
+		const release = join(cwd, "release");
+		await writeFile(
+			join(cwd, "slow.mjs"),
+			`
+			import { appendFile } from "node:fs/promises";
+			import { existsSync } from "node:fs";
+			export default async () => {
+				await appendFile(${JSON.stringify(marker)}, "start\\n");
+				for (let i = 0; !existsSync(${JSON.stringify(release)}); i++) {
+					if (i > 400) throw Error("no release");
+					await new Promise(resolve => setTimeout(resolve, 50));
+				}
+				await appendFile(${JSON.stringify(marker)}, "finish\\n");
+				return {schema:"out-v1",status:"completed",digest:"Done"};
+			};
+		`,
+		);
+		await writeFile(
+			join(cwd, "wf.json"),
+			JSON.stringify({
+				...ONE_STAGE,
+				artifactGraph: {
+					stages: [
+						...ONE_STAGE.artifactGraph.stages,
+						{ id: "local", from: "a", support: { uses: "./slow.mjs" } },
+						{
+							id: "last",
+							type: "reduce",
+							from: ["local"],
+							prompt: "Summarize.",
+						},
+					],
+				},
+			}),
+		);
+		let args = [
+			"run",
+			"wf.json",
+			"bounded helper",
+			"--executor",
+			"test-fixture",
+		];
+		if (action === "resume") {
+			const failed = JSON.parse(
+				(await bin(cwd, [...args, "--json"], env)).stdout,
+			);
+			assert.equal(failed.outcome, "failed");
+			args = ["resume", failed.data.runId];
+		}
+		const timed = await bin(cwd, [...args, "--timeout", "1s", "--json"], env);
+		await writeFile(release, "ok");
+		assert.equal(timed.code, 1, timed.stderr);
+		const { data, outcome } = JSON.parse(timed.stdout);
+		assert.equal(outcome, "running");
+		assert.equal(data.wait.stillRunning, true);
+		assert.ok(
+			data.detached?.pid,
+			"the process that owns scheduling must outlive the CLI",
+		);
+		await eventually(
+			() =>
+				existsSync(data.detached.logPath) &&
+				readFileSync(data.detached.logPath, "utf8").includes(
+					`done: ${data.runId} completed`,
+				),
+			"the supervisor to complete the downstream stage without another driver",
+		);
+		assert.equal(await readFile(marker, "utf8"), "start\nfinish\n");
+	});
+}
+
 test("detach: the bin returns a running run; fresh processes read progress and terminal status", async () => {
 	const cwd = await project();
 	const env = hookEnv(cwd);

@@ -11,6 +11,8 @@ import {
 	symlink,
 	writeFile,
 } from "node:fs/promises";
+import fs from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -111,6 +113,67 @@ async function writeRun(ctx, id, options = {}) {
 	);
 	return { dir, record };
 }
+
+test("history scans once, reuses only unchanged completions during polls and refreshes details", async (t) => {
+	const { ctx, source } = await project(t);
+	const done = await writeRun(ctx, "workflow_cached");
+	await writeFile(
+		join(done.dir, "compiled.json"),
+		JSON.stringify({ task: "original task" }),
+	);
+	const active = await writeRun(ctx, "workflow_running", { status: "running" });
+	const parent = join(done.dir, "..");
+	const listing = t.mock.method(fs, "readdir");
+	const reading = t.mock.method(fs, "readFile");
+	syncBuiltinESMExports();
+	t.after(() => {
+		t.mock.restoreAll();
+		syncBuiltinESMExports();
+	});
+	const scans = () =>
+		listing.mock.calls.filter((call) => call.arguments[0] === parent).length;
+	const reads = (dir) =>
+		reading.mock.calls.filter(
+			(call) => call.arguments[0] === join(dir, "run.json"),
+		).length;
+	const initial = await source.listRuns();
+	assert.equal(initial.length, 2);
+	assert.equal(scans(), 1);
+	assert.equal(reads(done.dir), 1);
+	assert.equal(reads(active.dir), 1);
+	const completed = initial.find((r) => r.runId === "workflow_cached");
+	assert.equal(completed.taskPreview, "original task");
+	assert.equal(completed.verdict, "COMPLETE");
+	assert.equal(completed.reportAvailable, true);
+	const poll = () => source.listRuns({ poll: true });
+	assert.deepEqual(await poll(), initial);
+	assert.equal(scans(), 2);
+	assert.equal(reads(done.dir), 1);
+	assert.equal(reads(active.dir), 2);
+	completed.name = "must not poison later callers";
+	const cached = (await poll()).find((r) => r.runId === "workflow_cached");
+	assert.notEqual(cached.name, completed.name);
+	assert.equal(cached.name.includes(SECRET), false);
+	await writeFile(
+		join(done.dir, "compiled.json"),
+		JSON.stringify({ task: "updated task" }),
+	);
+	assert.equal(
+		(await source.listRuns()).find((r) => r.runId === "workflow_cached")
+			.taskPreview,
+		"updated task",
+	);
+	await writeRun(ctx, "workflow_cached", { status: "failed" });
+	await rm(active.dir, { recursive: true });
+	const changed = await poll();
+	assert.deepEqual(
+		changed.map((r) => r.runId),
+		["workflow_cached"],
+	);
+	assert.equal(changed[0].needsYou[0].kind, "failed");
+	await rm(done.dir, { recursive: true });
+	assert.deepEqual(await poll(), []);
+});
 
 test("host source projects top-level runs newest first, redacts all strings and checks log files", {
 	timeout: 8000,

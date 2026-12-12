@@ -122,7 +122,10 @@ Degradations are always recorded and shown, never confirmed. Refusals still star
 
 ### Foreground and background runs
 
-`run` without `--detach` waits in the foreground: it drives the run in bounded 45 s waits and prints
+With `--timeout`, the CLI hands execution to a background supervisor and waits for the result.
+The deadline or Ctrl-C ends only the wait. Check progress with `status <id>`; use `stop <id>` to stop the run.
+
+Without `--detach` or `--timeout`, the CLI drives the run in bounded 45 s waits and prints
 progress to stderr. Ctrl-C exits the foreground driver. Durable workers can continue, but an
 in-process helper running in the CLI dies with it. The next scheduler fails that helper closed
 without replaying its side effects. Use `status <id>` to inspect the run, MCP `workflow_supervise {runId}` to

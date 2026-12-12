@@ -176,3 +176,150 @@ test("Needs you: a dismissal is the shared notice acknowledgement", {
 		() => document.querySelectorAll("#rail .need").length === 2,
 	);
 });
+
+// 2026-12-12 (review): live run-list updates keep the shared dismissal in step. A dismissed run that
+// fails again shows again without a reload, and a failure that appeared after the tab opened is
+// dismissed through the shared acknowledgement, not only in this browser.
+test("Needs you: live updates refresh the shared dismissal state", {
+	skip: chrome
+		? false
+		: "Chrome is not installed (set CHROME to a local executable)",
+	timeout: 60_000,
+}, async (t) => {
+	const fixture = await createFixtureServer({ notices: true });
+	t.after(() => fixture.close());
+	const browser = await createBrowser(chrome);
+	t.after(() => browser.close());
+	await browser.open(`${fixture.origin}/?run=${OPEN_RUN}`);
+	await browser.waitFor(
+		() => document.querySelectorAll("#rail .need").length === 2,
+	);
+	await browser.click("#rail .need-dismiss");
+	await browser.waitFor(
+		() =>
+			document.querySelector("#rail .need-restore")?.textContent ===
+			"Show 1 dismissed",
+	);
+	await browser.waitFor(
+		() =>
+			document
+				.querySelector(".needs-button")
+				?.textContent.replace(/\s+/g, " ")
+				.trim() === "Needs you 1",
+	);
+
+	// The run is resumed and fails again: a new state, published live (no reload).
+	const failed = fixture.runs.get(FAILED_RUN);
+	failed.updatedAt = new Date(
+		Date.parse(failed.updatedAt) + 60_000,
+	).toISOString();
+	failed.needsYou = failed.needsYou.map((need) => ({
+		...need,
+		since: new Date(Date.parse(need.since) + 60_000).toISOString(),
+	}));
+	fixture.publish();
+	await browser.waitFor(
+		() => document.querySelectorAll("#rail .need").length === 2,
+	);
+	assert.equal((await rail(browser)).top, "Needs you 2");
+
+	// A run that fails after the tab opened is dismissed for every host.
+	const later = fixture.runs.get("workflow_mvt63y66_4c2a15");
+	later.status = "failed";
+	later.updatedAt = new Date(
+		Date.parse(failed.updatedAt) + 60_000,
+	).toISOString();
+	later.needsYou = [
+		{
+			kind: "failed",
+			title: "verify failed",
+			taskId: "task-1",
+			since: later.updatedAt,
+		},
+	];
+	fixture.publish();
+	await browser.waitFor(
+		() => document.querySelectorAll("#rail .need").length === 3,
+	);
+	await browser.click(
+		'#rail .need-dismiss[aria-label="Dismiss: Failed at verify"]',
+	);
+	await browser.waitFor(
+		() => document.querySelectorAll("#rail .need").length === 2,
+	);
+	const deadline = Date.now() + 5000;
+	while (
+		Date.now() < deadline &&
+		!fixture.mutations.some(
+			(entry) =>
+				entry.action === "notices-acknowledge" &&
+				entry.runId === "workflow_mvt63y66_4c2a15",
+		)
+	)
+		await new Promise((resolve) => setTimeout(resolve, 50));
+	assert.ok(
+		fixture.mutations.some(
+			(entry) =>
+				entry.action === "notices-acknowledge" &&
+				entry.runId === "workflow_mvt63y66_4c2a15",
+		),
+		"the new failure is acknowledged on the server",
+	);
+	await browser.waitFor(
+		() =>
+			document.querySelector("#rail .need-restore")?.textContent ===
+			"Show 1 dismissed",
+	);
+	assert.equal(
+		await browser.evaluate(() =>
+			localStorage.getItem(
+				Object.keys(localStorage).find((key) =>
+					key.startsWith("agent-workflow:dismissed-needs:"),
+				) ?? "",
+			),
+		),
+		"[]",
+		"not kept in this browser only",
+	);
+});
+
+// Read-only dashboards keep this browser's own list, live updates included.
+test("Needs you: a read-only dashboard dismisses a live failure in this browser", {
+	skip: chrome
+		? false
+		: "Chrome is not installed (set CHROME to a local executable)",
+	timeout: 60_000,
+}, async (t) => {
+	const fixture = await createFixtureServer({ notices: true, readonly: true });
+	t.after(() => fixture.close());
+	const browser = await createBrowser(chrome);
+	t.after(() => browser.close());
+	await browser.open(`${fixture.origin}/?run=${OPEN_RUN}`);
+	await browser.waitFor(
+		() => document.querySelectorAll("#rail .need").length === 2,
+	);
+	const failed = fixture.runs.get(FAILED_RUN);
+	failed.updatedAt = new Date(
+		Date.parse(failed.updatedAt) + 60_000,
+	).toISOString();
+	failed.needsYou = failed.needsYou.map((need) => ({
+		...need,
+		since: new Date(Date.parse(need.since) + 60_000).toISOString(),
+	}));
+	fixture.publish();
+	await browser.click("#rail .need-dismiss");
+	await browser.waitFor(
+		() =>
+			document.querySelector("#rail .need-restore")?.textContent ===
+			"Show 1 dismissed",
+	);
+	await new Promise((resolve) => setTimeout(resolve, 300));
+	assert.equal(
+		fixture.mutations.filter((entry) => entry.action.startsWith("notices-"))
+			.length,
+		0,
+	);
+	assert.deepEqual((await rail(browser)).needs, [
+		"Controller needs a decision",
+	]);
+});

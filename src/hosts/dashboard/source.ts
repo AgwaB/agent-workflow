@@ -9,6 +9,7 @@ import {
 	type LogsRequest,
 	type LogsTask,
 } from "../api.js";
+import { runListSnapshots } from "../runs.js";
 import { taskActivityAction } from "../logs.js";
 import { hostTextRedactor } from "../redaction.js";
 import type { RunReport } from "../run-artifacts.js";
@@ -37,7 +38,7 @@ export interface DashboardProjectCounts {
 export interface DashboardSource {
 	/** Cheap overview/liveness without task logs or per-run detail. */
 	counts?(): Promise<DashboardProjectCounts>;
-	listRuns(): Promise<DashboardRunSummary[]>;
+	listRuns(options?: { poll?: boolean }): Promise<DashboardRunSummary[]>;
 	run(runId: string): Promise<DashboardRun | undefined>;
 	taskLogs(
 		runId: string,
@@ -77,7 +78,17 @@ export function redactDashboardData<T>(
 	return value;
 }
 
+// Only live polls may reuse completed, redacted rows. Explicit reads are always fresh.
+// Revisit even unchanged records for independently updated report and task artifacts.
+const COMPLETED_ROW_TTL_MS = 10_000;
+interface CompletedRow {
+	version: string;
+	expires: number;
+	summary: DashboardRunSummary;
+}
+
 export function hostApiDashboardSource(ctx: HostApiContext): DashboardSource {
+	let completed = new Map<string, CompletedRow>();
 	const redact = hostTextRedactor(ctx.env ?? process.env);
 	const safe = <T>(data: T) => redactDashboardData(data, redact);
 	const detail = async (runId: string) => {
@@ -121,18 +132,44 @@ export function hostApiDashboardSource(ctx: HostApiContext): DashboardSource {
 						.at(-1) ?? null,
 			};
 		},
-		async listRuns() {
-			const summaries =
-				(await statusAction(ctx, { snapshot: true })).data.runs ?? [];
+		async listRuns({ poll = false } = {}) {
+			const now = Date.now();
+			const next = new Map<string, CompletedRow>();
+			const versions = new Map<string, string>();
 			const runs: DashboardRunSummary[] = [];
-			// Sequential reads avoid a project-sized burst of file descriptors on every poll.
-			for (const summary of summaries
-				.filter((run) => !run.parentRunId)
-				.sort((a, b) => b.createdAt.localeCompare(a.createdAt))) {
-				const data = await detail(summary.runId);
-				if (data) runs.push(safe(projectRunSummary(data.run, data.shown)));
+			const snapshots = runListSnapshots(ctx, (runId, info) => {
+				const version = [
+					info.dev,
+					info.ino,
+					info.size,
+					info.mtimeMs,
+					info.ctimeMs,
+				].join(":");
+				const cached = poll ? completed.get(runId) : undefined;
+				if (cached && cached.version === version && cached.expires > now) {
+					next.set(runId, cached);
+					runs.push(structuredClone(cached.summary));
+					return true;
+				}
+				versions.set(runId, version);
+				return false;
+			});
+			for await (const { run, shown } of snapshots) {
+				const summary = safe(projectRunSummary(run, shown));
+				runs.push(summary);
+				if (run.status === "completed")
+					next.set(run.runId, {
+						version: versions.get(run.runId)!,
+						expires: now + COMPLETED_ROW_TTL_MS,
+						summary: structuredClone(summary),
+					});
 			}
-			return runs;
+			completed = next;
+			return runs.sort(
+				(a, b) =>
+					b.createdAt.localeCompare(a.createdAt) ||
+					a.runId.localeCompare(b.runId),
+			);
 		},
 		async run(runId) {
 			const data = await detail(runId);
