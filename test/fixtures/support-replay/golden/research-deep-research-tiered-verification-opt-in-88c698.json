@@ -10657,7 +10657,7 @@
    "synthesisInput": {
     "header": {
      "schema": "deep-research-synthesis-pages-v1",
-     "pageCount": 16,
+     "pageCount": 24,
      "maxChars": 16000,
      "fields": [
       {
@@ -10756,6 +10756,14 @@
       10,
       10,
       33,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
       0,
       0,
       0,
@@ -13293,6 +13301,38 @@
      },
      {
       "index": 15,
+      "entries": []
+     },
+     {
+      "index": 16,
+      "entries": []
+     },
+     {
+      "index": 17,
+      "entries": []
+     },
+     {
+      "index": 18,
+      "entries": []
+     },
+     {
+      "index": 19,
+      "entries": []
+     },
+     {
+      "index": 20,
+      "entries": []
+     },
+     {
+      "index": 21,
+      "entries": []
+     },
+     {
+      "index": 22,
+      "entries": []
+     },
+     {
+      "index": 23,
       "entries": []
      }
     ]
