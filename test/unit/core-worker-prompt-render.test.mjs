@@ -213,3 +213,42 @@ test("antigravity: the enabled-tools note names its tools and says shell search 
 		/^On this executor \(antigravity\) these tool names are provided as: read → view_file; grep → run_command with rg or grep \(one plain command: no pipes, redirects, \$ or globs on a read-only stage\); ls → run_command with ls or tree/,
 	);
 });
+
+test("pi: the system prompt says get_search_content may be called when fetch_content names it; other executors get the same text as before (2026-12-24)", async () => {
+	const { buildSystemPrompt } = await import("../../dist/core/task-runner.js");
+	const task = {
+		agent: "researcher",
+		agentSystemPrompt: "Research the question.",
+		runtime: {},
+	};
+	const READ_ON =
+		"When fetch_content says it showed only part of a page and names get_search_content, that tool is enabled too: instead of fetching the page again, read on with offset, or give findText several short terms (one or two words each) the passage must contain. findText matches literally, so a sentence you only expect to be there finds nothing.";
+	const tools = ["read", "web_search", "fetch_content"];
+	const generic = buildSystemPrompt(task, tools);
+	assert.ok(!generic.includes("get_search_content"));
+	const pi = buildSystemPrompt(task, tools, { executorId: "pi" });
+	assert.equal(pi.split("\n").filter((line) => line === READ_ON).length, 1);
+	assert.equal(
+		pi
+			.split("\n")
+			.filter((line) => line !== READ_ON)
+			.join("\n"),
+		generic,
+	);
+	// Only fetch_content brings the tool along.
+	for (const without of [["read", "web_search"], ["read"], []])
+		assert.ok(
+			!buildSystemPrompt(task, without, { executorId: "pi" }).includes(
+				"get_search_content",
+			),
+			without.join(","),
+		);
+	for (const id of ["claude", "codex", "antigravity"]) {
+		const prompt = buildSystemPrompt(task, tools, { executorId: id });
+		assert.equal(prompt, generic, id);
+		assert.ok(
+			!renderWorkerPromptToolNames(prompt, id).includes("get_search_content"),
+			id,
+		);
+	}
+});

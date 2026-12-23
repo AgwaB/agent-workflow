@@ -510,6 +510,110 @@ test("a quote in the worker's own page text is verified without fetching; summar
 	assert.equal(typeof checker.checkWebQuotes, "function");
 });
 
+test("get_search_content text counts for the page of the same task's fetch_content (responseId, urlIndex) and for no other (2026-12-24)", async (t) => {
+	const cwd = mkdtempSync(join(tmpdir(), "aw-evidence-receipts-"));
+	t.after(() => rmSync(cwd, { recursive: true, force: true }));
+	// Output forms of pi-web-access 0.44.0 web-tool-core.ts: a cut single-URL fetch names the
+	// next slice; a multi-URL fetch lists titles and one responseId.
+	writeAttempt(cwd, "run-4", "task-1", "attempt_a", [
+		tool("fetch_content", "running", "f1", {
+			input: { url: "https://long.example/doc" },
+		}),
+		tool("fetch_content", "completed", "f1", {
+			output:
+				'Opening text of the page.\n\n---\nShowing 12000 of 50000 chars, 12000 of 50000 bytes, and 80 of 300 lines. Use get_search_content({ responseId: "r1long", urlIndex: 0, offset: 12000 }) for the next slice.',
+		}),
+		tool("fetch_content", "running", "f2", {
+			input: {
+				urls: [
+					"https://multi.example/one",
+					" https://multi.example/two ",
+					"https://multi.example/one",
+				],
+			},
+		}),
+		tool("fetch_content", "completed", "f2", {
+			output:
+				'## Fetched URLs\n\n- One (900 chars)\n- Two (800 chars)\n\n---\nUse get_search_content({ responseId: "r2multi", urlIndex: 0 }) to retrieve bounded content slices.',
+		}),
+	]);
+	writeAttempt(cwd, "run-4", "task-1", "attempt_b", [
+		tool("get_search_content", "running", "g1", {
+			input: { responseId: "r1long", urlIndex: 0, offset: 12000 },
+		}),
+		tool("get_search_content", "completed", "g1", {
+			output:
+				"# Doc\n\nDeep in the page: retention is 90 days.\n\n---\nShowing chars 12000-24000 of 50000.",
+		}),
+		tool("get_search_content", "completed", "g2", {
+			input: { responseId: "r1long", findText: "retention" },
+			output: "# Doc\n\nretention is 90 days",
+		}),
+		tool("get_search_content", "completed", "g3", {
+			input: { responseId: "r2multi", urlIndex: 1 },
+			output: "# Two\n\nPage two says the quota resets hourly.",
+		}),
+		tool("get_search_content", "completed", "g4", {
+			input: { responseId: "r2multi", findText: "quota" },
+			output: "Specify url or urlIndex for responseId r2multi.",
+		}),
+		tool("get_search_content", "completed", "g5", {
+			input: { responseId: "r2multi", urlIndex: 2 },
+			output: "URL index 2 is out of range for responseId r2multi.",
+		}),
+		tool("get_search_content", "completed", "g6", {
+			input: { responseId: "unknown1", urlIndex: 0 },
+			output: "# A\n\nThe cache is never refreshed in place.",
+		}),
+	]);
+	const receipts = await readTaskWebReceipts(cwd, "run-4", "task-1");
+	assert.deepEqual(
+		receipts
+			.filter((r) => r.tool === "get_search_content")
+			.map((r) => [r.form, r.targets]),
+		[
+			["page-text", ["long.example/doc"]],
+			["page-text", ["long.example/doc"]],
+			["page-text", ["multi.example/two"]],
+			["page-text", []],
+			["page-text", []],
+			["page-text", []],
+		],
+	);
+	const calls = [];
+	const { results } = await checkWebQuotes(
+		[
+			{
+				key: "read-on",
+				url: "https://long.example/doc",
+				quote: "retention is 90 days",
+				receipts,
+			},
+			{
+				key: "multi",
+				url: "https://multi.example/two",
+				quote: "the quota resets hourly",
+				receipts,
+			},
+			{
+				key: "unknown-id",
+				url: "https://docs.example.com/a",
+				quote: "The cache is never refreshed in place.",
+				receipts,
+			},
+		],
+		{ cwd, cache: new EvidencePageCache(cwd), fetch: fakeFetch(calls) },
+	);
+	const by = Object.fromEntries(results.map((r) => [r.key, r]));
+	assert.equal(by["read-on"].grade, "verified-captured");
+	assert.equal(by["read-on"].capturedBy, "get_search_content");
+	assert.equal(by.multi.grade, "verified-captured");
+	assert.equal(by.multi.capturedBy, "get_search_content");
+	assert.equal(by["unknown-id"].grade, "unverified");
+	assert.equal(by["unknown-id"].reason, "quote-not-on-page");
+	assert.deepEqual(calls, ["https://docs.example.com/a"]);
+});
+
 test("a cache write or PDF temp-file failure affects only that page (quality A/B 2026-11-02)", async (t) => {
 	const dir = mkdtempSync(join(tmpdir(), "aw-evidence-"));
 	t.after(() => rmSync(dir, { recursive: true, force: true }));

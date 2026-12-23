@@ -1,6 +1,7 @@
 // Send prompts on stdin, not argv; system prompts use a file path.
 // Keep sessions under adapter state and carry MCP servers and Pi options in a per-run extension.
 import { INHERITED_HOST_TOOL_NAMES } from "./policy.js";
+import { PI_WEB_READ_ON_TOOL } from "./web-tools.js";
 import type { ToolKind } from "../../sdk/events.js";
 import {
 	isMutatingKind,
@@ -52,6 +53,11 @@ export const PI_EXECUTOR_TOOL_MAPPING: ToolMapping = {
 				],
 			),
 		),
+		// Like Antigravity's read_url_content + view_file: the page read and the tool that reads on.
+		fetch_content: {
+			type: "tool",
+			names: ["fetch_content", PI_WEB_READ_ON_TOOL],
+		},
 		workflow_artifact: {
 			type: "mcp",
 			server: ARTIFACT_SERVER,
@@ -60,6 +66,8 @@ export const PI_EXECUTOR_TOOL_MAPPING: ToolMapping = {
 	},
 	kinds: {
 		codemode: "execute",
+		// Same kind as fetch_content (it reads the stored page copy); not mutating, so readOnly keeps it.
+		[PI_WEB_READ_ON_TOOL]: "fetch",
 		tool_search: "search",
 		list_mcp_resources: "read",
 		list_mcp_resource_templates: "read",

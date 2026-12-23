@@ -442,6 +442,7 @@ async function launchWorkerTaskGated(
 		...(sealedLaunch.hostContext === undefined
 			? {}
 			: { inheritedHostTools: executorPolicy(executor.id).inheritedHostTools }),
+		executorId: executor.id,
 	});
 	const renderedSystemPrompt = renderWorkerPromptToolNames(
 		systemPrompt,
@@ -1428,12 +1429,25 @@ function webToolsHint(enabledTools: readonly string[]): string | undefined {
 	return `Web tools are enabled for this task: use ${use.join(" and ")}. Report evidence gaps instead of broad raw document retrieval.`;
 }
 
-function buildSystemPrompt(
+/**
+ * 2026-12-24: on Pi, `fetch_content` brings the optional `get_search_content` along
+ * (web-tools.ts `PI_WEB_READ_ON_TOOL`), which the enabled-tools line does not name. Conditional wording, because
+ * pi-web-access can turn the tool off; it then never names it, and the line does not apply.
+ */
+function piReadOnHint(enabledTools: readonly string[]): string | undefined {
+	if (!enabledTools.includes("fetch_content")) return undefined;
+	return "When fetch_content says it showed only part of a page and names get_search_content, that tool is enabled too: instead of fetching the page again, read on with offset, or give findText several short terms (one or two words each) the passage must contain. findText matches literally, so a sentence you only expect to be there finds nothing.";
+}
+
+/** The worker system prompt before executor rendering (exported for tests; not package API). */
+export function buildSystemPrompt(
 	task: CompiledTask,
 	effectiveLaunchTools: readonly string[] | undefined,
 	options: {
 		artifactTool?: boolean;
 		inheritedHostTools?: readonly string[];
+		/** Executor that runs the task; only Pi gets the read-on line ({@link piReadOnHint}). */
+		executorId?: string;
 	} = {},
 ): string {
 	const workflowMaxDigestChars = task.artifactGraph?.output.maxDigestChars;
@@ -1521,6 +1535,7 @@ function buildSystemPrompt(
 		!enabledTools.includes("get_search_content")
 			? webToolsHint(enabledTools)
 			: undefined,
+		options.executorId === "pi" ? piReadOnHint(enabledTools) : undefined,
 	].filter((line): line is string => typeof line === "string");
 	return [
 		`You are workflow worker '${task.agent}'.`,

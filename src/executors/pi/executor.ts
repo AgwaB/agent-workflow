@@ -89,7 +89,9 @@ import {
 
 import { PI_EXECUTOR_ID, PI_EXECUTOR_VERSION } from "./version.js";
 import {
+	PI_WEB_READ_ON_TOOL,
 	listPiWebSessionTools,
+	piWebReadOnNote,
 	piWebToolUnavailableGuidance,
 } from "./web-tools.js";
 
@@ -1093,6 +1095,14 @@ export function createPiExecutor(rawConfig: JsonValue = null): PiExecutor {
 				);
 			for (const [tool, guidance] of Object.entries(unavailableTools))
 				notes.push(`${PI_WEB_TOOLS_MISSING_NOTE}${tool}: ${guidance}`);
+			// 2026-12-24: the read-on tool is optional (no refusal, no degradation); say only that
+			// long pages are then cut at the inline limit and which setting turns it on.
+			if (
+				registered !== null &&
+				registered.includes("fetch_content") &&
+				!registered.includes(PI_WEB_READ_ON_TOOL)
+			)
+				notes.push(piWebReadOnNote());
 			if (
 				installed &&
 				!versionAtLeast(cliVersion as string, PI_MIN_CLI_VERSION)
