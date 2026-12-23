@@ -310,6 +310,11 @@ export function normalizeOutputs(outputs, cwd) {
 	return JSON.parse(JSON.stringify(outputs).split(cwd).join("@@PROJECT@@"));
 }
 
+// Adjusted recording (2026-12-24, claim-gate URL-row fix): in
+// research-deep-research-tiered-verification-opt-in-88c698, the recorded final-audit control
+// (task-12) had `caveatNotes[1].gapIds` ["gap-remaining-001", "gap-remaining-002"] emptied: those
+// gaps came from claim-007/claim-011 false local/remote conflicts and no longer exist in the packet.
+// Nothing else in the recording changed. Regression fixtures carry the same note in `adjustments`.
 export function runLabels() {
 	const dir = join(FIXTURE_ROOT, "runs");
 	return existsSync(dir)

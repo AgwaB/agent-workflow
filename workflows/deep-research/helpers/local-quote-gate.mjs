@@ -56,12 +56,109 @@ function hasRemoteLocator(row) {
   );
 }
 
+const HTTP_URL_RE = /^https?:\/\//i;
+const ROW_URL_KEYS = [
+  "url",
+  "sourceUrl",
+  "sourceUrls",
+  "source",
+  "sourceRef",
+  "sourceRefs",
+  ...TYPED_LOCAL_ALIASES,
+];
+
+// The http(s) URLs a row (or candidate) itself declares in its locator fields.
+export function rowHttpUrls(row) {
+  if (!row || typeof row !== "object") return [];
+  const urls = [];
+  for (const key of ROW_URL_KEYS) {
+    for (const value of Array.isArray(row[key]) ? row[key] : [row[key]]) {
+      if (typeof value === "string" && HTTP_URL_RE.test(value.trim()))
+        urls.push(value.trim());
+    }
+  }
+  return urls;
+}
+
+function pathSegments(value) {
+  return value.split("/").filter((part) => part.length > 0);
+}
+
+// True when a typed relative path names the same file as the URL: the URL
+// path ends with the path's whole segments (GitHub raw/blob URLs, unpkg, ...).
+// Absolute, parent-relative and dot-segment paths never match; neither does a
+// partial segment ("a.ts" does not name ".../data.ts").
+export function pathNamesUrl(path, url) {
+  if (typeof path !== "string" || typeof url !== "string") return false;
+  const text = path
+    .trim()
+    .replace(/^(?:file|repo):/i, "")
+    .split("#", 1)[0]
+    .replace(/^\.\//u, "");
+  if (!text || text.startsWith("/") || HTTP_URL_RE.test(text)) return false;
+  const segments = pathSegments(text);
+  if (
+    segments.length === 0 ||
+    segments.some((part) => part === "." || part === "..")
+  )
+    return false;
+  let urlSegments;
+  try {
+    urlSegments = pathSegments(new URL(url.trim()).pathname).map((part) =>
+      decodeURIComponent(part),
+    );
+  } catch {
+    return false;
+  }
+  if (urlSegments.length < segments.length) return false;
+  const tail = urlSegments.slice(urlSegments.length - segments.length);
+  return tail.every((part, index) => part === segments[index]);
+}
+
+// For a row that carries an http(s) URL, the fields that do not name a local
+// file (isNonLocal): `source` is a display label; a sourceRef the workflow
+// recognizes as one of its own source ids (options.isWorkflowSourceId) is a
+// reference to a research source. A typed path that names the URL's own file
+// (namesUrl) is coherent with the URL, so it is no local/remote conflict; it
+// stays a local ref, and the byte gate still checks it when the file exists
+// in the workflow cwd (a clone plus its URL). Rows without a URL: null.
+export function nonLocalFieldsOfUrlRow(row, options = {}) {
+  const urls = rowHttpUrls(row);
+  if (urls.length === 0) return null;
+  const isWorkflowSourceId =
+    typeof options.isWorkflowSourceId === "function"
+      ? options.isWorkflowSourceId
+      : () => false;
+  return {
+    urls,
+    isNonLocal(key, value) {
+      if (typeof value !== "string") return false;
+      if (key === "source") return true;
+      if (key === "sourceRef" || key === "sourceRefs")
+        return isWorkflowSourceId(value.trim());
+      return false;
+    },
+    namesUrl(key, value) {
+      return (
+        typeof value === "string" &&
+        TYPED_LOCAL_ALIASES.includes(key) &&
+        urls.some((url) => pathNamesUrl(value, url))
+      );
+    },
+  };
+}
+
 // Resolve aliases with their field semantics before reading. `source` is often
 // a display label, so a typed local locator wins and the label is ignored.
 // An extensionless source/sourceRef is accepted only for the conservative
 // README compatibility case and only when no remote citation is present.
-export function localEvidenceRefs(row, isLocalRef = isLocalLocator) {
+export function localEvidenceRefs(
+  row,
+  isLocalRef = isLocalLocator,
+  options = {},
+) {
   if (!row || typeof row !== "object") return [];
+  const urlRow = nonLocalFieldsOfUrlRow(row, options);
   const hasTypedLocal = TYPED_LOCAL_ALIASES.some((key) =>
     isConservativeLocalLocator(row[key]),
   );
@@ -73,6 +170,7 @@ export function localEvidenceRefs(row, isLocalRef = isLocalLocator) {
     if (typeof value !== "string" || !value.trim()) return;
     const kind = classifyLocator(value);
     if (kind === "remote") return;
+    if (urlRow?.isNonLocal(key, value)) return;
     const extensionless = isConservativeLocalLocator(value) && kind === "opaque";
     const typed = TYPED_LOCAL_ALIASES.includes(key);
     const sourceLabel = key === "source" && hasTypedLocal;
@@ -200,6 +298,7 @@ export default async function localQuoteGate(
   evidence,
   context,
   isLocalRef = isLocalLocator,
+  options = {},
 ) {
   const rows = [];
   const cache = new Map();
@@ -208,7 +307,16 @@ export default async function localQuoteGate(
     : []
   ).entries()) {
     if (!row || typeof row !== "object") continue;
-    const refs = localEvidenceRefs(row, isLocalRef);
+    const refs = localEvidenceRefs(row, isLocalRef, options);
+    // Typed paths that name the row's own URL file: checked like any local
+    // ref when the file exists; an absent file (ENOENT/ENOTDIR) only
+    // describes the URL and adds no row. Safety failures stay failures.
+    const urlRow = nonLocalFieldsOfUrlRow(row, options);
+    const urlNamed = new Set(
+      TYPED_LOCAL_ALIASES.filter((key) => urlRow?.namesUrl(key, row[key])).map(
+        (key) => row[key].trim(),
+      ),
+    );
     for (const ref of refs) {
       context.signal?.throwIfAborted();
       const [file, fragment] = ref
@@ -216,6 +324,17 @@ export default async function localQuoteGate(
         .replace(/^(?:file|repo):/i, "")
         .split("#");
       try {
+        if (urlNamed.has(ref) && context.cwd && !cache.has(file)) {
+          try {
+            cache.set(
+              file,
+              await readLocalText(context.cwd, file, context.signal),
+            );
+          } catch (error) {
+            if (error?.code === "ENOENT" || error?.code === "ENOTDIR") continue;
+            throw error;
+          }
+        }
         const range = rangeOf(row, fragment);
         if (!context.cwd) throw new Error("workflow cwd unavailable");
         if (!cache.has(file))
