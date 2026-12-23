@@ -169,7 +169,7 @@ async function actualSynthesisRead(t, packet) {
 	const paths = [
 		"$.packet.synthesisInput.header",
 		...Array.from(
-			{ length: 16 },
+			{ length: 24 },
 			(_, i) => `$.packet.synthesisInput.pages[${i}]`,
 		),
 	];

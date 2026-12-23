@@ -119,7 +119,7 @@ async function readBank(t, control) {
 	return { f, input: { header: delivered[0], pages: delivered.slice(1) } };
 }
 
-test("both research specs require the exact header and all sixteen indexed pages", async () => {
+test("both research specs require the exact header and all twenty-four indexed pages", async () => {
 	for (const filename of ["spec.json", "tiered-verification.spec.json"]) {
 		const spec = JSON.parse(
 			await readFile(
@@ -464,7 +464,7 @@ test("empty collections require empty tails; hostile row, metadata and exhausted
 		});
 	}
 	const exhausted = await finalPacket({ sources: fixture.sources });
-	for (const claim of exhausted.packet.claimVerdictLedger.slice(0, 10))
+	for (const claim of exhausted.packet.claimVerdictLedger.slice(0, 30))
 		claim.support = "x".repeat(10000);
 	const before = canonicalSynthesisData(exhausted.packet);
 	exhausted.packet.synthesisInput = buildSynthesisPages(exhausted.packet);
@@ -527,4 +527,57 @@ test("every synthesis read fits each stage-1 executor's workflow_artifact delive
 			);
 		}
 	}
+});
+
+// Synthetic depth=max ledger shaped like real runs: 48 claims, each at the
+// 5-row evidence cap, Korean (3-byte) text, ~400 bytes per evidence row.
+function realisticMaxSources() {
+	const sources = structuredClone(fixture.sources);
+	const sentence = (n, k) =>
+		`지역 ${n}의 참조 문서 ${k}번 항목은 버전이 지정된 레코드의 신선도 기간과 만료 후 원본 재조회 절차를 설명하며, 복제와 백업 보존은 별도 설정이라고 밝힌다.`;
+	for (const [i, digest] of sources["audit-claims"].claimDigests.entries()) {
+		const n = String(i + 1).padStart(2, "0");
+		const ref = digest.sourceRefs[0];
+		const url = digest.sourceUrls[0];
+		digest.verdictDigest = {
+			support: [1, 2, 3].map((k) => sentence(n, k)).join(" "),
+			caveat: sentence(n, 4),
+		};
+		digest.evidence = [1, 2, 3, 4, 5].map((k) => ({
+			source: `지역 ${n} 참조 문서 ${k}`,
+			url,
+			sourceRef: ref,
+			excerptLocation: `${n}번 문서 ${k}절`,
+			dateOrYear: "2026-08",
+			quote: `지역 ${n}의 ${k}번 절은 신선도 기간과 원본 재조회를 설명한다. 복제와 백업은 다루지 않는다.`,
+			relevance: `지역 ${n} 읽기 엔드포인트 범위의 직접 근거 ${k}.`,
+		}));
+	}
+	return sources;
+}
+
+test("realistic depth=max ledger (48 claims x 5 Korean evidence rows) needs more than 16 pages and fits the bank", async (t) => {
+	const sources = realisticMaxSources();
+	const control = await finalPacket({ sources });
+	const packet = control.packet;
+	assert.equal(validateJsonSchema(control, schema).valid, true);
+	assert.equal(packet.synthesisInput.header.budgetBlock, undefined);
+	const canonical = JSON.stringify(canonicalSynthesisData(packet));
+	const bytes = Buffer.byteLength(canonical, "utf8");
+	assert(bytes > canonical.length);
+	const nonEmpty = packet.synthesisInput.pages.filter(
+		(page) => page.entries.length > 0,
+	).length;
+	assert(nonEmpty > 16, `non-empty pages: ${nonEmpty}`);
+	assert(PAGES - nonEmpty >= 2, `empty pages: ${PAGES - nonEmpty}`);
+	const { input } = await readBank(t, control);
+	const decoded = reconstructSynthesisPages(input);
+	assert.deepEqual(decoded, canonicalSynthesisData(packet));
+	assert.equal(decoded.claimVerdictLedger.length, 48);
+	for (const row of decoded.claimVerdictLedger) {
+		assert.equal(row.evidence.length, 5);
+		assert.equal(new Set(row.evidence.map((e) => JSON.stringify(e))).size, 5);
+	}
+	const result = await renderPacket(control);
+	assert.equal(result.status, "passed", JSON.stringify(result.gates));
 });

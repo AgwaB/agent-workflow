@@ -343,7 +343,7 @@ test("both research prompts separate plain reader notes from audit bookkeeping",
 		assert.equal(
 			spec.artifactGraph.stages.find((stage) => stage.id === "final-audit")
 				.inputPolicy.requiredReads.length,
-			17, // header + 16 synthesis pages (M16)
+			25, // header + 24 synthesis pages (M16)
 		);
 	}
 });
