@@ -240,6 +240,7 @@ answer or fail the completed task.
 
 | Text | Class | Evidence |
 |---|---|---|
+| `Failed to load extension: anthropic-auth could not record its use of its state folder, so it refuses to use that folder.` (only this message; other extension load errors stay `unknown`) | transient | live |
 | context length / window exceeded | permanent | source: `errors.ts` |
 | `Model "<x>" not found` | config | offline, Pi 1.1.0 |
 | `Unknown option`, `Invalid thinking level` | config | source: `errors.ts` |
@@ -256,8 +257,9 @@ answer or fail the completed task.
 
 Requested cancellation yields `failed/cancelled`. Both `turn` and `owned` cancel stop the process
 group with SIGTERM, then SIGKILL after `killGraceMs` (default 3000 ms). Print mode has no turn-only
-interrupt. Unrequested nonzero exit is classified from stderr; aborted or missing assistant output
-is `unknown`. Pi's own retry settings may still apply.
+interrupt. Unrequested nonzero exit is classified from stderr; aborted output is `unknown`. Exit 0
+without an assistant message is `transient` only when nothing ran (no tool call, no stream error, no
+unparsable or dropped line, empty stderr); otherwise `unknown`. Pi's own retry settings may still apply.
 
 ### Durability, idempotency, fencing
 

@@ -929,7 +929,11 @@ export function createPiExecutor(rawConfig: JsonValue = null): PiExecutor {
 					run,
 					withToolResultBudget(
 						piFastTierOutcome(
-							normalizer.finish({ ...exit, stderr }),
+							normalizer.finish({
+								...exit,
+								stderr,
+								oversizedLines: splitter.oversized,
+							}),
 							fastState,
 						),
 						budgetReport,
@@ -978,6 +982,7 @@ export function createPiExecutor(rawConfig: JsonValue = null): PiExecutor {
 							cancelled: false,
 						}),
 						stderr,
+						oversizedLines: splitter.oversized,
 					}),
 					await readPiFastTierState(runDir),
 				),
