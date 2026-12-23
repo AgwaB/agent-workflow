@@ -1436,7 +1436,7 @@ function webToolsHint(enabledTools: readonly string[]): string | undefined {
  */
 function piReadOnHint(enabledTools: readonly string[]): string | undefined {
 	if (!enabledTools.includes("fetch_content")) return undefined;
-	return "When fetch_content says it showed only part of a page and names get_search_content, that tool is enabled too: use its findText to locate the passage you need, or offset to read on, instead of fetching the page again.";
+	return "When fetch_content says it showed only part of a page and names get_search_content, that tool is enabled too: instead of fetching the page again, read on with offset, or give findText several short terms (one or two words each) the passage must contain. findText matches literally, so a sentence you only expect to be there finds nothing.";
 }
 
 /** The worker system prompt before executor rendering (exported for tests; not package API). */

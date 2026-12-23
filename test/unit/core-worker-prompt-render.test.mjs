@@ -222,7 +222,7 @@ test("pi: the system prompt says get_search_content may be called when fetch_con
 		runtime: {},
 	};
 	const READ_ON =
-		"When fetch_content says it showed only part of a page and names get_search_content, that tool is enabled too: use its findText to locate the passage you need, or offset to read on, instead of fetching the page again.";
+		"When fetch_content says it showed only part of a page and names get_search_content, that tool is enabled too: instead of fetching the page again, read on with offset, or give findText several short terms (one or two words each) the passage must contain. findText matches literally, so a sentence you only expect to be there finds nothing.";
 	const tools = ["read", "web_search", "fetch_content"];
 	const generic = buildSystemPrompt(task, tools);
 	assert.ok(!generic.includes("get_search_content"));
