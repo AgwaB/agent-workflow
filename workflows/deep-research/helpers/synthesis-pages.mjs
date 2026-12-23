@@ -9,9 +9,11 @@ import { isDeepStrictEqual } from "node:util";
 // delivery limit of a stage-1 executor (Pi 1.1: server --max-output-chars 18,432,
 // counted in UTF-16 units AND UTF-8 bytes) together with the read header and the
 // projection envelope; a cut read never satisfies its requiredRead.
-// 16 pages x 16,000 = 256k (was 8 x 24,000 = 192k; the 48-claim max fixture
-// needs 13 pages of 16,000 because rows are indivisible).
-export const SYNTHESIS_PAGE_COUNT = 16;
+// 24 pages x 16,000 = 384k (was 16 pages = 256k). Real depth=max runs (48
+// claims, ~4 evidence rows per claim, Korean text) needed 17-18 pages; padding
+// every claim to the 5-row evidence cap needs about 19. This leaves headroom but
+// does not guarantee a fit: text length is not capped.
+export const SYNTHESIS_PAGE_COUNT = 24;
 export const SYNTHESIS_READ_MAX_CHARS = 16000;
 const SCHEMA = "deep-research-synthesis-pages-v1";
 // Match the persisted JSON boundary (in-memory helper rows may have undefined

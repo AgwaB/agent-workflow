@@ -188,8 +188,8 @@ verify but corrected (`partially_supported` or `unsupported` with `correctionOrC
 `partial`, with the correction in the gap reason, even when other claims on the slot are verified; the audit's
 claim ledger shows the correction.
 
-Research synthesis requires a header and all sixteen indexed pages at `maxChars: 16000`, including
-empty tails, exactly once. Pages are bounded in UTF-16 units and UTF-8 bytes, with 256,000 aggregate
+Research synthesis requires a header and all twenty-four indexed pages at `maxChars: 16000`, including
+empty tails, exactly once. Pages are bounded in UTF-16 units and UTF-8 bytes, with 384,000 aggregate
 page units plus a bounded header. Oversized rows or bank exhaustion block explicitly; larger/root
 reads do not substitute for the required projections.
 

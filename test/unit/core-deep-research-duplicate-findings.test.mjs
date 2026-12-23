@@ -8,6 +8,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 import render from "../../workflows/deep-research/helpers/render-executive.mjs";
+import { buildSynthesisPages } from "../../workflows/deep-research/helpers/synthesis-pages.mjs";
 import sanitize from "../../workflows/deep-research/helpers/sanitize-verification-candidates.mjs";
 
 const run = JSON.parse(
@@ -174,9 +175,12 @@ test("claims that differ in a number, in wording, or in page are never merged", 
 });
 
 test("recorded run: a table-row claim is rendered from its cells in the finding heading and the audit", async () => {
+	// The recorded synthesisInput is a 16-page transport; rebuild it for the current page bank.
+	const recorded = structuredClone(run["final-audit-packet"]);
+	recorded.packet.synthesisInput = buildSynthesisPages(recorded.packet);
 	const result = await render({
 		sources: {
-			"final-audit-packet": run["final-audit-packet"],
+			"final-audit-packet": recorded,
 			"final-audit": run["final-audit"],
 		},
 	});

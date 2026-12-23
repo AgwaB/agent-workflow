@@ -583,7 +583,7 @@ test("bundled deep-research compacts audit packets before executive final", asyn
 		[
 			"$.packet.synthesisInput.header",
 			...Array.from(
-				{ length: 16 },
+				{ length: 24 },
 				(_, i) => `$.packet.synthesisInput.pages[${i}]`,
 			),
 		].map((path) => ({
