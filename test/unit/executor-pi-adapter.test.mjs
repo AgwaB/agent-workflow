@@ -22,6 +22,7 @@ import {
 	piCapabilities,
 	piMcpServerPattern,
 	piMcpToolName,
+	piToolKind,
 	readOnlyTools,
 } from "../../dist/executors/pi/index.js";
 import { registerPiRun } from "../../dist/executors/pi/run-extension.js";
@@ -191,6 +192,8 @@ test("tool mapping: identity for Pi tools, workflow_artifact via MCP, readOnly d
 		"write",
 		"web_search",
 		"fetch_content",
+		// 2026-12-24: fetch_content brings pi-web-access's read-on tool along (was absent).
+		"get_search_content",
 	]);
 	assert.deepEqual(mapped.mcpTools, [
 		{ server: "workflow_artifact", tool: "workflow_artifact" },
@@ -212,6 +215,44 @@ test("tool mapping: identity for Pi tools, workflow_artifact via MCP, readOnly d
 			dropped: ["bash", "edit", "write", "codemode"],
 		},
 	);
+});
+
+test("read-on tool: fetch_content brings get_search_content, also on readOnly; nothing else does", async () => {
+	assert.deepEqual(
+		mapTools(["read", "web_search"], PI_EXECUTOR_TOOL_MAPPING).executorTools,
+		["read", "web_search"],
+	);
+	assert.deepEqual(
+		mapTools(["fetch_content"], PI_EXECUTOR_TOOL_MAPPING).executorTools,
+		["fetch_content", "get_search_content"],
+	);
+	// It reads the stored page copy: not a mutating kind, so readOnly keeps it.
+	assert.equal(piToolKind("get_search_content"), "fetch");
+	assert.deepEqual(readOnlyTools(["fetch_content", "get_search_content"]), {
+		kept: ["fetch_content", "get_search_content"],
+		dropped: [],
+	});
+	const toolsArg = async (tools) => {
+		const { cli, executor, dir } = await stage(await completeSteps(), {
+			webAccessExtension: "/x/node_modules/pi-web-access",
+		});
+		const { req } = request({
+			tools,
+			readOnly: true,
+			permissionMode: "safe",
+			artifactsDir: join(dir, "attempt"),
+		});
+		const ref = await executor.submit(req);
+		assert.equal((await drain(executor, ref)).at(-1).type, "completed");
+		const [launch] = (await cli.invocations()).filter((entry) => entry.effect);
+		return launch.argv[launch.argv.indexOf("--tools") + 1];
+	};
+	assert.equal(
+		await toolsArg(["read", "bash", "web_search", "fetch_content"]),
+		"read,web_search,fetch_content,get_search_content",
+	);
+	assert.equal(await toolsArg(["read", "web_search"]), "read,web_search");
+	assert.equal(await toolsArg(["read"]), "read");
 });
 
 test("capabilities: valid table with honest sources; web safety never engine", () => {

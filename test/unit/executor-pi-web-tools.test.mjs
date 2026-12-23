@@ -86,7 +86,11 @@ test("the tool-listing session reports what pi-web-access registers and exits be
 		"--no-skills",
 	])
 		assert.ok(argv.includes(flag), flag);
-	assert.equal(argv[argv.indexOf("--tools") + 1], "web_search,fetch_content");
+	// 2026-12-24: the optional read-on tool is listed too (was "web_search,fetch_content").
+	assert.equal(
+		argv[argv.indexOf("--tools") + 1],
+		"web_search,fetch_content,get_search_content",
+	);
 	// A Pi that cannot tell: unknown, not "missing".
 	assert.equal(
 		await listPiWebSessionTools(join(off.dir, "no-such-pi"), off.webAccess, {
@@ -134,4 +138,37 @@ test("probe: a web tool turned off is unavailable with its fix, and webTools dro
 	assert.ok(
 		full.notes.some((note) => note.endsWith("(web_search, fetch_content)")),
 	);
+});
+
+test("probe: get_search_content is optional; without it one note, webTools stays native and nothing is unavailable", async () => {
+	const readOn =
+		/does not register get_search_content, so workers read a long page only up to fetch_content's inline limit; set `tools\.getSearchContent\.enabled` to true in .*web-search\.json/;
+	const on = await setup(["web_search", "fetch_content", "get_search_content"]);
+	const full = await createExecutor({
+		piCommand: on.pi,
+		stateDir: join(on.dir, "state"),
+		webAccessExtension: on.webAccess,
+	}).probe();
+	assert.equal(full.unavailableTools, undefined);
+	assert.equal(full.capabilities.webTools.detail, "search+fetch");
+	assert.ok(
+		!full.notes.some((note) => readOn.test(note)),
+		full.notes.join("\n"),
+	);
+
+	const off = await setup(["web_search", "fetch_content"]);
+	const probe = await createExecutor({
+		piCommand: off.pi,
+		stateDir: join(off.dir, "state"),
+		webAccessExtension: off.webAccess,
+	}).probe();
+	assert.equal(probe.unavailableTools, undefined);
+	assert.equal(probe.capabilities.webTools.level, "native");
+	assert.equal(probe.capabilities.webTools.detail, "search+fetch");
+	assert.equal(probe.capabilities.webTools.warning, undefined);
+	const notes = probe.notes.filter((note) => readOn.test(note));
+	assert.equal(notes.length, 1);
+	// Not a "missing" note: doctor turns only those into warnings.
+	assert.ok(!notes[0].startsWith("web tools missing: "), notes[0]);
+	assert.doesNotMatch(await off.log(), /MODEL REQUEST/);
 });

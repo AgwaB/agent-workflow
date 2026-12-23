@@ -126,7 +126,7 @@ transport, shell prefix, `httpProxy` and cache warming. Pi has no per-run settin
 | `bash` | `bash` | execute | offline, real Pi CLI |
 | `edit`, `write` | same | edit | not called live |
 | `web_search` | `web_search` (pi-web-access) | fetch | live, Pi 1.1.0 |
-| `fetch_content` | `fetch_content` (pi-web-access) | fetch | listed by pi-web-access 0.44.0 |
+| `fetch_content` | `fetch_content` + `get_search_content` (pi-web-access; the second is optional) | fetch | listed by pi-web-access 0.44.0 |
 | `workflow_artifact` | MCP `mcp__workflow_artifact__workflow_artifact` | read | live, Pi 1.1.0 |
 | other names | none → `CAPABILITY_MISSING:toolAllowlist` before consume | — | unit |
 
@@ -139,6 +139,15 @@ Missing packages or disabled tools are reported by the probe and refused before 
 `CAPABILITY_MISSING:webTools`. The registered-tool check detects tools disabled in `web-search.json`,
 sets `unavailableTools`, and reduces `webTools` to `search` or `none`. MCP `workflow_doctor` reports disabled tools;
 review and re-enable them in pi-web-access's configuration. URL/IP/redaction safety controls are unaudited (`safetyPolicy: unknown`).
+
+`fetch_content` shows a page only up to pi-web-access's `maxInlineContentChars` and stores the rest.
+`get_search_content` reads that stored copy on (`offset`) or finds a passage (`findText`), so the
+mapping of `fetch_content` adds it, also on readOnly stages (it changes nothing). It is optional:
+with `tools.getSearchContent.enabled: false` Pi drops it, the run is not refused, `webTools` is not
+reduced, and the probe adds one note that long pages are then read only up to the inline limit. Pi
+workers get one prompt line saying they may call it when `fetch_content` names it. Evidence receipts
+attribute its text to the page of the same task's `fetch_content` call (same `responseId`, then
+`urlIndex`); text from an unknown `responseId` does not count for any page.
 
 `inheritHostTools` is a host-level, per-task descriptor opt-in, honored only for Pi tasks and ignored
 for safe readOnly requests. It adds `codemode`, `tool_search`, `mcp__*`, `list_mcp_resources`,
