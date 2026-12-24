@@ -1789,6 +1789,7 @@ async function compileArtifactGraphPlan(
 	const stageRecords: any[] = [];
 	const issues: ValidationIssue[] = [];
 	const warnings: string[] = [];
+	const notices = new Set<string>();
 	const validatedAgentPaths = new Set<string>();
 	validateToolSpecs(spec.defaults?.tools, issues, "$.defaults.tools");
 	let previousStageTaskKeys: string[] = [];
@@ -2175,8 +2176,11 @@ async function compileArtifactGraphPlan(
 			filteredToolSelection.toolProviders,
 			{ ...stageToolPolicyOptions, readOnlyDeclared },
 		);
+		// `pinEffort`: the run-wide effort does not reach this stage.
+		const pinned =
+			stage.pinEffort === true && runtimeOverrides?.effort !== undefined;
 		const requestedRuntime = selectWorkflowRuntime(
-			runtimeOverrides,
+			pinned ? { ...runtimeOverrides, effort: undefined } : runtimeOverrides,
 			authored(each, canonicalSlot),
 			authored(stage, canonicalSlot),
 			withHostExecutorDefault(stageRuntimeDefaults, stageEffectiveExecutor, {
@@ -2207,6 +2211,10 @@ async function compileArtifactGraphPlan(
 				availableModels: stageAvailableModels,
 			},
 		);
+		if (pinned && requestedRuntime.effort !== runtimeOverrides.effort)
+			notices.add(
+				`stage ${canonicalSlot} runs at effort "${requestedRuntime.effort}", not the run-wide "${runtimeOverrides.effort}" (pinEffort)`,
+			);
 		validateExecutorFastMode(
 			stageEffectiveExecutor,
 			resolvedRuntime,
@@ -2607,6 +2615,7 @@ async function compileArtifactGraphPlan(
 		stages: stageRecords,
 		tasks,
 		warnings,
+		...(notices.size === 0 ? {} : { notices: [...notices] }),
 		...(options.inheritHostTools === true ? { inheritHostTools: true } : {}),
 		...(options.allowSharedCheckoutWrites === true
 			? { allowSharedCheckoutWrites: true }

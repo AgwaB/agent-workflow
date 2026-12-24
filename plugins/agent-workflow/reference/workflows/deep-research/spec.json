@@ -529,6 +529,7 @@
         "sourcePolicy": "partial",
         "tools": [],
         "effort": "low",
+        "pinEffort": true,
         "output": {
           "analysis": {
             "required": false

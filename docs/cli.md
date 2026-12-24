@@ -58,7 +58,7 @@ These options also apply to `auto`.
 | `--permission-mode free\|safe` | Approvals and sandbox (`docs/usage.md#permission-modes`). Default `free`. |
 | `--allow-unverified <a,b>` | Accept these `unverified` executor capabilities, e.g. `contextIsolation`. |
 | `--model <id>` | Model override for every stage. |
-| `--effort <level>` | Effort override: `off minimal low medium high xhigh max ultra`. Each executor and model gets the nearest level it supports, the lower one on a tie (Codex `ultra` on Luna → `max`; Claude/Pi `ultra` → `max`; Codex `off`/`minimal` → `low`), and preflight text says so. |
+| `--effort <level>` | Effort override: `off minimal low medium high xhigh max ultra`. Each executor and model gets the nearest level it supports, the lower one on a tie (Codex `ultra` on Luna → `max`; Claude/Pi `ultra` → `max`; Codex `off`/`minimal` → `low`), and preflight text says so. It does not reach a stage with [`pinEffort`](usage.md#stage-model) (deep-research's `retranslate`). |
 | `--input <key=value>` | Set a workflow input the spec declares (repeatable; `--input=key=value` also works). Typed like the declared default: string as is, number, `true`/`false`, JSON for arrays, objects and `null`. An undeclared key, a wrong type, a repeated key or a missing `=` is a usage error (exit 2, nothing starts). Declared inputs reach prompts only as a `# Workflow Input` block, never as `${input.x}` ([details](usage.md#workflow-inputs---input-keyvalue)). Example: `--input depth=quick`. |
 | `--open` | Open the run's dashboard in the browser, even in an agent environment. |
 | `--detach` | After preflight, hand off all stages to a background supervisor (log in `<run dir>/supervise.log`) and return the run id without waiting for any stage. |

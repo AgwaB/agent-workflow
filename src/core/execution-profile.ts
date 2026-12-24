@@ -6,6 +6,7 @@ import {
 	WORKFLOW_PROFILE_ROLES,
 	type ArtifactGraphStageSpec,
 	type ArtifactGraphWorkflowSpec,
+	type EffortLevel,
 	type ExecutionProfileForeachBatch,
 	type ExecutionProfileStageOverride,
 	type WorkflowProfileRole,
@@ -42,6 +43,8 @@ export type ExecutionProfileStageOverlay = ExecutionProfileStageOverride & {
 /** WP31: one role-profile slot (see role-profiles.ts). */
 export interface WorkflowRoleProfileSlot extends WorkflowProfileStageSlot {
 	agent?: string;
+	/** Spec `pinEffort`: the effort the stage keeps when a value for several stages names another. */
+	pinnedEffort?: EffortLevel;
 	/** Dynamic decision-loop slots: the dynamic stage's slot id. */
 	parentId?: string;
 }
@@ -66,11 +69,17 @@ export function collectWorkflowRoleSlots(
 				stringOrUndefined(each?.agent) ??
 				stringOrUndefined(target.agent) ??
 				(kind === "stage" ? defaultAgent : undefined);
+			// SAFETY: the parsed spec holds only known effort levels.
+			const pinnedEffort =
+				target.pinEffort === true
+					? ((each?.effort ?? target.effort) as EffortLevel | undefined)
+					: undefined;
 			return {
 				id,
 				...(profileRole === undefined ? {} : { profileRole }),
 				kind,
 				...(agent === undefined ? {} : { agent }),
+				...(pinnedEffort === undefined ? {} : { pinnedEffort }),
 				...(kind === "dynamic-profile"
 					? { parentId: id.slice(0, id.lastIndexOf(".$")) }
 					: {}),

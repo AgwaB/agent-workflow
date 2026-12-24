@@ -67,7 +67,7 @@ Editable slots are authored model leaves/templates, including declared dynamic-p
 not controllers, code/groups, generated task IDs or a separate child Run's settings. Dynamic-profile
 executor bindings must agree with their controller. A workflow default supplies common values;
 a slot overrides it. Field precedence is **explicit run flag > local slot > local defaults > shared
-legacy resolution**. Executor selection also fences executor-bound model/effort: changing an executor
+legacy resolution** (a stage with [`pinEffort`](#stage-model) takes an effort only from its own slot, else from its spec). Executor selection also fences executor-bound model/effort: changing an executor
 does not carry incompatible lower-layer values to it. Shared profile/preference resolution remains
 the baseline when local values are absent. `--profile` selects that baseline, not a bypass of local
 intent. Check and named launch use the same resolver; recorded values describe the requested/resolved
@@ -91,6 +91,7 @@ The default **All tasks** panel edits workflow defaults. Its native **Preset** s
 **Custom**, **codex**, **codex-high**, **claude** and **mixed**. Selecting a preset replaces the entire
 draft: defaults use its `default` role, while authored slots get role-specific bindings only when
 they differ. Role addresses come from the server, not task names; unknown roles keep defaults.
+A task with [`pinEffort`](#stage-model) gets no effort from a preset; its panel shows the effort it keeps.
 Dynamic templates cannot pin another executor: incompatible role models are omitted and inherit
 from their actual controller. Every field remains manually editable. The select shows a preset
 only while the complete draft exactly matches its fill (also on reload); otherwise **Custom**.
@@ -500,14 +501,17 @@ declared profile `high` sets only stage efforts. `--profile high` runs on `codex
 with `high`'s stage efforts; `--profile high --executor claude` runs on `claude` (run flag), still
 `safe`.
 
-`--model` and `--effort` override every stage and win over both layers. `model`/`effort` from a
+`--model` and `--effort` override every stage and win over both layers, except that `--effort` does not
+reach a stage with [`pinEffort`](#stage-model). `model`/`effort` from a
 saved profile are run defaults (stage and agent settings still win); MCP `workflow_check` / SDK `checkWorkflowAction` labels them with
 source `host-default` (the run-defaults layer), while the executor shows `user-profile`.
 
 `deep-research` declares `low`, `medium` (default) and `high` profiles: `low` and `medium` batch
 compatible `verify-claims` items in pairs; `high` spends more reasoning and keeps singleton
 verification. `low` is an explicit speed/cost-for-quality trade-off. No declared profile pins a
-model. Evidence gates are the same in every profile.
+model. Evidence gates are the same in every profile. Its `retranslate` stage only translates short
+texts, so it runs at `low` whatever `--effort`, a role or the project's **All tasks** says (`pinEffort`);
+only an effort the project saves for that very stage changes it.
 
 Every model-backed stage in a bundled workflow declares a semantic `profileRole` (`planning`,
 `research-execution`, `synthesis`, `verification`, `final-judgment`).
@@ -560,7 +564,8 @@ workflow_profile {op: "workflow-set", workflow: "deep-research", profile: "team"
 | Saved user profile (or preset) | role entry, else `executor` | role entry; flat `model`/`effort` stay run defaults |
 | Default | host default / installed default | stage, agent, host defaults, the executor's default profile, executor's own |
 
-The highest layer that has a value for a stage wins that field. A role entry's model and effort
+The highest layer that has a value for a stage wins that field. A stage with [`pinEffort`](#stage-model)
+takes no effort from the run flag or from roles. A role entry's model and effort
 apply only when the stage runs on that entry's executor (or the entry names none): a model id belongs
 to its executor, so `--executor codex` with a profile whose `verification` entry is
 `claude:claude-opus-5-5` runs verification on codex with codex's model. Dynamic decision-loop slots
@@ -902,6 +907,15 @@ inputs, and `dynamic` only when the work cannot be known before the run. A later
 not see earlier output unless it declares `from` or has neither `from` nor `after`: that stage is chained
 after the previous declared stage and reads it as a source (not after a loop; see "DAG authoring" below).
 Set `injectRuntimeTask: true` on a `foreach` or `reduce` to give its workers the runtime task too.
+
+Set `pinEffort: true` next to `effort` on a `single`, `foreach` or `reduce` stage whose work is mechanical
+(translate, reformat) and gains nothing from a higher effort. The stage then runs at the effort its spec gives it
+(`each.effort`, a declared profile's override for the stage, or `effort`), whatever a value for several stages says:
+`--effort` (the `effort` launch option), a profile or preference role, or the project's **All tasks** effort. Only an
+effort in the [project setting](#project-local-workflow-settings) saved for that very stage beats the pin. The model
+still follows all of them. The launch says when another effort was not used: `stage retranslate runs at effort "low", not
+the run-wide "xhigh" (pinEffort)` in the preview, `note: retranslate: runs at effort low, not high (pinEffort)` for a
+role or **All tasks**.
 
 ### What `validate` checks
 

@@ -1107,6 +1107,7 @@ async function runLoadedWorkflowSpecInNativeHostScope(
 			: userToolNotice(userToolTasks(compiled), userTools);
 	if (userToolsNotice !== undefined)
 		executorDefaultNotices.push(userToolsNotice);
+	executorDefaultNotices.push(...(compiled.notices ?? []));
 	const capabilityNegotiation = await negotiateWorkflowRun({
 		descriptor: executor.descriptor,
 		compiled,

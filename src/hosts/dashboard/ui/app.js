@@ -10369,6 +10369,7 @@ async function projectWorkflowEditor(page, project, workflow, graph, current) {
 		}
 		changed();
 	}
+	const keepsEffort = (id) => metadata.pinnedEffortSlots?.includes(id) === true;
 	// Build ordinary project intent from the server's role addresses, never task names.
 	// A dynamic binding's executor is a compatibility namespace, not an executor pin.
 	function presetIntent(preset) {
@@ -10378,6 +10379,12 @@ async function projectWorkflowEditor(page, project, workflow, graph, current) {
 			const keys = own(metadata.slotRoleKeys, slot.id) || [];
 			const key = keys.find((key) => Object.hasOwn(preset.roles, key));
 			const value = copy(key ? preset.roles[key] : defaults);
+			const common = copy(defaults);
+			// A saved effort would count as chosen for this very step; the preset names one per role.
+			if (keepsEffort(slot.id)) {
+				delete value.effort;
+				delete common.effort;
+			}
 			if (slot.kind === "dynamic-profile") {
 				const parent = metadata.authored.find(
 					(node) => node.id === slot.id,
@@ -10387,7 +10394,7 @@ async function projectWorkflowEditor(page, project, workflow, graph, current) {
 				// actual parent instead, just as manual template editing requires.
 				if (value.executor !== executor) continue;
 			}
-			if (draftSnapshot(value) !== draftSnapshot(defaults))
+			if (draftSnapshot(value) !== draftSnapshot(common))
 				put(slots, slot.id, value);
 		}
 		return { defaults, ...(Object.keys(slots).length ? { slots } : {}) };
@@ -10745,6 +10752,20 @@ async function projectWorkflowEditor(page, project, workflow, graph, current) {
 			}
 			const fields = controls(selected.id);
 			fields.hidden = !custom;
+			let ownEffort = null;
+			if (keepsEffort(selected.id)) {
+				ownEffort = element("p", {
+					class: "muted",
+					"data-testid": "own-effort",
+				});
+				const refresh = () => {
+					const effort = row(selected.id)?.effort?.resolved;
+					ownEffort.hidden = Boolean(binding(selected.id)?.effort);
+					ownEffort.textContent = `Keeps its own effort${effort ? `: ${effort}` : ""}`;
+				};
+				refreshers.add(refresh);
+				refresh();
+			}
 			if (selected.kind === "template")
 				panel.append(
 					element(
@@ -10753,7 +10774,7 @@ async function projectWorkflowEditor(page, project, workflow, graph, current) {
 						`Template${selected.parentId ? ` in ${humanize(selected.parentId)}` : ""}: steps it creates use these settings.`,
 					),
 				);
-			panel.append(scope, fields);
+			panel.append(scope, ...(ownEffort ? [ownEffort] : []), fields);
 		}
 	}
 	function returnToAll() {
