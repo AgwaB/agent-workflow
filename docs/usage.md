@@ -203,6 +203,8 @@ identifiers, paths, code and evidence quotes. Impact-review's completion summary
 action rows, blocking first, and counts the remainder; the full report retains every row.
 The deep-research report names claims by their text and says in plain words why one was not confirmed; its
 `audit.md` keeps the claim, gap and source ids, the reason codes and the engine's own sentences.
+Its evidence-strength table gives the recorded reason for each item that is not fully covered, or says that none
+was recorded.
 
 ### Skills and agents
 
