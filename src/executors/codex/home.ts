@@ -16,7 +16,7 @@
  *
  * Not linked: `AGENTS.md`, `AGENTS.override.md`, `skills/`, `plugins/`, `memories*`, sessions and
  * history. The home is created under the attempt's log directory and removed when the app-server
- * exits.
+ * exits, or by a later launch when the worker process ended first (`removeLeftCodexWorkerHomes`).
  *
  * Relocation is skipped (the user's home is used, as before) when the stage inherits user context,
  * when `cli_auth_credentials_store` is not `file` — the keyring store keys credentials by a hash of
@@ -29,6 +29,7 @@ import {
 	existsSync,
 	lstatSync,
 	mkdirSync,
+	readdirSync,
 	readFileSync,
 	renameSync,
 	rmSync,
@@ -37,6 +38,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { type AttemptRecord, processAlive } from "./state.js";
 
 export type CodexCredentialsStore =
 	| "file"
@@ -270,6 +272,7 @@ function assertPlainDirectoryChain(anchor: string, path: string): void {
 export function removeCodexWorkerHome(
 	home: CodexWorkerHome,
 	paths: CodexHomePaths,
+	maxRetries = 3,
 ): string | undefined {
 	if (!home.relocated) return undefined;
 	let kept: string | undefined;
@@ -278,6 +281,89 @@ export function removeCodexWorkerHome(
 	} catch {
 		return undefined;
 	}
-	rmSync(home.path, { recursive: true, force: true, maxRetries: 3 });
+	rmSync(home.path, { recursive: true, force: true, maxRetries });
 	return kept;
+}
+
+/** A left home stays this long after its attempt's terminal event (see `removeLeftCodexWorkerHomes`). */
+export const CODEX_LEFT_HOME_MIN_AGE_MS = 10 * 60 * 1000;
+
+/** What a pass over the left homes has to report; both lists are empty when all went well. */
+export interface CodexLeftHomes {
+	/** Homes that should have gone and are still there: `<digest>.log` and the error code (or `refused`). */
+	readonly notRemoved: { readonly attempt: string; readonly reason: string }[];
+	/** Where replaced auth.json files were moved. */
+	readonly replacedAuthKept: string[];
+}
+
+/**
+ * Remove the homes that finished attempts left behind (2026-12-24). A durable worker exits as soon as its result
+ * is recorded, often before its app-server does, and the `close` listener that removes the home dies with it
+ * (12 of 179 attempts, 34 MiB each). Only a home whose attempt recorded its terminal event and whose app-server
+ * is gone is touched; the record, event log and CLI logs stay for the retention window.
+ *
+ * The recorded pid is the spawned command's: with the npm `codex` wrapper the server is its child, and a killed
+ * wrapper hides a server that still runs. Hence the minimum age, which leaves an exiting server its login link. One
+ * that hangs for longer still loses its home; its attempt has its result by then.
+ */
+export function removeLeftCodexWorkerHomes(
+	paths: CodexHomePaths,
+	nowMs = Date.now(),
+): CodexLeftHomes {
+	const result: CodexLeftHomes = { notRemoved: [], replacedAuthKept: [] };
+	const attemptsDir = join(paths.stateDir, "attempts");
+	let names: string[];
+	try {
+		names = readdirSync(attemptsDir);
+	} catch {
+		return result;
+	}
+	for (const name of names) {
+		if (!name.endsWith(".log")) continue;
+		const path = join(attemptsDir, name, CODEX_WORKER_HOME_DIRNAME);
+		if (!existsSync(path)) continue;
+		let record: Partial<AttemptRecord> | null;
+		try {
+			record = JSON.parse(
+				readFileSync(
+					join(attemptsDir, `${name.slice(0, -".log".length)}.json`),
+					"utf8",
+				),
+			) as Partial<AttemptRecord> | null;
+		} catch {
+			continue; // no readable record: nothing proves that the attempt finished
+		}
+		if (!finishedLongAgo(record, nowMs)) continue;
+		let reason = "refused"; // not a plain directory, or its login could not be kept
+		try {
+			// No retries: they block the launch (Node 22 waits 1.2 s per home on EPERM), and the next launch tries again.
+			const kept = removeCodexWorkerHome(
+				{ path, relocated: true, linked: [] },
+				paths,
+				0,
+			);
+			if (kept !== undefined) result.replacedAuthKept.push(kept);
+		} catch (error) {
+			reason = (error as NodeJS.ErrnoException).code ?? "unknown";
+		}
+		if (existsSync(path)) result.notRemoved.push({ attempt: name, reason });
+	}
+	return result;
+}
+
+/** A well-formed Codex record of an ended attempt whose recorded process (if one started) is gone. */
+function finishedLongAgo(
+	record: Partial<AttemptRecord> | null,
+	nowMs: number,
+): boolean {
+	if (
+		record?.schema !== "agent-workflow-codex-attempt-v1" ||
+		record.phase !== "terminal" ||
+		typeof record.updatedAt !== "number" ||
+		nowMs - record.updatedAt < CODEX_LEFT_HOME_MIN_AGE_MS
+	)
+		return false;
+	const { pid } = record;
+	if (pid === undefined) return true;
+	return Number.isInteger(pid) && pid > 0 && !processAlive(pid);
 }

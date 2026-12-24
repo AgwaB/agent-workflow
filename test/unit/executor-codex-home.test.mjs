@@ -2,7 +2,7 @@
 // CODEX_HOME that links the user's auth.json, config.toml and rules/ and carries no global AGENTS.md.
 // Credentials are never copied; the user's home is kept whenever a link could break authentication.
 import assert from "node:assert/strict";
-import {
+import fs, {
 	closeSync,
 	constants,
 	existsSync,
@@ -22,16 +22,20 @@ import {
 	utimes,
 	writeFile,
 } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { after, before, test } from "node:test";
 
 import {
+	CODEX_LEFT_HOME_MIN_AGE_MS,
 	codexCredentialsStore,
 	decideCodexWorkerHome,
 	prepareCodexWorkerHome,
 	removeCodexWorkerHome,
+	removeLeftCodexWorkerHomes,
 } from "../../dist/executors/codex/home.js";
+import { AttemptStore } from "../../dist/executors/codex/state.js";
 
 let root;
 let counter = 0;
@@ -298,6 +302,145 @@ test("removal never writes over the user's auth.json: a file that replaced the l
 		undefined,
 	);
 	assert.equal(readFileSync(join(stuck.path, "auth.json"), "utf8"), "rotated");
+});
+
+// 2026-12-24: a durable worker exits right after its result, often before the app-server's `close` event that
+// removes the home; 12 of 179 recorded attempts kept theirs (34 MiB each).
+async function leftHomes() {
+	const home = await userHome();
+	const stateDir = join(root, `state-${++counter}`);
+	const paths = { stateDir, keepDir: join(stateDir, "replaced-auth") };
+	const store = new AttemptStore(stateDir);
+	const attempt = async (attemptKey, record) => {
+		const dir = store.logDir(attemptKey);
+		await mkdir(dir, { recursive: true });
+		await writeFile(join(dir, "logs_2.sqlite"), "log");
+		const worker = prepareCodexWorkerHome({ userHome: home, dir, env: noKeys });
+		assert.equal(worker.relocated, true);
+		if (record !== undefined) store.write({ attemptKey, ...record });
+		store.appendEvent(attemptKey, { type: "started", sessionId: null });
+		return worker.path;
+	};
+	const edit = async (attemptKey, change) => {
+		const path = store.logDir(attemptKey).replace(/log$/, "json");
+		const record = JSON.parse(readFileSync(path, "utf8"));
+		await writeFile(path, JSON.stringify({ ...record, ...change }));
+	};
+	const ref = { executorId: "codex", attemptKey: "k", handle: "h" };
+	const gone = 2 ** 30; // no such process
+	const done = { phase: "terminal", terminal: "completed", ref, pid: gone };
+	// The records above are written now; a pass at this time finds them old enough.
+	const later = () => Date.now() + CODEX_LEFT_HOME_MIN_AGE_MS;
+	return { home, paths, store, attempt, edit, ref, gone, done, later };
+}
+
+test("homes left by finished attempts are removed; every other attempt and all recovery evidence stays", async () => {
+	const { home, paths, store, attempt, edit, ref, gone, done, later } =
+		await leftHomes();
+	const nothing = { notRemoved: [], replacedAuthKept: [] };
+	assert.deepEqual(removeLeftCodexWorkerHomes(paths), nothing); // no state yet
+	const finished = await attempt("finished", done);
+	const relogged = await attempt("relogged", { ...done, terminal: "failed" });
+	await unlink(join(relogged, "auth.json"));
+	await writeFile(join(relogged, "auth.json"), "rotated");
+	const kept = [
+		// the app-server is still exiting (its worker, or a later launch, removes the home)
+		await attempt("exiting", { ...done, pid: process.pid }),
+		await attempt("running", { phase: "spawned", ref, pid: process.pid }),
+		// no recorded outcome: left to the retention window
+		await attempt("killed", { phase: "spawned", ref, pid: gone }),
+		await attempt("launching", { phase: "consumed" }),
+		await attempt("no-record"),
+	];
+	// Not a well-formed Codex record: no proof that the attempt ended or that its server is gone.
+	for (const [index, change] of [
+		{ schema: undefined },
+		{ schema: "agent-workflow-pi-attempt-v1" },
+		{ pid: null },
+		{ pid: "x" },
+		{ pid: 1.5 },
+		{ pid: 0 },
+		{ pid: -gone },
+		{ updatedAt: undefined },
+		{ updatedAt: "x" },
+	].entries()) {
+		kept.push(await attempt(`malformed-${index}`, done));
+		await edit(`malformed-${index}`, change);
+	}
+	const broken = await attempt("broken", done);
+	await writeFile(store.logDir("broken").replace(/log$/, "json"), "{not json");
+	// A symlinked log directory is never deleted through.
+	const elsewhere = join(root, `elsewhere-${++counter}`);
+	await mkdir(join(elsewhere, "home"), { recursive: true });
+	await symlink(elsewhere, store.logDir("linked"));
+	store.write({ attemptKey: "linked", ...done });
+	const before = readdirSync(store.dir).sort();
+
+	// A server may outlive its recorded pid for a moment (the npm wrapper's): too early to delete anything.
+	assert.deepEqual(removeLeftCodexWorkerHomes(paths), nothing);
+	assert.ok(existsSync(finished));
+
+	const result = removeLeftCodexWorkerHomes(paths, later());
+
+	assert.equal(existsSync(finished), false);
+	assert.equal(existsSync(relogged), false);
+	for (const path of [...kept, broken, join(elsewhere, "home")])
+		assert.ok(existsSync(path), path);
+	assert.deepEqual(readdirSync(store.dir).sort(), before);
+	for (const key of ["finished", "relogged"]) {
+		assert.equal(store.lookup(key).record.phase, "terminal");
+		assert.equal(store.events(key).length, 1);
+		assert.deepEqual(readdirSync(store.logDir(key)), ["logs_2.sqlite"]);
+	}
+	// The login a worker wrote over its link is kept aside, and the user's file is untouched.
+	const logins = readdirSync(paths.keepDir);
+	assert.equal(logins.length, 1);
+	assert.equal(readFileSync(join(paths.keepDir, logins[0]), "utf8"), "rotated");
+	assert.equal(
+		readFileSync(join(home, "auth.json"), "utf8"),
+		'{"tokens":"not-read"}',
+	);
+	assert.deepEqual(result, {
+		notRemoved: [
+			{ attempt: basename(store.logDir("linked")), reason: "refused" },
+		],
+		replacedAuthKept: [join(paths.keepDir, logins[0])],
+	});
+});
+
+test("a left home that cannot be deleted is tried once, reported, and does not keep the others", async (t) => {
+	const { paths, store, attempt, done, later } = await leftHomes();
+	const stuck = [
+		await attempt("stuck-1", done),
+		await attempt("stuck-2", done),
+	];
+	const others = [await attempt("a", done), await attempt("b", done)];
+	const { rmSync } = fs;
+	const retries = [];
+	const mock = t.mock.method(fs, "rmSync", (path, options) => {
+		if (!stuck.includes(path)) return rmSync(path, options);
+		// Node 22 sleeps between retries of an EPERM: 1.2 s per home with 3 of them.
+		retries.push(options.maxRetries);
+		throw Object.assign(new Error("not permitted"), { code: "EPERM" });
+	});
+	syncBuiltinESMExports();
+	try {
+		const { notRemoved } = removeLeftCodexWorkerHomes(paths, later());
+		assert.deepEqual(
+			notRemoved.sort((a, b) => a.attempt.localeCompare(b.attempt)),
+			["stuck-1", "stuck-2"]
+				.map((key) => ({
+					attempt: basename(store.logDir(key)),
+					reason: "EPERM",
+				}))
+				.sort((a, b) => a.attempt.localeCompare(b.attempt)),
+		);
+	} finally {
+		mock.mock.restore();
+		syncBuiltinESMExports();
+	}
+	assert.deepEqual(retries, [0, 0]);
+	assert.deepEqual(others.map(existsSync), [false, false]);
 });
 
 test("a private home under a symlink is never used to move, delete or prepare through", async () => {

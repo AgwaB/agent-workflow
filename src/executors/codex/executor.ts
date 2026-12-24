@@ -48,6 +48,7 @@ import {
 	decideCodexWorkerHome,
 	prepareCodexWorkerHome,
 	removeCodexWorkerHome,
+	removeLeftCodexWorkerHomes,
 } from "./home.js";
 
 /** The app-server a launch spawned (round 5): stopped by `launch` when its setup then fails. */
@@ -1173,6 +1174,12 @@ export function createCodexExecutor(rawConfig?: JsonValue): WorkflowExecutor & {
 				? { relocated: true, linked: [...workerHome.linked] }
 				: { relocated: false, reason: workerHome.reason ?? null },
 		});
+		// Homes whose worker exited before its app-server. Only once this launch is on record: the deletion blocks, and a
+		// worker killed during it must stay reconcilable. No `await` since the prune was scheduled above, so this still
+		// runs before it (the prune would delete a replaced auth.json).
+		const leftHomes = removeLeftCodexWorkerHomes(homePaths);
+		if (leftHomes.notRemoved.length + leftHomes.replacedAuthKept.length > 0)
+			raw(run, "meta", { leftHomes: { ...leftHomes } });
 		// Decode before the second redaction pass: JSON/Rust escaping can hide raw secret bytes.
 		// Redact before bounding so the limit cannot expose a partial secret.
 		const stderrParser = new CodexStderrParser(run.redact.text);
