@@ -89,6 +89,7 @@ const STAGE_KEYS = new Set([
 	"cwd",
 	"model",
 	"effort",
+	"pinEffort",
 	"fast",
 	"approvalMode",
 	"tools",
@@ -1156,6 +1157,7 @@ function validateStage(
 	optionalString(stage.cwd, `${path}.cwd`, issues);
 	optionalString(stage.model, `${path}.model`, issues);
 	optionalEnum(stage.effort, EFFORT_LEVELS, `${path}.effort`, issues);
+	validatePinEffort(stage, type, `${path}.pinEffort`, issues);
 	optionalEnum(stage.fast, FAST_MODES, `${path}.fast`, issues);
 	optionalEnum(
 		stage.approvalMode,
@@ -1227,6 +1229,36 @@ function validateStage(
 	validateForeachStage(stage, type, path, issues);
 	validateLoopStage(stage, type, path, siblingIds, sourceIds, issues);
 	validateDagStage(stage, type, path, issues);
+}
+
+function validatePinEffort(
+	stage: Record<string, unknown>,
+	type: ArtifactGraphStageType | undefined,
+	path: string,
+	issues: ValidationIssue[],
+): void {
+	optionalBoolean(stage.pinEffort, path, issues);
+	if (stage.pinEffort === undefined) return;
+	if (
+		stage.support !== undefined ||
+		type === "dynamic" ||
+		type === "dag" ||
+		type === "loop"
+	) {
+		issues.push({
+			path,
+			message:
+				"is only valid on single/foreach/reduce stages, not support/dynamic/dag/loop stages",
+		});
+		return;
+	}
+	const each = isRecord(stage.each) ? stage.each : undefined;
+	if (
+		stage.pinEffort === true &&
+		stage.effort === undefined &&
+		each?.effort === undefined
+	)
+		issues.push({ path, message: "needs an effort on the same stage" });
 }
 
 function validateStageType(

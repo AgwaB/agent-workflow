@@ -481,6 +481,119 @@ test("R3: mixed uses server role keys, safe raw IDs and actual-parent dynamic bi
 	assert.deepEqual(await intent(p), filled);
 });
 
+// `nested.peer` (synthesis, like deep-research's retranslate) keeps its own effort.
+async function pinnedProject(t, options) {
+	const p = await presetProject(t, options);
+	const file = join(p.cwd, ".agent-workflow/workflows/canonical-editor.json");
+	const spec = JSON.parse(await readFile(file, "utf8"));
+	Object.assign(spec.artifactGraph.stages[1].stages[1], {
+		effort: "low",
+		pinEffort: true,
+	});
+	await writeFile(file, JSON.stringify(spec));
+	return p;
+}
+const ownEffort = (p) =>
+	p.browser.evaluate(() => {
+		const node = document.querySelector('[data-testid="own-effort"]');
+		return node?.checkVisibility() ? node.textContent : null;
+	});
+const stageLine = (p, id) =>
+	p.browser.evaluate((id) => {
+		const text = document.querySelector(
+			`.profile-flow [data-stage-line="${id}"]`,
+		);
+		return text.dataset.full ?? text.textContent;
+	}, id);
+
+test("pinned effort: a saved preset never sets it, so the step keeps its effort with and without a run-wide one", {
+	timeout: 90000,
+}, async (t) => {
+	const p = await pinnedProject(t);
+	await load(p);
+	await settled(p);
+	const metadata = (await p.http(p.path)).data;
+	assert.deepEqual(metadata.pinnedEffortSlots, ["nested.peer"]);
+	// The model still follows the preset: a slot is written only where executor or model differ.
+	for (const [preset, slot, other] of [
+		["codex", undefined, "high"],
+		["codex-high", undefined, "max"],
+		["claude", undefined, "high"],
+		["mixed", { executor: "claude", model: "claude-opus-5-5" }, "high"],
+	]) {
+		await set(p, "Preset", preset);
+		await settled(p);
+		assert.equal(await presetValue(p), preset);
+		const filled = await draftIntent(p);
+		assert.deepEqual(filled.slots["nested.peer"], slot, preset);
+		assert.equal(filled.slots["nested.check"].effort, other, preset);
+		assert.match(await stageLine(p, "nested.peer"), / · low\b/, preset);
+		await saved(p);
+		await load(p);
+		await settled(p);
+		assert.equal(await presetValue(p), preset, "recognized after a reload");
+		for (const effort of [undefined, "low", "medium", "xhigh"]) {
+			const checked = await p.http(
+				`${p.base}/workflows/${p.entry.workflowKey}/check`,
+				{ method: "POST", body: effort ? { effort } : {} },
+			);
+			const slots = checked.data.data.configuration.slots;
+			const label = `${preset} ${effort}`;
+			assert.equal(slots["nested.peer"].effort.resolved, "low", label);
+			assert.equal(
+				slots["nested.check"].effort.resolved,
+				effort ?? other,
+				label,
+			);
+		}
+	}
+});
+
+test("pinned effort: the step panel shows the effort it keeps; a custom effort for the step wins", {
+	timeout: 90000,
+}, async (t) => {
+	const p = await pinnedProject(t);
+	await load(p);
+	await settled(p);
+	await set(p, "All steps Executor", "management-fake");
+	await set(p, "All steps Effort", "xhigh");
+	await settled(p);
+	assert.match(await stageLine(p, "nested.peer"), / · low$/);
+	assert.match(await stageLine(p, "items"), / · xhigh$/);
+	await select(p, "items");
+	assert.equal(await ownEffort(p), null, "other steps show no such line");
+	await select(p, "nested.peer");
+	assert.equal(await ownEffort(p), "Keeps its own effort: low");
+	assert.equal(
+		await p.browser.evaluate(
+			() =>
+				document.querySelector('[name="task-settings-scope"][value="all"]')
+					.checked,
+		),
+		true,
+	);
+	await custom(p);
+	assert.equal((await draftIntent(p)).slots["nested.peer"].effort, "low");
+	assert.equal(await ownEffort(p), null, "the Effort field shows it");
+	await set(p, "Slot nested.peer Effort", "high");
+	await settled(p);
+	assert.match(await stageLine(p, "nested.peer"), / · high · Custom$/);
+	await baseline(p, "Slot nested.peer Effort");
+	await settled(p);
+	assert.equal(await ownEffort(p), "Keeps its own effort: low");
+	assert.match(await stageLine(p, "nested.peer"), / · low · Custom$/);
+	// A calculation in flight shows no stale value.
+	await p.browser.evaluate(() => {
+		window.__holds.preview = true;
+		document.querySelector('[name="task-settings-scope"][value="all"]').click();
+	});
+	await p.browser.waitFor(() => !!window.__releases.preview);
+	assert.equal(await ownEffort(p), "Keeps its own effort");
+	await p.browser.evaluate(() => window.__releases.preview());
+	await settled(p);
+	assert.equal(await ownEffort(p), "Keeps its own effort: low");
+});
+
 test("R3-R4: preset selection is disabled in read-only projects", {
 	timeout: 90000,
 }, async (t) => {

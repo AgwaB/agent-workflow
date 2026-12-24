@@ -260,7 +260,8 @@ function readerReference(value, field) {
 }
 
 /** The report's source line: links whose labels differ, then file paths and titles. The ids stay in audit.md. */
-function readerSources(item) {
+function readerSources(item, { table = false } = {}) {
+	const prose = table ? escapeTableCell : escapeMarkdownText;
 	const urls = new Set();
 	const rest = new Set();
 	for (const [text, field] of references(item)) {
@@ -272,20 +273,20 @@ function readerSources(item) {
 		const reference = readerReference(text, field);
 		if (!reference) continue;
 		const locator = localLocator(reference, field);
-		rest.add(locator ? inlineCode(locator) : escapeMarkdownText(reference));
+		rest.add(locator ? inlineCode(locator, { table }) : prose(reference));
 	}
-	return [labelledLinks([...urls]), [...rest].join(", ")].filter(Boolean).join("; ");
+	return [labelledLinks([...urls], { table }), [...rest].join(", ")].filter(Boolean).join("; ");
 }
 
 function renderLocalLocator(locator) {
 	return inlineCode(locator);
 }
 
-function markdownLink(url, label) {
+function markdownLink(url, label, options) {
 	// Angle destinations already allow parentheses. Entities protect only
 	// Markdown syntax (including pipes when a link appears in a GFM table).
 	const destination = url.replace(/[&<>|]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "|": "&#124;" })[char]);
-	return `[${escapeMarkdownText(label)}](<${destination}>)`;
+	return `[${escapeMarkdownText(label, options)}](<${destination}>)`;
 }
 
 function markdownLinkList(urls, maxItems = 3) {
@@ -293,7 +294,7 @@ function markdownLinkList(urls, maxItems = 3) {
 }
 
 /** A link shows its host; links to one host in the same list show as much of the address as tells them apart. */
-function labelledLinks(urls) {
+function labelledLinks(urls, options) {
 	const decoded = (text) => {
 		try {
 			return decodeURIComponent(text);
@@ -317,7 +318,7 @@ function labelledLinks(urls) {
 		return labels.map((label) => (counts.get(label) === 1 ? label : undefined));
 	});
 	return urls
-		.map((url, index) => markdownLink(url, forms.find((labels) => labels[index])?.[index] ?? url))
+		.map((url, index) => markdownLink(url, forms.find((labels) => labels[index])?.[index] ?? url, options))
 		.join(", ");
 }
 
@@ -2105,33 +2106,111 @@ function renderKeyPoints(report, ko, format, level) {
 	] : [];
 }
 
-function renderEvidenceStrength(report, ko) {
+// Where the engine's part of a slot's gap reason starts: the sanitizer and final-audit-packet add theirs after the model's.
+const ENGINE_SLOT_REASON = /(?:^|; )(?:sanitized verifier candidates: |no audited claim was available for this filled slot|no audited verified claim|audited claim status is conflicting|verifier correction on a claim it did not verify|contested (?:date|number) for |bestValue replaced by )/;
+
+/** What the engine added to a slot's gap reason, for a table cell: contested values and reasons instead of ids. */
+function engineSlotReason(text, whyNot, names, ko) {
+	const plain = text
+		.replace(/(no audited verified claim|audited claim status is conflicting) \([^()]*\)/g, "$1")
+		.replace(/(it did not verify \(| \| )([\w-]+): /g, (part, open, id) => (names.has(id) ? open : part))
+		// The verifier's text may say that there is nothing to correct, and a claim here may be "일부 확인" elsewhere.
+		.replace(/verifier correction on a claim it did not verify/g, ko ? "확인되지 않은 주장에 대해 검증자가 남긴 설명" : "the check's note on a claim it did not confirm")
+		.replace(/no audited verified claim/g, ko ? "이 항목에 ‘확인됨’ 판정을 받은 주장이 없음" : "no claim on this was confirmed");
+	return withReaderSlotReasons(plain, ko)
+		.replace(/sanitized verifier candidates: ([\w-]+(?:, [\w-]+)*)/g, (_, ids) =>
+			[ko ? "이 항목의 주장이 검증 전에 보류됨" : "claims on this were held back before verification", whyNot(ids.split(", ")).join("; ")].filter(Boolean).join(": "))
+		.replace(/\((conflict-\d+(?:, conflict-\d+)*)\)/g, (_, ids) => `(${ids.split(", ").map((id) => names.get(id) ?? id).join("; ")})`);
+}
+
+/** A recorded gap reason in two parts: what the model wrote before the claims were checked, and what the engine added. */
+function slotReasonParts(slot) {
+	const recorded = cleanText(slot.gapReason);
+	const at = recorded.search(ENGINE_SLOT_REASON);
+	return at < 0 ? [recorded, ""] : [recorded.slice(0, at), recorded.slice(at).replace(/^; /, "")];
+}
+
+const isPartial = (slot) => /^partial$/i.test(evidenceStatusOf(slot));
+
+/**
+ * Why an item is not fully covered: the model's gap reason as written, what the engine added to it, and that none of the
+ * item's claims was checked, or none confirmed and what kept them from counting. Nothing is cut. "" when nothing was
+ * recorded. `claims`: the item's checked claims, or null when the report does not say which claims belong to it.
+ */
+function slotReason(slot, claims, whyNot, names, ko) {
+	const recorded = cleanText(slot.gapReason);
+	let [own, added] = slotReasonParts(slot);
+	// A translation covers the engine's part too: with one, it is needed only for a model's part in another language.
+	const translated = own ? cleanText(slot.readerGap) : "";
+	if (translated && (!added || scriptOf(own) !== scriptOf(translated))) {
+		own = translated;
+		added = "";
+	}
+	// Without this, a row that says nothing about its claims would read as if one had been confirmed.
+	if (claims?.length === 0 && isPartial(slot) && !/no audited claim was available|sanitized verifier candidates: /.test(recorded))
+		added = [added, "no audited claim was available for this filled slot"].filter(Boolean).join("; ");
+	const unconfirmed = claims?.length > 0 && !/conflict/i.test(evidenceStatusOf(slot)) &&
+		claims.every((claim) => normalizeClaimStatus(claim.status) !== "verified");
+	if (unconfirmed && !recorded.includes("no audited verified claim"))
+		added = [added, "no audited verified claim"].filter(Boolean).join("; ");
+	const engine = [engineSlotReason(added, whyNot, names, ko), unconfirmed ? whyNot(claims.map(claimIdOf)).join(" ") : ""].filter(Boolean).join(" — ");
+	if (!own) return engine.replace(/^[a-z]/, (letter) => letter.toUpperCase());
+	return engine ? `${own.replace(/[.。]$/u, "")}${added ? "; " : " — "}${engine}` : own;
+}
+
+/** `slotReasons: false` leaves out the reasons and the notes on them, for the scan for wrong advice about a file. */
+function renderEvidenceStrength(report, { packet, ledger }, ko, { slotReasons = true } = {}) {
+	const { names } = report.knownIds;
+	// A legacy report without a packet does not say which claims belong to an item, or when its reasons were written.
+	const audited = Array.isArray(packet.claimVerdictLedger) && asArray(packet.factSlotCoverage).length > 0;
+	const gaps = asArray(report.remainingGaps);
+	const whyNot = (claimIds) => uniqueStrings(
+		claimIds.flatMap((id) => gaps.filter((gap) => id && cleanText(gap?.claimId) === id)).map((gap) => engineGapReason(gap, ko)),
+	);
+	const numbers = new Map();
+	let notes = [];
+	const cell = (text, aboutRun = false) => {
+		const shown = withoutKnownIds(escapeTableCell(text), report.knownIds, ko, aboutRun, numbers);
+		notes = shown.notes;
+		return shown.text;
+	};
 	const slots = sortedFactSlots(report);
 	const rows = slots.map((slot) => {
-		const area = escapeTableCell(
+		const area = cell(
 			slot.readerArea ??
 				slot.label ??
-				slot.slotId ??
-				slot.bestValue ??
+				(slot.slotId ? (ko ? "이름이 기록되지 않은 항목" : "An item whose name was not recorded") : slot.bestValue) ??
 				(ko ? "근거 항목" : "Evidence area"),
 		);
-		const status = statusLabel(evidenceStatusOf(slot), ko, escapeTableCell);
-		const evidence = referenceList(slot, Infinity, { table: true }) || "—";
-		const impact = escapeTableCell(
+		const status = evidenceStatusOf(slot);
+		// A covered row has an empty cell: the dashboard shows a field only when there is something in it.
+		const claims = ledger.filter((claim) => asArray(claim?.factSlotIds).includes(slot.slotId));
+		const reason = !slotReasons || /^(?:filled|covered|verified|high|not_applicable)$/i.test(status) ? "" : cell(
+			slotReason(slot, audited || claims.length ? claims : null, whyNot, names, ko) ||
+				(ko ? "기록된 이유가 없습니다." : "No reason was recorded."),
+			true,
+		);
+		const evidence = readerSources(slot, { table: true }) || "—";
+		const impact = cell(
 			slot.readerImpact ??
 				slot.parentImpact ??
 				slot.whyItMatters ??
 				slot.notes ??
 				"",
 		);
-		return `| ${area || (ko ? "근거 항목" : "Evidence area")} | ${status || "—"} | ${evidence} | ${impact || "—"} |`;
+		return `| ${area || (ko ? "근거 항목" : "Evidence area")} | ${statusLabel(status, ko, escapeTableCell) || "—"} | ${reason} | ${evidence} | ${impact || "—"} |`;
 	});
 	if (rows.length === 0) return [];
+	const early = slotReasons && audited && slots.some((slot) => isPartial(slot) && slotReasonParts(slot)[0]);
 	return [
-		ko ? "| 항목 | 상태 | 근거 | 중요한 이유 |" : "| Area | Status | Evidence | Why it matters |",
-		"|---|---|---|---|",
+		...(early ? [ko
+			? "‘충분하지 않은 이유’에서 무엇을 아직 모르는지 적은 부분은 주장을 검증하기 전에 쓴 것입니다. 그 뒤 검증에서 주장이 확인되어도 그 부분과 ‘일부’ 상태는 그대로 둡니다."
+			: "Under “Why not fully covered”, the parts that say what was still unknown were written before the claims were checked. Even if the check then confirms a claim, those parts and the status “Partly covered” stay as they were.", ""] : []),
+		ko ? "| 항목 | 상태 | 충분하지 않은 이유 | 근거 | 중요한 이유 |" : "| Area | Status | Why not fully covered | Evidence | Why it matters |",
+		"|---|---|---|---|---|",
 		...rows,
 		"",
+		...(slotReasons && notes.length ? [...notes.map((note) => `- ${note}`), ""] : []),
 	];
 }
 
@@ -2648,8 +2727,8 @@ const GAP_REASONS = {
 		"확인됨으로 판정하지 않음: 인용한 페이지를 읽었지만 그 안에서 인용문을 찾지 못했습니다.",
 	],
 	local_quote_unreadable: [
-		"Not counted as verified: a quote could not be compared with the cited local file. The file or the cited lines could not be read, or the file is outside the run folder.",
-		"확인됨으로 판정하지 않음: 인용문을 로컬 파일과 대조하지 못했습니다. 파일이나 인용한 줄을 읽을 수 없거나, 파일이 실행 폴더 밖에 있습니다.",
+		"Not counted as verified: a quote could not be compared with the cited local file. The file or the cited lines could not be read, or the file is outside the run folder. Outside it, only files whose full path is in the task can be opened, and never hidden files or files in hidden folders.",
+		"확인됨으로 판정하지 않음: 인용문을 로컬 파일과 대조하지 못했습니다. 파일이나 인용한 줄을 읽을 수 없거나, 파일이 실행 폴더 밖에 있습니다. 실행 폴더 밖에서는 요청에 전체 경로가 적힌 파일만 열 수 있고, 숨김 파일이나 숨김 폴더 안의 파일은 열지 않습니다.",
 	],
 	local_quote_mismatch: [
 		"Not counted as verified: a quote does not match the cited local file or lines.",
@@ -2776,11 +2855,10 @@ const CODE_OR_URL = /((?:\\`)+.*?(?:\\`)+|(?:https?&#58;\/\/|www&#46;)\S+)/i;
 /**
  * Notes and gap texts name claims, slots, gaps and contested values by id. In the report each id becomes a number, and
  * `notes` says what the number stands for. Only ids this packet gave out are replaced: the rest of the text may be about
- * something that looks alike (a patent's "claim-101"). `aboutRun`: a note may also name steps of the run. Takes and
- * returns escaped Markdown.
+ * something that looks alike (a patent's "claim-101"). `aboutRun`: a note may also name steps of the run. `numbers`: the
+ * numbers already given, for texts that share one list of notes. Takes and returns escaped Markdown.
  */
-function withoutKnownIds(escaped, { names, omitted, questions }, ko, aboutRun) {
-	const numbers = new Map();
+function withoutKnownIds(escaped, { names, omitted, questions }, ko, aboutRun, numbers = new Map()) {
 	const known = (id) => names.has(id) || omitted.has(id);
 	const mark = (id) => {
 		if (!names.has(id)) return /^slot-/.test(id) ? (ko ? "이 보고서에 없는 항목" : "an item not in this report") : (ko ? "이 보고서에 없는 주장" : "a claim not in this report");
@@ -3164,7 +3242,7 @@ function renderResearchMarkdown(control, packetSource, options = {}) {
 		asArray(report.parentDecisionNotes).map((item) => completionItemText(item)).flatMap(sentences)
 			.find((text) => text.length <= 180 && /(?:아직.{0,14}(?:않|모르)|\b(?:still unknown|not yet (?:known|decided|settled))\b)/iu.test(text));
 	const appendix = [
-		[ko ? "근거 강도" : "Evidence strength", renderEvidenceStrength(report, ko)],
+		[ko ? "근거 강도" : "Evidence strength", renderEvidenceStrength(report, composed, ko, options)],
 		[ko ? "검증 공백과 미확인 단서" : "Caveats and remaining gaps", renderCaveats(report, ko)],
 		[ko ? "조사 범위와 방법" : "Research scope and method", renderResearchScopeAndMethod(report, ko)],
 		[ko ? "감사 요약" : "Audit summary", renderAuditSummary(report, claimSummary, slots, options.quoteCheck, ko)],
@@ -3673,8 +3751,9 @@ export default async function renderExecutive({
 		retranslations: retranslationsFrom(sources),
 	};
 	let rendered = renderResearchMarkdown(control, auditPacket, renderOptions);
+	// The scan looks for advice to correct a file. A reason in the evidence table only says what is not known.
 	const attributionWarnings = await sourceAttributionWarnings(
-		[rendered.completionSummaryMarkdown, rendered.markdown],
+		[rendered.completionSummaryMarkdown, renderResearchMarkdown(control, auditPacket, { ...renderOptions, slotReasons: false }).markdown],
 		context.cwd,
 	);
 	if (attributionWarnings.length)

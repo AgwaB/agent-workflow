@@ -53,7 +53,7 @@
           "source": "plan",
           "path": "$.researchQuestions"
         },
-        "maxConcurrency": 12,
+        "maxConcurrency": 16,
         "sourceProjection": {
           "include": [
             "$.factSlots",
@@ -519,6 +519,7 @@
         "sourcePolicy": "partial",
         "tools": [],
         "effort": "low",
+        "pinEffort": true,
         "output": {
           "analysis": {
             "required": false

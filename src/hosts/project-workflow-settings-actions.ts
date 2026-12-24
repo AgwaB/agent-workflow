@@ -138,7 +138,11 @@ export function projectSettingsDefinition(
 	const slotRoleKeys = Object.fromEntries(
 		slots.map((slot) => [slot.id, roleKeysForSlot(slot)]),
 	);
-	return { authored, editableSlots, slotRoleKeys };
+	// Steps whose effort a value for several steps (a preset, All steps) does not change.
+	const pinnedEffortSlots = slots
+		.filter((slot) => slot.pinnedEffort !== undefined)
+		.map((slot) => slot.id);
+	return { authored, editableSlots, slotRoleKeys, pinnedEffortSlots };
 }
 
 function invalid(error: unknown): never {

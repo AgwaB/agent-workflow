@@ -1257,3 +1257,79 @@ test("matrix nested foreach keeps canonical per-field template provenance", asyn
 	assert.equal(row.effort.inheritedFrom, "workflow-default");
 	assert.equal(row.effort.originScope, "workflow-default");
 });
+
+test("engine: no shared effort reaches a pinEffort stage; its own saved effort does, and the preview says so", async () => {
+	const s = spec([
+		stage("write", { effort: "medium", profileRole: "synthesis" }),
+		stage("translate", {
+			effort: "low",
+			pinEffort: true,
+			profileRole: "synthesis",
+			from: "write",
+		}),
+	]);
+	s.executionProfiles = { declared: {} };
+	const path = join(cwd, "pinned.json");
+	writeFileSync(path, JSON.stringify(s));
+	const launch = async (effort, intent) => {
+		let configuration;
+		let passed;
+		await assert.rejects(
+			runWorkflowSpec(path, cwd, {
+				preflightOnly: true,
+				executor: "local-a",
+				executionProfile: "declared",
+				savedUserProfile: {
+					name: "saved",
+					roles: { synthesis: { effort: "high" } },
+				},
+				...(effort ? { runtimeOverrides: { effort } } : {}),
+				projectWorkflowSettings: capture(intent),
+				configurationSink: (value) => {
+					configuration = value;
+				},
+			}),
+			(error) => {
+				passed = error;
+				return error instanceof WorkflowPreflightPassed;
+			},
+		);
+		const row = (id) => {
+			const { resolved, source } = configuration.slots[id].effort;
+			return `${resolved} (${source})`;
+		};
+		return {
+			write: row("write"),
+			translate: row("translate"),
+			notices: (passed.negotiation.notices ?? []).filter((notice) =>
+				notice.includes("pinEffort"),
+			),
+			preview: passed.negotiation.preview,
+		};
+	};
+	const defaults = { executor: "local-a", effort: "xhigh" };
+	const flagged = await launch("max", { defaults });
+	assert.equal(flagged.write, "max (run-flag)");
+	assert.equal(flagged.translate, "low (author-stage)");
+	assert.deepEqual(flagged.notices, [
+		'stage translate runs at effort "low", not the run-wide "max" (pinEffort)',
+	]);
+	assert.ok(flagged.preview.includes(`Notice: ${flagged.notices[0]}`));
+	const own = await launch("max", {
+		defaults,
+		slots: { translate: { executor: "local-a", effort: "medium" } },
+	});
+	assert.equal(own.write, "max (run-flag)");
+	assert.equal(own.translate, "medium (project-slot)");
+	assert.deepEqual(own.notices, [
+		'stage translate runs at effort "medium", not the run-wide "max" (pinEffort)',
+	]);
+	// Without a run-wide effort: the project default and the role reach the other stage only.
+	const shared = await launch(undefined, { defaults });
+	assert.equal(shared.write, "xhigh (project-default)");
+	assert.equal(shared.translate, "low (author-stage)");
+	const role = await launch(undefined, {});
+	assert.equal(role.write, "high (user-profile)");
+	assert.equal(role.translate, "low (author-stage)");
+	assert.deepEqual([...shared.notices, ...role.notices], []);
+});

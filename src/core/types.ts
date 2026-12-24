@@ -356,6 +356,8 @@ export interface ArtifactGraphStageSpec {
 	cwd?: string;
 	model?: string;
 	effort?: EffortLevel;
+	/** Keep the stage's own `effort` when a value for several stages (`--effort`, a role) names another. */
+	pinEffort?: boolean;
 	fast?: FastMode;
 	approvalMode?: ApprovalMode;
 	tools?: WorkflowToolSpec[];
@@ -2118,6 +2120,8 @@ export interface CompiledWorkflow {
 	tasks: CompiledTask[];
 	stages?: Array<Record<string, unknown> | CompiledLoopStageRecord>;
 	warnings: string[];
+	/** One-line launch notices: the stages a run-wide effort does not reach (`pinEffort`). */
+	notices?: string[];
 	artifactGraph?: { enabled: true };
 	/** Compiled with the host's `inheritHostTools` option (Pi only, WP6). */
 	inheritHostTools?: true;

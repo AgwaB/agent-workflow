@@ -176,6 +176,8 @@ export interface WorkflowRoleSlot {
 	id: string;
 	profileRole?: WorkflowProfileRole;
 	agent?: string;
+	/** Spec `pinEffort`: the effort the stage keeps when a value for several stages names another. */
+	pinnedEffort?: EffortLevel;
 	kind: "stage" | "dynamic-profile";
 	/** Dynamic decision-loop slots: the dynamic stage's slot id (they follow its executor). */
 	parentId?: string;
@@ -343,7 +345,20 @@ export function resolveStageRoleAssignments(
 			return undefined;
 		};
 		const model = field("model");
-		const effort = field("effort");
+		let effort = field("effort");
+		// A role or the project default covers several stages: a pinned one keeps its spec effort. Only
+		// the project setting for this very stage beats the pin.
+		if (
+			slot.pinnedEffort !== undefined &&
+			effort !== undefined &&
+			effort.source !== "project-slot"
+		) {
+			if (effort.value !== slot.pinnedEffort)
+				warnings.push(
+					`${slot.id}: runs at effort ${slot.pinnedEffort}, not ${effort.value} (pinEffort)`,
+				);
+			effort = undefined;
+		}
 		Object.defineProperty(stages, slot.id, {
 			enumerable: true,
 			configurable: true,

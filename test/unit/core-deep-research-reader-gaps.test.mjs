@@ -176,8 +176,8 @@ const GATE_WORDING = {
 		ko: "확인됨으로 판정하지 않음: 인용한 페이지를 읽었지만 그 안에서 인용문을 찾지 못했습니다.",
 	},
 	local_quote_unreadable: {
-		en: "Not counted as verified: a quote could not be compared with the cited local file. The file or the cited lines could not be read, or the file is outside the run folder.",
-		ko: "확인됨으로 판정하지 않음: 인용문을 로컬 파일과 대조하지 못했습니다. 파일이나 인용한 줄을 읽을 수 없거나, 파일이 실행 폴더 밖에 있습니다.",
+		en: "Not counted as verified: a quote could not be compared with the cited local file. The file or the cited lines could not be read, or the file is outside the run folder. Outside it, only files whose full path is in the task can be opened, and never hidden files or files in hidden folders.",
+		ko: "확인됨으로 판정하지 않음: 인용문을 로컬 파일과 대조하지 못했습니다. 파일이나 인용한 줄을 읽을 수 없거나, 파일이 실행 폴더 밖에 있습니다. 실행 폴더 밖에서는 요청에 전체 경로가 적힌 파일만 열 수 있고, 숨김 파일이나 숨김 폴더 안의 파일은 열지 않습니다.",
 	},
 	local_quote_mismatch: {
 		en: "Not counted as verified: a quote does not match the cited local file or lines.",

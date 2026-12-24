@@ -67,7 +67,7 @@ Editable slots are authored model leaves/templates, including declared dynamic-p
 not controllers, code/groups, generated task IDs or a separate child Run's settings. Dynamic-profile
 executor bindings must agree with their controller. A workflow default supplies common values;
 a slot overrides it. Field precedence is **explicit run flag > local slot > local defaults > shared
-legacy resolution**. Executor selection also fences executor-bound model/effort: changing an executor
+legacy resolution** (a stage with [`pinEffort`](#stage-model) takes an effort only from its own slot, else from its spec). Executor selection also fences executor-bound model/effort: changing an executor
 does not carry incompatible lower-layer values to it. Shared profile/preference resolution remains
 the baseline when local values are absent. `--profile` selects that baseline, not a bypass of local
 intent. Check and named launch use the same resolver; recorded values describe the requested/resolved
@@ -91,6 +91,7 @@ The default **All tasks** panel edits workflow defaults. Its native **Preset** s
 **Custom**, **codex**, **codex-high**, **claude** and **mixed**. Selecting a preset replaces the entire
 draft: defaults use its `default` role, while authored slots get role-specific bindings only when
 they differ. Role addresses come from the server, not task names; unknown roles keep defaults.
+A task with [`pinEffort`](#stage-model) gets no effort from a preset; its panel shows the effort it keeps.
 Dynamic templates cannot pin another executor: incompatible role models are omitted and inherit
 from their actual controller. Every field remains manually editable. The select shows a preset
 only while the complete draft exactly matches its fill (also on reload); otherwise **Custom**.
@@ -168,6 +169,16 @@ Deep-research uses the CLI's `web_search` and `fetch_content` mappings and the
 [web quote check](#support-helpers). The check accepts exact and formatting-folded quotes, with
 symbol-spacing tolerance only for math; without it, source verification is model-reported.
 
+Deep-research counts a claim quoted from a local file as verified only when the quote is in that file. It opens
+files in the run folder, and outside it only files your task names one by one: by absolute path, by `~/` path, or
+in a brace list (`~/notes/{a,b}.md`). Put a path with spaces in quotes or backticks. Naming a folder does not
+open its files, and a run started by another run's controller opens none outside the run folder. Symbolic links
+are not followed, except one the system keeps in `/` (`/tmp` on macOS). Outside the run folder, hidden files and
+files in hidden folders (a path segment starting with a dot, such as `~/.tool/config.toml`) are never opened, even
+when the task names them. This check records only whether the quote matched. The report shows a quote that
+matched, and also a quote the check never reached, for example when the verifier did not mark the claim as
+verified.
+
 Deep-research compares structured research observations by code: when workers report different dates
 or numbers for the same fact slot and entity, the slot is contested (`slotConflicts` in the
 normalizer's input packet); numbers are compared only when written with the same unit words ("1 MB" and
@@ -203,6 +214,8 @@ identifiers, paths, code and evidence quotes. Impact-review's completion summary
 action rows, blocking first, and counts the remainder; the full report retains every row.
 The deep-research report names claims by their text and says in plain words why one was not confirmed; its
 `audit.md` keeps the claim, gap and source ids, the reason codes and the engine's own sentences.
+Its evidence-strength table gives the recorded reason for each item that is not fully covered, or says that none
+was recorded.
 
 ### Skills and agents
 
@@ -488,14 +501,17 @@ declared profile `high` sets only stage efforts. `--profile high` runs on `codex
 with `high`'s stage efforts; `--profile high --executor claude` runs on `claude` (run flag), still
 `safe`.
 
-`--model` and `--effort` override every stage and win over both layers. `model`/`effort` from a
+`--model` and `--effort` override every stage and win over both layers, except that `--effort` does not
+reach a stage with [`pinEffort`](#stage-model). `model`/`effort` from a
 saved profile are run defaults (stage and agent settings still win); MCP `workflow_check` / SDK `checkWorkflowAction` labels them with
 source `host-default` (the run-defaults layer), while the executor shows `user-profile`.
 
 `deep-research` declares `low`, `medium` (default) and `high` profiles: `low` and `medium` batch
 compatible `verify-claims` items in pairs; `high` spends more reasoning and keeps singleton
 verification. `low` is an explicit speed/cost-for-quality trade-off. No declared profile pins a
-model. Evidence gates are the same in every profile.
+model. Evidence gates are the same in every profile. Its `retranslate` stage only translates short
+texts, so it runs at `low` whatever `--effort`, a role or the project's **All tasks** says (`pinEffort`);
+only an effort the project saves for that very stage changes it.
 
 Every model-backed stage in a bundled workflow declares a semantic `profileRole` (`planning`,
 `research-execution`, `synthesis`, `verification`, `final-judgment`).
@@ -548,7 +564,8 @@ workflow_profile {op: "workflow-set", workflow: "deep-research", profile: "team"
 | Saved user profile (or preset) | role entry, else `executor` | role entry; flat `model`/`effort` stay run defaults |
 | Default | host default / installed default | stage, agent, host defaults, the executor's default profile, executor's own |
 
-The highest layer that has a value for a stage wins that field. A role entry's model and effort
+The highest layer that has a value for a stage wins that field. A stage with [`pinEffort`](#stage-model)
+takes no effort from the run flag or from roles. A role entry's model and effort
 apply only when the stage runs on that entry's executor (or the entry names none): a model id belongs
 to its executor, so `--executor codex` with a profile whose `verification` entry is
 `claude:claude-opus-5-5` runs verification on codex with codex's model. Dynamic decision-loop slots
@@ -890,6 +907,15 @@ inputs, and `dynamic` only when the work cannot be known before the run. A later
 not see earlier output unless it declares `from` or has neither `from` nor `after`: that stage is chained
 after the previous declared stage and reads it as a source (not after a loop; see "DAG authoring" below).
 Set `injectRuntimeTask: true` on a `foreach` or `reduce` to give its workers the runtime task too.
+
+Set `pinEffort: true` next to `effort` on a `single`, `foreach` or `reduce` stage whose work is mechanical
+(translate, reformat) and gains nothing from a higher effort. The stage then runs at the effort its spec gives it
+(`each.effort`, a declared profile's override for the stage, or `effort`), whatever a value for several stages says:
+`--effort` (the `effort` launch option), a profile or preference role, or the project's **All tasks** effort. Only an
+effort in the [project setting](#project-local-workflow-settings) saved for that very stage beats the pin. The model
+still follows all of them. The launch says when another effort was not used: `stage retranslate runs at effort "low", not
+the run-wide "xhigh" (pinEffort)` in the preview, `note: retranslate: runs at effort low, not high (pinEffort)` for a
+role or **All tasks**.
 
 ### What `validate` checks
 
@@ -1668,7 +1694,7 @@ own variables (`CODEX_HOME`, `ANTHROPIC_API_KEY`, …); see [executors.md](https
 | Variable | What it does | Default |
 |---|---|---|
 | `AGENT_WORKFLOW_MAX_CONCURRENT_LAUNCHES` | Positive cap on concurrent worker launches per process (launch gate). | `max(2, floor(cores / 2))` |
-| `AGENT_WORKFLOW_MAX_LIVE_MODEL_WORKERS` | Optional positive ceiling on live model workers. | unset (no ceiling) |
+| `AGENT_WORKFLOW_MAX_LIVE_MODEL_WORKERS` | Optional positive ceiling on live model workers per process. Runs driven by one process share it; each detached run has its own process and its own ceiling. | unset (no ceiling) |
 | `AGENT_WORKFLOW_TRANSIENT_MODEL_FAILURE_RETRIES` | Retries of a task after a transient model/executor failure (non-negative). | `5` |
 | `AGENT_WORKFLOW_ARTIFACT_OUTPUT_RETRIES` | Retries of a task whose output fails the output contract (non-negative). | `2` |
 | `AGENT_WORKFLOW_PROVIDER_PAUSE_MAX_MINUTES` | Most minutes one run waits in a provider pause (overload circuit breaker, [Provider rate-limit waits](#provider-rate-limit-waits)); `0` turns the pause off, an invalid value uses the default. | `120` |
@@ -1678,8 +1704,14 @@ own variables (`CODEX_HOME`, `ANTHROPIC_API_KEY`, …); see [executors.md](https
 | `AGENT_WORKFLOW_EVENT_READ_CACHE_MAX` | Entries in the run-event read cache (`0` disables it). | `64` |
 | `AGENT_WORKFLOW_LAUNCH_SLOT_RELEASE_DELAY_MS` | Delay before a launch slot is released after a launch. | `3000` (`250` with `AGENT_WORKFLOW_EXPERIMENTAL_LAUNCH_RAMP`) |
 
-Lower retries or higher concurrency trade reliability or quality for speed; they are not
-recommended defaults.
+Lowering the retry variables or raising `AGENT_WORKFLOW_MAX_CONCURRENT_LAUNCHES` trades reliability or
+quality for speed; neither is a recommended default.
+
+How many workers one run may have at once comes from its spec: `defaults.maxConcurrency` for the run (16
+when unset, never more than 16) and `maxConcurrency` on a stage, which can only lower it for that stage.
+The research and verification stages of `deep-research` may use all 16. If that is too much for your
+machine or your account's rate limits, set `AGENT_WORKFLOW_MAX_LIVE_MODEL_WORKERS`, which limits every
+stage, or lower `maxConcurrency` on one stage in [your own copy of the workflow](#where-workflows-are-found).
 
 ### Worktree runtime artifacts
 

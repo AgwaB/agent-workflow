@@ -694,7 +694,7 @@ executors?, permissionMode?, statusDetail? (`driver_lost`: an `interrupted` run 
 | `executor`, `permissionMode` | Run overrides; mode `free` / `safe` |
 | `profile` | Declared profile, saved user profile, then built-in preset (`codex`, `codex-high`, `claude`, `mixed`); unknown names throw |
 | `allowUnverifiedCapabilities` | Capability opt-in keys |
-| `model`, `effort` | Overrides for every stage |
+| `model`, `effort` | Overrides for every stage; `effort` does not reach a stage whose spec sets `pinEffort: true` ([stage model](usage.md#stage-model)) |
 | `inputOverrides` | Typed values for declared inputs |
 | `detach` | Spawn a detached private supervisor; return `{pid, logPath}`, log at `<run dir>/supervise.log` |
 | `forceNew` | Bypass duplicate guard |
