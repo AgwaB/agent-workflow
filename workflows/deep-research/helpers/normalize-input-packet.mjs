@@ -344,6 +344,53 @@ function pushBounded(target, overflow, items, limit, overflowKind) {
 	}
 }
 
+// Shares `limit` rows between the research questions, one row per question at a time, so the rows a
+// short list does not use go to the longer ones. Each question's kept rows stay in its own order; the
+// rest is counted under the paths that still hold it in that question's control.
+function shareBetweenQuestions(
+	lists,
+	limit,
+	overflowKind,
+	{ overflow, overflowByQuestion },
+) {
+	const shares = lists.map(() => 0);
+	let left = limit;
+	let open = [...lists.keys()].filter((index) => lists[index].rows.length > 0);
+	while (left > 0 && open.length > 0) {
+		const served = open.slice(0, left);
+		for (const index of served) shares[index] += 1;
+		left -= served.length;
+		open = open.filter((index) => shares[index] < lists[index].rows.length);
+	}
+	return lists.flatMap(({ sourceId, path, rows }, index) => {
+		const kept = keptRows(rows, shares[index]);
+		for (let from = 0; from < rows.length; from += 1) {
+			if (kept.has(rows[from])) continue;
+			let to = from + 1;
+			while (to < rows.length && !kept.has(rows[to])) to += 1;
+			overflow[overflowKind] = (overflow[overflowKind] ?? 0) + to - from;
+			overflowByQuestion[sourceId] = {
+				...overflowByQuestion[sourceId],
+				[`${path}[${from}:${to === rows.length ? "" : to}]`]: to - from,
+			};
+			from = to;
+		}
+		return rows.filter((row) => kept.has(row));
+	});
+}
+
+// The first row of each fact slot, then the first of the others. Only facts carry a slotId; the other
+// lists keep their first rows.
+function keptRows(rows, share) {
+	const slots = new Set(["unslotted"]);
+	const firstOfSlot = rows.filter(({ slotId }) => {
+		if (!slotId || slots.has(slotId)) return false;
+		slots.add(slotId);
+		return true;
+	});
+	return new Set([...new Set([...firstOfSlot, ...rows])].slice(0, share));
+}
+
 function countBy(values, keyFn) {
 	const counts = {};
 	for (const value of values) {
@@ -609,12 +656,9 @@ export default async function normalizeInputPacket({ sources, context } = {}) {
 	const research = researchSources(sources);
 	const noPlan = planFailure(context);
 	if (noPlan && research.length === 0) throw new Error(noPlan);
-	const extractedFacts = [];
-	const claims = [];
-	const sourceCards = [];
-	const evidenceGaps = [];
 	const questionBudgetLedger = [];
 	const overflow = {};
+	const overflowByQuestion = {};
 	const limits = {
 		extractedFacts: 240,
 		claims: 240,
@@ -622,44 +666,56 @@ export default async function normalizeInputPacket({ sources, context } = {}) {
 		evidenceGaps: 120,
 		questionBudgetLedger: 80,
 	};
+	const ledgers = { overflow, overflowByQuestion };
+	const rowsByQuestion = (field, compact) =>
+		research.map(({ sourceId, source }) => ({
+			sourceId,
+			path: `$.${field}`,
+			rows: asArray(source[field]).map((item, index) =>
+				compact(item, sourceId, index),
+			),
+		}));
 
+	const factsByQuestion = rowsByQuestion("extractedFacts", compactExtractedFact);
+	const extractedFacts = shareBetweenQuestions(
+		factsByQuestion,
+		limits.extractedFacts,
+		"omittedExtractedFacts",
+		ledgers,
+	);
+	const claims = shareBetweenQuestions(
+		rowsByQuestion("claims", compactClaim),
+		limits.claims,
+		"omittedClaims",
+		ledgers,
+	);
+	const sourceCards = shareBetweenQuestions(
+		rowsByQuestion("sources", compactSource),
+		limits.sources,
+		"omittedSources",
+		ledgers,
+	);
+	// A question that did not complete keeps its status row.
+	const statusGaps = sourceStatusesOf(context)
+		.filter(
+			(status) =>
+				isResearchQuestionStatus(status) && status.status !== "completed",
+		)
+		.map(compactSourceStatusGap);
+	const evidenceGaps = shareBetweenQuestions(
+		rowsByQuestion("additionalUnverifiedLeads", compactGap),
+		Math.max(0, limits.evidenceGaps - statusGaps.length),
+		"omittedEvidenceGaps",
+		ledgers,
+	);
+	pushBounded(
+		evidenceGaps,
+		overflow,
+		statusGaps,
+		limits.evidenceGaps,
+		"omittedEvidenceGaps",
+	);
 	for (const { sourceId, source } of research) {
-		pushBounded(
-			extractedFacts,
-			overflow,
-			asArray(source.extractedFacts).map((fact, index) =>
-				compactExtractedFact(fact, sourceId, index),
-			),
-			limits.extractedFacts,
-			"omittedExtractedFacts",
-		);
-		pushBounded(
-			claims,
-			overflow,
-			asArray(source.claims).map((claim, index) =>
-				compactClaim(claim, sourceId, index),
-			),
-			limits.claims,
-			"omittedClaims",
-		);
-		pushBounded(
-			sourceCards,
-			overflow,
-			asArray(source.sources).map((item, index) =>
-				compactSource(item, sourceId, index),
-			),
-			limits.sources,
-			"omittedSources",
-		);
-		pushBounded(
-			evidenceGaps,
-			overflow,
-			asArray(source.additionalUnverifiedLeads).map((item, index) =>
-				compactGap(item, sourceId, index),
-			),
-			limits.evidenceGaps,
-			"omittedEvidenceGaps",
-		);
 		const budgetLedger = compactBudgetLedger(source, sourceId);
 		if (budgetLedger) {
 			pushBounded(
@@ -671,18 +727,6 @@ export default async function normalizeInputPacket({ sources, context } = {}) {
 			);
 		}
 	}
-	pushBounded(
-		evidenceGaps,
-		overflow,
-		sourceStatusesOf(context)
-			.filter(
-				(status) =>
-					isResearchQuestionStatus(status) && status.status !== "completed",
-			)
-			.map(compactSourceStatusGap),
-		limits.evidenceGaps,
-		"omittedEvidenceGaps",
-	);
 
 	const planSlots = asArray(plan.factSlots).map(compactPlanSlot);
 	const researchQuestionCoverage = buildResearchQuestionCoverage(
@@ -704,7 +748,14 @@ export default async function normalizeInputPacket({ sources, context } = {}) {
 	const precisionGuard = buildPrecisionGuard({ claims, planSlots });
 	const slotPreservation = buildSlotPreservation({ planSlots, extractedFacts });
 	// K1 (2026-11-08): same slot and entity, different structured values ⇒ contested.
-	const slotConflicts = detectSlotConflicts({ planSlots, extractedFacts });
+	// Compared over the first facts in question order, whichever facts the packet keeps.
+	const slotConflicts = detectSlotConflicts({
+		planSlots,
+		extractedFacts: factsByQuestion
+			.flatMap(({ rows }) => rows)
+			.slice(0, limits.extractedFacts),
+	});
+	const hasOmittedRows = Object.keys(overflowByQuestion).length > 0;
 
 	return {
 		schema: SCHEMA,
@@ -734,6 +785,7 @@ export default async function normalizeInputPacket({ sources, context } = {}) {
 			slotConflicts,
 			ledgers: {
 				overflow,
+				...(hasOmittedRows ? { overflowByQuestion } : {}),
 				overflowBySlot: overflowBySlot({
 					extractedFacts,
 					claims,
@@ -761,6 +813,12 @@ export default async function normalizeInputPacket({ sources, context } = {}) {
 					"Use this packet for mechanical lookup/coverage context only; semantic claim selection and verification priority remain the normalizer responsibility.",
 				noSilentLoss:
 					"If ledgers.overflow has non-zero counts, summarize omitted material in normalizationNotes instead of implying full coverage.",
+				...(hasOmittedRows
+					? {
+							omittedRows:
+								"ledgers.overflowByQuestion lists the rows this packet leaves out: per research-questions source, the control path that holds them and how many there are. Read such a path directly with workflow_artifact (that source, artifact control) when a slot or scope item needs those rows; the packet already holds the others.",
+						}
+					: {}),
 				precisionGuard:
 					"Use precisionGuard to split or demote broad, normative, bundled, source-weak, retrieval-gap, or derived-recommendation claims before verification; use slotPreservation so required/critical slot evidence is selected, preserved, or marked as an explicit gap.",
 				// 2026-11-03: Korean claims against English quotes failed the sanitizer's word check (all
