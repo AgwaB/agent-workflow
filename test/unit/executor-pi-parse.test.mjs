@@ -94,6 +94,149 @@ test("complete-read (live): started → usage → read tool_call → deltas → 
 	assert.equal(normalizer.model, "gemini-2.5-flash-lite");
 });
 
+const NO_PROVIDER = "No API provider registered for api: example-messages";
+const ZERO_USAGE = {
+	input: 0,
+	output: 0,
+	cacheRead: 0,
+	cacheWrite: 0,
+	totalTokens: 0,
+	cost: { total: 0 },
+};
+
+const SESSION = { type: "session", id: "s1" };
+const SETTLED = { type: "agent_settled" };
+const assistant = (errorMessage, usage = ZERO_USAGE) => ({
+	type: "message_end",
+	message: {
+		role: "assistant",
+		stopReason: errorMessage ? "error" : "stop",
+		...(errorMessage ? { errorMessage } : {}),
+		usage,
+	},
+});
+/** One whole agent turn whose only assistant message ends like this. */
+const turn = (...message) => [
+	{ type: "turn_start" },
+	assistant(...message),
+	{ type: "turn_end" },
+];
+
+/** The zero usage an attempt with this stream and exit ends with, if any. */
+function unsentUsage(records, exit = {}) {
+	const normalizer = new PiEventNormalizer({ sessionId: null });
+	for (const record of records)
+		normalizer.line(
+			typeof record === "string" ? record : JSON.stringify(record),
+		);
+	return normalizer.unsentUsage({
+		exitCode: 0,
+		signal: null,
+		cancelled: false,
+		stderr: "",
+		...exit,
+	});
+}
+
+test("unsent usage: zero only when Pi provably made no model request", async () => {
+	const zero = {
+		type: "usage",
+		input: 0,
+		output: 0,
+		cached: 0,
+		cacheWrite: 0,
+		cost: 0,
+		source: "estimated",
+	};
+	assert.deepEqual(validateExecEvent(zero), []);
+	// Start-up errors before the agent turn (recorded transcripts); a rejected key or a quota error was a request.
+	for (const [name, expected] of [
+		["fail-auth-no-api-key", zero],
+		["fail-config-model-not-found", zero],
+		["fail-auth-openai-401", undefined],
+		["fail-rate-limit-google-429", undefined],
+		["fail-transient-google-500", undefined],
+		["interrupted-live-sigterm", undefined],
+		["complete-read", undefined],
+	]) {
+		const { normalizer } = await normalize(name);
+		const { exitCode, signal, stderr } = await loadTranscript(name);
+		const exit = { exitCode, signal, stderr, cancelled: false };
+		assert.deepEqual(normalizer.unsentUsage(exit), expected, name);
+	}
+	const extension = {
+		exitCode: 1,
+		stderr: 'Error: Failed to load extension "/x/index.js": broken\n',
+	};
+	assert.deepEqual(unsentUsage([SESSION], extension), zero);
+	assert.deepEqual(unsentUsage([], extension), zero);
+	// Every turn failed before its request and the stream ended settled.
+	const failed = [SESSION, ...turn(NO_PROVIDER), SETTLED];
+	assert.deepEqual(unsentUsage(failed), zero);
+	assert.deepEqual(
+		unsentUsage([
+			SESSION,
+			...turn(
+				"Sticky-balanced routing is waiting for current OAuth quota snapshots",
+			),
+			...turn(NO_PROVIDER),
+			SETTLED,
+		]),
+		zero,
+	);
+	// Anything that may have been a request stays unknown.
+	const spent = { ...ZERO_USAGE, input: 5, totalTokens: 5 };
+	for (const turns of [
+		[...turn(NO_PROVIDER), ...turn("fetch failed")],
+		[...turn(undefined, spent), ...turn(NO_PROVIDER)],
+		turn(NO_PROVIDER, spent),
+		turn(`Upstream said: ${NO_PROVIDER}`),
+		[{ type: "compaction_start" }, ...turn(NO_PROVIDER)],
+	])
+		assert.equal(unsentUsage([SESSION, ...turns, SETTLED]), undefined);
+	for (const exit of [
+		{ cancelled: true },
+		{ signal: "SIGKILL", exitCode: null },
+		{ oversizedLines: 1 },
+	]) {
+		assert.equal(unsentUsage(failed, exit), undefined);
+		assert.equal(unsentUsage([], { ...extension, ...exit }), undefined);
+	}
+});
+
+test("unsent usage: a missing, cut or unfinished stream is no proof of zero", () => {
+	// No records: only a start-up error Pi printed proves that no turn ran.
+	for (const exit of [
+		{},
+		{ exitCode: 1 },
+		{ exitCode: 1, stderr: "Error: something else\n" },
+		{ exitCode: 137, stderr: "No API key found for example\n" },
+		{ exitCode: 143 },
+	])
+		for (const records of [[], [SESSION]])
+			assert.equal(unsentUsage(records, exit), undefined);
+	// A new turn after a pre-request error, then Pi exits in the middle of its answer.
+	const next = [
+		SESSION,
+		...turn(NO_PROVIDER),
+		{ type: "agent_start" },
+		{ type: "turn_start" },
+		{
+			type: "message_update",
+			assistantMessageEvent: { type: "text_delta", delta: "half an answer" },
+		},
+	];
+	for (const exitCode of [0, 1, 143])
+		assert.equal(unsentUsage(next, { exitCode }), undefined);
+	assert.equal(unsentUsage([...next, SETTLED]), undefined);
+	// The stream stops before Pi settled, or has an unreadable line.
+	assert.equal(unsentUsage([SESSION, ...turn(NO_PROVIDER)]), undefined);
+	assert.equal(
+		unsentUsage([SESSION, ...turn(NO_PROVIDER), "not json", SETTLED]),
+		undefined,
+	);
+});
+
 test("usage: zero cost is unknown (null, never 0); zero-token requests emit no usage", async () => {
 	const { events } = await normalize("usage-unknown-faux");
 	const usage = events.filter((event) => event.type === "usage");

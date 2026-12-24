@@ -12,6 +12,11 @@ import type { RunSummary, StatusData, showRunAction } from "../api.js";
 import type { WorkflowTaskUsageValues } from "../../core/types.js";
 import { EXECUTOR_NEEDS_DECISION_STATUS_DETAIL } from "../../core/terminal-result.js";
 import { outputRetriesUsed } from "../../core/output-retry-count.js";
+import {
+	combineUsageSums,
+	taskUsageSum,
+	type UsageSum,
+} from "../../core/usage-totals.js";
 import { isUserStoppedRun } from "../../core/run-stop-marking.js";
 import type { TaskOutcome } from "./task-text.js";
 import type {
@@ -69,12 +74,19 @@ export interface DashboardRunCost {
 	costUsd: number | null;
 	agentsReporting: number;
 	agentTotal: number;
+	/** `costUsd` leaves out an attempt that did not report its cost: the true total may be higher. */
+	incomplete?: true;
+	/** Tokens are recorded but no price is (Codex, an unpriced model): unknown cost, not a free run. */
+	unpriced?: true;
 }
 export interface DashboardUsage {
 	input?: number;
 	output?: number;
 	total?: number;
 	costUsd: number | null;
+	/** The shown cost / token sums leave out an attempt that did not report them. */
+	costIncomplete?: true;
+	tokensIncomplete?: true;
 }
 export interface DashboardTask {
 	blockedActions?: BlockedActions;
@@ -232,11 +244,34 @@ export function activeTimeMs(
 	}
 	return total;
 }
-function taskCost(task: {
-	usage?: WorkflowTaskUsageValues & { aggregate?: WorkflowTaskUsageValues };
-}): number | undefined {
-	const value = task.usage?.aggregate ?? task.usage;
-	return typeof value?.costUsd === "number" ? value.costUsd : undefined;
+function runUsageSum(run: DashboardShownRun["run"]): UsageSum {
+	return combineUsageSums(
+		run.tasks.flatMap((task) => taskUsageSum(task) ?? []),
+	);
+}
+function projectRunCost(
+	run: DashboardShownRun["run"],
+	agents: DashboardShownRun["run"]["tasks"],
+): DashboardRunCost {
+	const sum = runUsageSum(run);
+	const incomplete = sum.incomplete.includes("costUsd");
+	const rolledUp = run.usage?.costUsd;
+	// The stored roll-up is the total, unless an attempt is unmeasured: older engines dropped its whole task.
+	const costUsd =
+		!incomplete && typeof rolledUp === "number"
+			? rolledUp
+			: (sum.values.costUsd ?? null);
+	return {
+		costUsd,
+		agentsReporting: agents.filter(
+			(task) => typeof taskUsageSum(task)?.values.costUsd === "number",
+		).length,
+		agentTotal: agents.length,
+		...(costUsd !== null && incomplete ? { incomplete: true as const } : {}),
+		...(costUsd === null && sum.values.totalTokens
+			? { unpriced: true as const }
+			: {}),
+	};
 }
 export function projectRunSummary(
 	run: RunSummary | DashboardStatusRun,
@@ -269,24 +304,7 @@ export function projectRunSummary(
 			),
 	);
 	const preview = taskPreview(shown?.runtimeTask);
-	const taskCosts = (shown?.run.tasks ?? []).flatMap((task) => {
-		const value = taskCost(task);
-		return value === undefined ? [] : [value];
-	});
-	const rolledUp = shown?.run.usage?.costUsd;
-	const cost: DashboardRunCost | undefined = shown
-		? {
-				costUsd:
-					typeof rolledUp === "number"
-						? rolledUp
-						: taskCosts.length
-							? taskCosts.reduce((a, b) => a + b, 0)
-							: null,
-				agentsReporting: agents.filter((task) => taskCost(task) !== undefined)
-					.length,
-				agentTotal: agents.length,
-			}
-		: undefined;
+	const cost = shown ? projectRunCost(shown.run, agents) : undefined;
 	const blockedActions = shown
 		? runBlockedActions(shown.run)
 		: projectBlockedActions(run.blockedActions);
@@ -330,6 +348,7 @@ export function projectRunSummary(
 
 function usage(
 	value: WorkflowTaskUsageValues | undefined,
+	incomplete: UsageSum["incomplete"] = [],
 ): DashboardUsage | null {
 	if (!value) return null;
 	return {
@@ -343,6 +362,13 @@ function usage(
 			? { total: value.totalTokens }
 			: {}),
 		costUsd: typeof value.costUsd === "number" ? value.costUsd : null,
+		...(typeof value.costUsd === "number" && incomplete.includes("costUsd")
+			? { costIncomplete: true as const }
+			: {}),
+		...(typeof value.totalTokens === "number" &&
+		incomplete.includes("totalTokens")
+			? { tokensIncomplete: true as const }
+			: {}),
 	};
 }
 
@@ -371,6 +397,7 @@ export function projectRun(
 		const model = runtime?.model ?? task.runtime?.model ?? task.usage?.model;
 		const effort = runtime?.effort ?? task.runtime?.effort;
 		const blockedActions = projectBlockedActions(task.blockedActions);
+		const taskSum = taskUsageSum(task);
 		const activity =
 			task.status === "running"
 				? projectTaskActivity(task.activity)
@@ -421,7 +448,7 @@ export function projectRun(
 				: {}),
 			...(task.lastMessage ? { lastMessage: task.lastMessage } : {}),
 			...(activity ? { activity } : {}),
-			usage: usage(task.usage?.aggregate ?? task.usage),
+			usage: usage(task.usage && taskSum?.values, taskSum?.incomplete),
 			...(task.worktree?.enabled
 				? {
 						worktree: {
@@ -438,9 +465,9 @@ export function projectRun(
 			),
 		};
 	});
-	const reported = tasks.filter((task) => task.usage !== null);
+	const summed = runUsageSum(record);
 	let rollup: DashboardRun["usage"] = null;
-	if (record.usage?.tasksReporting) {
+	if (record.usage?.tasksReporting && summed.incomplete.length === 0) {
 		rollup = {
 			...usage(record.usage)!,
 			tasksReporting: record.usage.tasksReporting,
@@ -449,29 +476,20 @@ export function projectRun(
 				? { cacheRead: record.usage.cacheReadInputTokens }
 				: {}),
 		};
-	} else if (reported.length) {
-		const sum = (key: "input" | "output" | "total" | "costUsd") => {
-			const values = reported
-				.map((task) => task.usage?.[key])
-				.filter((value): value is number => typeof value === "number");
-			return values.length ? values.reduce((a, b) => a + b, 0) : undefined;
-		};
+	} else if (tasks.some((task) => task.usage !== null)) {
+		const { cacheReadInputTokens } = summed.values;
 		rollup = {
-			tasksReporting: reported.length,
-			taskCount: tasks.length,
-			...Object.fromEntries(
-				(["input", "output", "total"] as const).flatMap((key) =>
-					sum(key) === undefined ? [] : [[key, sum(key)]],
+			...usage(summed.values, summed.incomplete)!,
+			tasksReporting: record.tasks.filter((task) =>
+				Object.values(taskUsageSum(task)?.values ?? {}).some(
+					(value) => typeof value === "number",
 				),
-			),
-			costUsd: sum("costUsd") ?? null,
+			).length,
+			taskCount: tasks.length,
+			...(typeof cacheReadInputTokens === "number"
+				? { cacheRead: cacheReadInputTokens }
+				: {}),
 		};
-		const cache = record.tasks
-			.map(
-				(task) => (task.usage?.aggregate ?? task.usage)?.cacheReadInputTokens,
-			)
-			.filter((value): value is number => typeof value === "number");
-		if (cache.length) rollup.cacheRead = cache.reduce((a, b) => a + b, 0);
 	}
 	return {
 		...projectRunSummary(run, shown, live),

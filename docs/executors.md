@@ -206,7 +206,10 @@ eviction (`toolResultBudget: none`), the budget is only recorded.
 
 Usage is per assistant request. `cached = cacheRead`, `cacheWrite = cacheWrite`, and `model` comes
 from the assistant message. Cost is Pi's catalog estimate (`source: estimated`); a reported zero
-becomes `null`/`unknown`, since Pi cannot distinguish free from unpriced.
+becomes `null`/`unknown`, since Pi cannot distinguish free from unpriced. An attempt that provably made
+no model request (Pi printed a start-up error before its agent turn, or every turn failed while
+choosing the provider) reports zero tokens at zero cost. Otherwise an attempt without any usage is
+unknown. A request without usage inside an attempt that has other usage is left out without a mark.
 
 ### Fast tier
 
@@ -250,6 +253,7 @@ answer or fail the completed task.
 | OAuth expired/refresh | auth | source: `errors.ts` |
 | `(404)`, `model_not_found`, `does not exist` | config | source: `errors.ts` |
 | `"code": 429`, `RESOURCE_EXHAUSTED` | rate_limit | live, Pi 1.1.0 |
+| `Sticky-balanced routing is waiting for current OAuth quota snapshots` (only this message: anthropic-auth has no current usage reading yet; its refusals for a spent quota stay `rate_limit`). Retried within seconds, then after 1, 2, 4 and 5 minutes; only that task waits | transient | live |
 | `(429)`, rate limit, quota, usage limit | rate_limit | source: `errors.ts` |
 | `"code": 5xx`, `Internal Server Error`, `Internal error encountered` | transient | live, Pi 1.1.0 |
 | `(500/502/503/504/529)`, overloaded, ECONNRESET, ETIMEDOUT, fetch failed, terminated | transient | source: `errors.ts` |

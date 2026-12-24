@@ -583,6 +583,38 @@ export function transientModelRateLimitBackoffMs(options: {
 	return rateLimited ? hint : Math.min(hint, TRANSIENT_HINT_BACKOFF_MAX_MS);
 }
 
+// The Pi auth extension anthropic-auth sends no usage read for 60 s (doubling; 5 min after some
+// errors) once one failed: retries within seconds would all be spent before its next read. The first
+// retry stays immediate, because another process may just be reading.
+const USAGE_READING_WAIT_TEXT =
+	/Sticky-balanced routing is waiting for current OAuth quota snapshots/;
+
+/**
+ * Wait of the failing task only (never recorded for its model) while anthropic-auth has no account
+ * usage reading, and what is waited for. Undefined for every other failure.
+ */
+export function usageReadingRetryWait(options: {
+	attempt: number;
+	failureKind?: string;
+	stderrText: string;
+}): { waitingFor: string; backoffMs?: number } | undefined {
+	if (
+		options.failureKind !== "transient" ||
+		!USAGE_READING_WAIT_TEXT.test(options.stderrText)
+	)
+		return undefined;
+	const waitingFor =
+		"the Pi auth extension has no current account usage reading yet";
+	if (options.attempt < 2) return { waitingFor };
+	return {
+		waitingFor,
+		backoffMs: Math.min(
+			TRANSIENT_HINT_BACKOFF_MAX_MS,
+			60_000 * 2 ** (options.attempt - 2),
+		),
+	};
+}
+
 export function launchRetryBackoffRemainingMs(
 	task: WorkflowTaskRunRecord,
 ): number | undefined {
@@ -786,7 +818,7 @@ export function retryOrFailTransientWorkerFailure(
 		task.lastMessage =
 			nextEligibleAt === undefined
 				? `${options.message}; retrying transient-model failure (${shownAttempt}/${shownMax})`
-				: `${options.message}; rate-limit backoff until ${nextEligibleAt} before retrying transient-model failure (${shownAttempt}/${shownMax})`;
+				: `${options.message}; ${options.reason === "model_rate_limit" ? "rate-limit backoff" : "waiting"} until ${nextEligibleAt} before retrying transient-model failure (${shownAttempt}/${shownMax})`;
 		return true;
 	}
 	task.status = "failed";

@@ -163,6 +163,7 @@ import {
 	recordTaskLaunchTiming,
 	recordTaskTimingTelemetry,
 	recordTaskToolResultBudgetPendingConfiguration,
+	recordUnreadWorkerUsage,
 } from "./task-observability.js";
 import {
 	providerPauseLaunchGate,
@@ -307,7 +308,7 @@ async function launchWorkerTaskGated(
 	if ((task.launchRetry?.attempts ?? 0) > 0) {
 		const backoffRemainingMs = launchRetryBackoffRemainingMs(task);
 		if (backoffRemainingMs !== undefined && backoffRemainingMs > 0) {
-			const message = `waiting until ${task.launchRetry?.nextEligibleAt} before retrying transient-model launch after rate-limit backoff`;
+			const message = `waiting until ${task.launchRetry?.nextEligibleAt} before retrying transient-model launch${taskHasRateLimitRetry ? " after rate-limit backoff" : `: ${task.launchRetry?.message}`}`;
 			const shouldWriteBackoffState =
 				task.statusDetail !== "retry_model_failure" ||
 				task.lastMessage !== message;
@@ -1221,6 +1222,7 @@ function markCancellationFailed(
 
 function markWorkerTaskTimedOut(task: WorkflowTaskRunRecord): void {
 	markTaskTimedOut(task);
+	recordUnreadWorkerUsage(task, getWorkerHandle(task));
 	task.workerHandle = undefined;
 	task.workerTaskId = task.taskId;
 	task.pid = undefined;

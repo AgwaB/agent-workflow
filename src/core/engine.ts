@@ -311,6 +311,7 @@ import {
 import {
 	clampTimeout,
 	hasActiveSchedulerWork,
+	isLostRunLeaseError,
 	isRefreshPollAggregateError,
 	POLL_INTERVAL_MS,
 	recordSupervisorError,
@@ -1419,7 +1420,12 @@ async function runLoadedWorkflowSpecInNativeHostScope(
 	try {
 		await requestLaunchStop();
 		let scheduled =
-			(await scheduleRun(cwd, initialized.runId, compiled, scheduleOptions)) ??
+			(await scheduleRun(
+				cwd,
+				initialized.runId,
+				compiled,
+				scheduleOptions,
+			).catch(busyIfRunLeaseLost)) ??
 			(await readRunRecord(cwd, initialized.runId));
 		if (options.launchSignal?.aborted) {
 			await requestLaunchStop();
@@ -1612,7 +1618,9 @@ export async function waitForRun(
 	while (hasActiveSchedulerWork(run)) {
 		const timeoutMessage = await stillRunningAfterWaitMessage(run, timeout);
 		const scheduled = await awaitWithinWorkflowWaitBoundary(
-			scheduleRun(cwd, run.runId, undefined, scheduleOptions),
+			scheduleRun(cwd, run.runId, undefined, scheduleOptions).catch(
+				busyIfRunLeaseLost,
+			),
 			deadline - Date.now(),
 			waitSignal,
 			timeoutMessage,
@@ -3520,8 +3528,9 @@ export async function resumeRun(
 	if (options.deferScheduling) return { run: updated, resetTaskIds };
 
 	const scheduled =
-		(await scheduleRun(cwd, current.runId, undefined, options)) ??
-		(await readRunRecord(cwd, current.runId));
+		(await scheduleRun(cwd, current.runId, undefined, options).catch(
+			busyIfRunLeaseLost,
+		)) ?? (await readRunRecord(cwd, current.runId));
 	if (shouldWatchRun(scheduled)) watchRun(cwd, scheduled.runId, options);
 	return { run: scheduled, resetTaskIds };
 }
@@ -3626,7 +3635,14 @@ export function watchRun(
 					currentMtime <= previousMtime;
 				if (!unchanged) {
 					await supervisorTickHookForTests?.("before-schedule", runId);
-					await scheduleRun(cwd, runId, undefined, options);
+					const scheduled = await scheduleRun(
+						cwd,
+						runId,
+						undefined,
+						options,
+					).catch(busyIfRunLeaseLost);
+					// Another holder had the lease, so no pass ran: it stays due on the next tick.
+					if (!scheduled) supervisorRunMtimes.delete(key);
 				}
 				supervisorErrorCounts.delete(key);
 				return;
@@ -3694,6 +3710,12 @@ function assertScheduleLeaseActive(signal?: AbortSignal): void {
 			? "Lost supervisor lease"
 			: `Lost supervisor lease: ${String(reason)}`,
 	);
+}
+
+/** For a `scheduleRun` that lost its lease on the way: `undefined`, as when the lease was busy. */
+function busyIfRunLeaseLost(error: unknown): undefined {
+	if (isLostRunLeaseError(error)) return undefined;
+	throw error;
 }
 
 export async function scheduleRun(

@@ -1,6 +1,12 @@
 import { collapseCompatibleValues, textNamesEntity, valuesStatedBy } from "./slot-conflicts.mjs";
 import { buildSynthesisPages } from "./synthesis-pages.mjs";
-import { findSource, asArray, asObject, stringOf } from "./source-access.mjs";
+import {
+	findSource,
+	asArray,
+	asObject,
+	planFailure,
+	stringOf,
+} from "./source-access.mjs";
 
 // Deterministic compact input packet for deep-research final-audit.
 //
@@ -532,7 +538,10 @@ function withGeneratedIds(items, prefix) {
 	}));
 }
 
-export default async function finalAuditPacket({ sources }) {
+export default async function finalAuditPacket({ sources, context }) {
+	const noPlan = planFailure(context);
+	if (noPlan && !findSource(sources, "normalize-input-packet"))
+		throw new Error(noPlan);
 	const plan = asObject(findSource(sources, "plan"));
 	const normalizeClaims = asObject(findSource(sources, "normalize-claims"));
 	const sanitizedCandidates = asObject(findSource(sources, "sanitize-claims"));

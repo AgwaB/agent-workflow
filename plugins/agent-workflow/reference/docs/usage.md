@@ -188,6 +188,11 @@ verify but corrected (`partially_supported` or `unsupported` with `correctionOrC
 `partial`, with the correction in the gap reason, even when other claims on the slot are verified; the audit's
 claim ledger shows the correction.
 
+When the `plan` stage of deep-research does not complete, no later stage calls a model: the run ends without a
+report, its final stage says `Nothing was researched: the plan stage did not complete (<why>)`, and `resume` reruns
+the plan and everything after it. Research questions that fail or find nothing after a completed plan do not stop
+the later stages.
+
 Research synthesis requires a header and all twenty-four indexed pages at `maxChars: 16000`, including
 empty tails, exactly once. Pages are bounded in UTF-16 units and UTF-8 bytes, with 384,000 aggregate
 page units plus a bounded header. Oversized rows or bank exhaustion block explicitly; larger/root
@@ -196,6 +201,8 @@ reads do not substitute for the required projections.
 Reports use the task's requested language (otherwise its language), retaining verdict tokens,
 identifiers, paths, code and evidence quotes. Impact-review's completion summary lists at most four
 action rows, blocking first, and counts the remainder; the full report retains every row.
+The deep-research report names claims by their text and says in plain words why one was not confirmed; its
+`audit.md` keeps the claim, gap and source ids, the reason codes and the engine's own sentences.
 
 ### Skills and agents
 
@@ -380,8 +387,9 @@ launches still wait for their result; agents can wait through `workflow_wait` (M
 Run states: `running`, `completed`, `failed`, `interrupted` (stopped, or a worker was revoked) and
 `blocked` (needs a person: an unprovable executor state, an exhausted required-read or output repair,
 an access blocker, or a foreach whose items cannot be expanded: any blocked task makes the run
-`blocked`, ahead of `failed`). A support stage that declared itself blocked counts as resumable when one of
-its sources is resumable (a renderer blocked by a failed audit reruns after the audit); with every
+`blocked`, ahead of `failed`). `failed` comes ahead of `interrupted`: a deep-research run whose `plan` worker was
+revoked without a `stop` ends `failed`, because the code stages after it fail, and `resume` continues it as usual.
+A support stage that declared itself blocked counts as resumable when one of its sources is resumable (a renderer blocked by a failed audit reruns after the audit); with every
 source completed it stays a blocker. `resume` resets failed, interrupted and resumable blocked tasks and keeps
 completed task artifacts, except stages that declare `inputPolicy.invalidateOnDependencyResume`
 (the bundled deep-review, deep-research and spec-review consumers do): those rerun, with everything after them,
@@ -1404,7 +1412,12 @@ cache-write (cache-creation) tokens, output tokens (reasoning included), and a t
 of all four. Support helpers make no model call and report nothing (not zeros). Cost is
 reported, estimated or **unknown**: an unknown cost is `null` in the records and `cost unknown` in the
 host text (`cost=unknown` in the detailed run view), never `0` or `$0`; the run roll-up's `costUsd` is `null` when no
-task reported a cost. Codex reports no cost; Pi's is an estimate; Claude's is notional on a
+task reported a cost. When an attempt did not report a value, the task and run totals sum the known
+values and carry `incomplete: true`: the true total may be higher. The host text then says
+`(incomplete)` after the sum and the dashboard puts a `+` after it. This covers a worker that was
+stopped or timed out before the engine read its usage. An attempt that provably made no model request
+(launch refused, or a Pi error before its first request) spent nothing and marks nothing. Codex reports
+no cost; Pi's is an estimate; Claude's is notional on a
 subscription: see [support matrix](#support-matrix). Each attempt also records `peakContextTokens`,
 the largest prompt one model call saw (input + cache-read + cache-write tokens), with `usageEvents`;
 the task aggregate keeps the largest. Pi reports one event per assistant message and Codex the largest
@@ -1600,7 +1613,8 @@ Full adapter limits: [Pi](https://github.com/AgwaB/agent-workflow/blob/main/docs
 | Codex runs show `readOnly`/`contextIsolation` warnings about allow rules/global instructions | Your `~/.codex/rules` has allow rules or a global `~/.codex/AGENTS.md` exists. Review them for a clean run; these are separate from provider blocking rules. |
 | A workflow or agent from `~/.pi/agent/` is missing in `agent-workflow list` / MCP `workflow_agents` | By design: Pi's directories are Pi configuration and are not read. Copy what you want into `$AGENT_WORKFLOW_HOME/workflows/` or `…/agents/` (or the project's `.agent-workflow/`), or pass a spec path. |
 | `input <key> is not declared by this workflow (declared: …)`, `input <key> must be a number` (exit 2) | `--input` / `inputs` names a key the spec does not declare or a value of the wrong type. Use a declared key (MCP `workflow_show {ref: "<workflow>"}` shows `input`) and a value of the default's type. |
-| Usage shows `cost unknown` | The executor reported no cost (Codex always; any task without a cost). Token counts are still recorded; nothing is estimated. |
+| Usage shows `cost unknown (no price reported)`, or the dashboard shows `No price` | The executor reported tokens but no cost (Codex always; a Pi model without a catalog price). Token counts are still recorded; nothing is estimated. |
+| A cost or token total shows `(incomplete)` or `+` | An attempt did not report that value, so the total covers only the known ones. See **Usage** in [run records](#run-records). |
 | The run is `failed` but the report looks fine | A final render declares failure (`support_declared_failed`) when the review could not be completed — deep-review `PARTIAL_REVIEW` without confirmed findings, spec-review `INCONCLUSIVE`; the report says what is missing. Verdicts about the target (`NEEDS_WORK`, `GAPS_FOUND`, impact-review `BLOCKED`, or `UNKNOWN` when the evidence is insufficient) finish the run normally. Read `final-report.md`. |
 | A task failed with `required_reads_missing_exhausted` | The worker did not read every required artifact (or only part of a paged one). MCP `workflow_inspect {runId, failures: true, results: true}` shows which; `resume` retries. |
 | A task is `blocked` with `executor_needs_decision` | After a crash the executor could not prove whether the attempt ran. Nothing retries automatically. Check the CLI's own state, then `resume` (new attempt) or `stop`. |

@@ -51,6 +51,7 @@ import {
 	listRunRecords,
 	scanRunRecords,
 	readRunRecord,
+	shownRunUsage,
 	workflowRunDir,
 } from "../core/store.js";
 import type { WorkflowRunRecord } from "../core/types.js";
@@ -872,7 +873,7 @@ async function waitResult(
 		...(presentation?.verdictGate ? { verdictGate: true as const } : {}),
 		...(preview ? { preview } : {}),
 		reportArtifacts: artifacts,
-		...(run.usage ? { usage: run.usage } : {}),
+		...(run.usage ? { usage: shownRunUsage(run) } : {}),
 		...(run.degradation ? { degradation: run.degradation } : {}),
 	};
 	if (!stillRunning) {

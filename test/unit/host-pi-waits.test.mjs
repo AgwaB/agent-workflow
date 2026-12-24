@@ -3,6 +3,7 @@
 // Cancellation stops only the wait. Awaited results are not delivered
 // again; unsettled runs remain tracked. MCP keeps a 45-second cap. Fixture executor only.
 import assert from "node:assert/strict";
+import { utimesSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,6 +16,8 @@ const api = await import("../../dist/hosts/api.js");
 const ext = await import("../../dist/hosts/pi/extension.js");
 const core = await import("../../dist/core/index.js");
 const slots = await import("../../dist/core/launch-slots.js");
+const engine = await import("../../dist/core/engine.js");
+const store = await import("../../dist/core/store.js");
 
 let root;
 let counter = 0;
@@ -188,6 +191,66 @@ test("aw_run awaitTerminal with a short timeout returns stillRunning and tracks 
 		() => completionMessages(pi, runId).length === 1,
 		"completion delivery after the wait ended first",
 	);
+});
+
+test("a wait that loses the run lease to another driver goes on instead of failing", async () => {
+	const { cwd, env, executor } = await project(1_500);
+	const events = [];
+	// Another driver owns the lock now, and is gone already (dead pid, old heartbeat).
+	const takeOver = (lockFile) => {
+		const old = new Date(Date.now() - 60_000);
+		writeFileSync(lockFile, `other-driver\n99999999\n${old.toISOString()}\n`);
+		utimesSync(lockFile, old, old);
+	};
+	const { tool, tracker, pi } = install(env, {
+		waitAction: async (...args) => {
+			const { runId } = args[1];
+			// Only the wait drives the run from here, so every lost lease is the wait's.
+			await engine.settleRunWork(cwd, runId);
+			const lockFile = join(
+				store.workflowRunDir(cwd, runId),
+				"supervisor.lock",
+			);
+			store.setRunLeaseTestHooksForTests({
+				onBeforeHeartbeat({ name }) {
+					if (name !== "run" || events.length >= 4) return;
+					events.push("lost");
+					takeOver(lockFile);
+				},
+				// The other side of the same race: the reclaimed lock cannot be put back.
+				onAfterReclaimRename({ reclaimFile }) {
+					if (events.length !== 1) return;
+					events.push("not-restored");
+					writeFileSync(reclaimFile, "returned-driver\n99999999\n\n");
+					takeOver(lockFile);
+				},
+			});
+			return api.waitAction(...args);
+		},
+	});
+	const ctx = fakeCtx(cwd);
+	try {
+		const result = await tool("aw_run").execute(
+			"r",
+			{
+				workflow: "wf.json",
+				task: "lease handover",
+				executor,
+				awaitTerminal: true,
+				timeoutMs: 120_000,
+			},
+			undefined,
+			undefined,
+			ctx,
+		);
+		assert.deepEqual(events, ["lost", "not-restored", "lost", "lost"]);
+		assert.equal(result.details.terminal, true, result.content[0].text);
+		assert.equal(result.details.outcome, "completed");
+		assert.deepEqual(tracker.trackedRunIds(), []);
+		assert.equal(completionMessages(pi, result.details.runId).length, 0);
+	} finally {
+		store.setRunLeaseTestHooksForTests(undefined);
+	}
 });
 
 test("cancelling aw_wait or an awaited launch cancels only the wait", async () => {

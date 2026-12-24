@@ -416,8 +416,15 @@ function taskLine(task) {
 		return `Running${task.startedAt ? `, ${duration(now() - date(task.startedAt))}` : ""}`;
 	return `${state === "completed" ? "Done" : labels[state] || "Waiting"}${task.startedAt && task.completedAt ? `, ${duration(task.elapsedMs ?? date(task.completedAt) - date(task.startedAt))}` : ""}`;
 }
+// Tokens without a price (Codex, an unpriced model) are an unknown cost, not a missing record.
+const NO_PRICE = "No price";
+const unpriced = (usage) => usage?.costUsd == null && usage?.total > 0;
 const cost = (usage) =>
-	usage?.costUsd == null ? "Not collected" : formatUsd(usage.costUsd);
+	usage?.costUsd == null
+		? unpriced(usage)
+			? NO_PRICE
+			: "Not collected"
+		: `${formatUsd(usage.costUsd)}${usage.costIncomplete ? "+" : ""}`;
 const noInspectorSelection = { task: null, stage: null, tab: null };
 function readState(href = location.href) {
 	const params = new URL(href, location.href).searchParams;
@@ -3667,6 +3674,9 @@ export function timelineRows(projection, stages, until) {
 					usd: known.reduce((sum, task) => sum + task.usage.costUsd, 0),
 					of: agents.filter((task) => task.usage?.costUsd != null).length,
 					tasks: agents.length,
+					...(known.some((task) => task.usage.costIncomplete)
+						? { incomplete: true }
+						: {}),
 				}
 			: null;
 	};
@@ -3711,7 +3721,7 @@ function renderTimeline() {
 	const money = (value) =>
 		value == null
 			? "n/a"
-			: `$${value.usd.toFixed(value.usd < 0.1 ? 4 : 2)}${value.of < value.tasks ? "+" : ""}`;
+			: `$${value.usd.toFixed(value.usd < 0.1 ? 4 : 2)}${value.of < value.tasks || value.incomplete ? "+" : ""}`;
 	const axis = svg("svg", { class: "tl-axis", "aria-hidden": "true" });
 	for (const tick of ticks)
 		axis.append(
@@ -3805,9 +3815,14 @@ function renderTimeline() {
 							title:
 								row.cost && row.cost.of < row.cost.tasks
 									? `${row.cost.of} of ${row.cost.tasks} reported a cost`
-									: null,
+									: row.cost?.incomplete
+										? INCOMPLETE_COST
+										: null,
 						},
-						money(row.cost),
+						!row.cost &&
+							(task ? [task] : stage.tasks).some(({ usage }) => unpriced(usage))
+							? NO_PRICE
+							: money(row.cost),
 					),
 				],
 				() => (task ? go({ task: task.specId }) : chooseStage(stage)),
@@ -4040,7 +4055,7 @@ function usageRows(usage, agents) {
 		[
 			"Total tokens",
 			usage?.total != null
-				? usage.total.toLocaleString()
+				? `${usage.total.toLocaleString()}${usage.tokensIncomplete ? "+" : ""}`
 				: reportedParts
 					? "Not reported"
 					: "Not collected",
@@ -4066,6 +4081,9 @@ function usageRows(usage, agents) {
 						`${usage.tasksReporting} / ${usage.taskCount} tasks reporting`,
 					]
 				: null,
+		usage?.costIncomplete || usage?.tokensIncomplete
+			? ["Note", usage.tokensIncomplete ? INCOMPLETE_USAGE : INCOMPLETE_COST]
+			: null,
 		usage?.note ? ["Note", usage.note] : null,
 	];
 }
@@ -7172,10 +7190,12 @@ function runSummaryText(r) {
 			)?.outcome?.text
 	);
 }
+const INCOMPLETE_USAGE = "Usage missing for some attempts";
+const INCOMPLETE_COST = "Cost missing for some attempts";
 /**
  * Cost with how many agents reported it (2026-11-12, owner). Code steps never report cost, so only
- * agents are counted ("8 of 8 agents reported"); a partial sum has a "+", and an unknown cost is
- * "n/a", never $0. `costs` is a list of a run's `cost` (a project's runs add up).
+ * agents are counted ("8 of 8 agents reported"); a partial sum has a "+", an unknown cost is "n/a"
+ * and recorded tokens without a price are "No price", never $0. `costs` is a list of a run's `cost` (a project's runs add up).
  */
 function formatUsd(value) {
 	return `$${value.toFixed(value < 0.1 ? 4 : 2)}`;
@@ -7192,21 +7212,22 @@ function costLabel(costs) {
 	const partial = costs.some(
 		(entry) => (entry?.agentsReporting ?? 0) < (entry?.agentTotal ?? 0),
 	);
+	const incomplete = costs.some((entry) => entry?.incomplete);
 	const ratio = `${reporting} of ${total} agent${total === 1 ? "" : "s"} reported`;
 	if (!known.length)
 		return {
-			text: "n/a",
+			text: costs.some((entry) => entry?.unpriced) ? NO_PRICE : "n/a",
 			ratio,
 			title: total ? `No cost reported (${ratio})` : "No agents ran",
 			runs: 0,
 		};
 	const sum = known.reduce((acc, entry) => acc + entry.costUsd, 0);
 	return {
-		text: `${formatUsd(sum)}${partial ? "+" : ""}`,
+		text: `${formatUsd(sum)}${partial || incomplete ? "+" : ""}`,
 		ratio,
 		title: partial
 			? `${ratio} cost. The true total may be higher.`
-			: `${ratio} cost`,
+			: `${ratio} cost${incomplete ? `. ${INCOMPLETE_COST}` : ""}`,
 		runs: known.length,
 	};
 }
@@ -7247,7 +7268,9 @@ function renderReportPage() {
 			{ class: "report-cost", title: cost.title },
 			run.cost?.costUsd != null
 				? `${cost.text}, ${cost.ratio}`
-				: `Cost ${cost.text}`,
+				: run.cost?.unpriced
+					? cost.text
+					: `Cost ${cost.text}`,
 		),
 	];
 	let loaded = "";
@@ -8311,12 +8334,12 @@ function resultChip(summary) {
 	);
 }
 function costCell(summary) {
-	if (summary.cost?.costUsd == null) return null;
+	if (summary.cost?.costUsd == null && !summary.cost?.unpriced) return null;
 	const label = costLabel([summary.cost]);
 	return element(
 		"span",
 		{
-			class: `home-cost${label.text === "n/a" ? " muted" : ""}`,
+			class: `home-cost${summary.cost.costUsd == null ? " muted" : ""}`,
 			title: summary.cost ? label.title : "Cost not reported",
 		},
 		label.text,
@@ -8563,7 +8586,7 @@ function homeWorkflows(all) {
 						const titles = {
 							last: "The latest run that finished; a stopped run is not a result",
 							median: "Median active time of completed runs",
-							cost: "Reported cost. + means some agents did not report; code steps are not counted",
+							cost: "Reported cost. + means some agents or attempts did not report; code steps are not counted",
 						};
 						return element(
 							"th",

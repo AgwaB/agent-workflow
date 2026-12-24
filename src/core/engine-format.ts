@@ -40,7 +40,10 @@ import {
 	workflowsRoot,
 } from "./store.js";
 import { summarizeWorkflowTelemetry } from "./workflow-artifacts.js";
-import { buildWorkflowRunMetrics } from "./workflow-metrics.js";
+import {
+	buildWorkflowRunMetrics,
+	type WorkflowObservedUsageMetrics,
+} from "./workflow-metrics.js";
 import type {
 	WorkflowIndexRecord,
 	WorkflowRunRecord,
@@ -766,7 +769,14 @@ function formatTaskHuman(
 
 function formatWaitingReason(task: WorkflowTaskRunRecord): string {
 	const nextEligibleAt = task.launchRetry?.nextEligibleAt;
-	if (nextEligibleAt) return `retry at ${friendlyTimestamp(nextEligibleAt)}`;
+	if (nextEligibleAt) {
+		// Not a rate limit: say what the task waits for.
+		const why =
+			task.launchRetry?.reason === "transient"
+				? ` (${task.launchRetry.message})`
+				: "";
+		return `retry at ${friendlyTimestamp(nextEligibleAt)}${why}`;
+	}
 	return (
 		task.lastMessage ||
 		task.launchRetry?.message ||
@@ -941,6 +951,7 @@ function friendlyTimestamp(value: string): string {
 
 function formatHumanUsageLine(run: WorkflowRunRecord): string | undefined {
 	const usage = buildWorkflowRunMetrics(run).totals.usage.observed;
+	const partial = partialUsageMark(usage);
 	if (
 		usage.totalTokens === null &&
 		usage.inputTokens === null &&
@@ -948,7 +959,7 @@ function formatHumanUsageLine(run: WorkflowRunRecord): string | undefined {
 	)
 		return undefined;
 	const parts = [
-		`Usage: ${usage.totalTokens ?? "n/a"} tokens`,
+		`Usage: ${usage.totalTokens ?? "n/a"} tokens${partial("totalTokens")}`,
 		`in ${usage.inputTokens ?? "n/a"}`,
 		`out ${usage.outputTokens ?? "n/a"}`,
 	];
@@ -959,11 +970,11 @@ function formatHumanUsageLine(run: WorkflowRunRecord): string | undefined {
 		parts.push(
 			`cache r/w ${usage.cacheReadInputTokens ?? "n/a"} / ${usage.cacheCreationInputTokens ?? "n/a"}`,
 		);
-	// WP12a: an unknown cost is "unknown", never $0.
+	// WP12a: an unknown cost is "unknown", never $0. The line has tokens, so only the price is missing.
 	parts.push(
 		usage.costUsd === null
-			? "cost unknown"
-			: `cost ${formatUsd(usage.costUsd)}`,
+			? "cost unknown (no price reported)"
+			: `cost ${formatUsd(usage.costUsd)}${partial("costUsd")}`,
 	);
 	parts.push(
 		`${usage.contributingTaskIds.length}/${run.tasks.length} tasks reporting`,
@@ -1118,6 +1129,7 @@ export function formatRun(
 function formatRunUsageLine(run: WorkflowRunRecord): string | undefined {
 	const usage = buildWorkflowRunMetrics(run).totals.usage;
 	const observed = usage.observed;
+	const partial = partialUsageMark(observed);
 	if (
 		observed.totalTokens === null &&
 		observed.inputTokens === null &&
@@ -1125,7 +1137,7 @@ function formatRunUsageLine(run: WorkflowRunRecord): string | undefined {
 	)
 		return undefined;
 	const parts = [
-		`tokens=${observed.totalTokens ?? "n/a"}`,
+		`tokens=${observed.totalTokens ?? "n/a"}${partial("totalTokens")}`,
 		`in=${observed.inputTokens ?? "n/a"}`,
 		`out=${observed.outputTokens ?? "n/a"}`,
 	];
@@ -1137,12 +1149,22 @@ function formatRunUsageLine(run: WorkflowRunRecord): string | undefined {
 		parts.push(`cacheWrite=${observed.cacheCreationInputTokens ?? "n/a"}`);
 	}
 	parts.push(
-		`cost=${observed.costUsd === null ? "unknown" : roundUsd(observed.costUsd)}`,
+		`cost=${observed.costUsd === null ? "unknown" : `${roundUsd(observed.costUsd)}${partial("costUsd")}`}`,
 	);
 	parts.push(
 		`tasksReporting=${observed.contributingTaskIds.length}/${run.tasks.length}`,
 	);
 	return `usage=${parts.join(", ")}`;
+}
+
+/** " (incomplete)" after a known sum that leaves out an attempt which did not report the metric. */
+function partialUsageMark(
+	observed: WorkflowObservedUsageMetrics,
+): (metric: "totalTokens" | "costUsd") => string {
+	return (metric) =>
+		observed[metric] !== null && observed.incompleteMetrics.includes(metric)
+			? " (incomplete)"
+			: "";
 }
 
 function roundUsd(value: number): number {

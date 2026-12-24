@@ -2,16 +2,94 @@
 // A quote may be an exact substring of a declared numeric range. Legacy
 // textual excerpt locations have no range grammar, so their quote is checked
 // against the bounded file and explicitly recorded with matchScope=file.
-import { constants } from "node:fs";
+import { constants, existsSync } from "node:fs";
 import { lstat, open, realpath } from "node:fs/promises";
-import { isAbsolute, relative, resolve, sep } from "node:path";
+import { isAbsolute, normalize, relative, resolve, sep } from "node:path";
 
 const MAX_BYTES = 4 * 1024 * 1024;
+
+const LOCAL_PREFIX_RE = /^(?:local_repo|local|file|repo):\s*/i;
+// "local_repo src/a.ts symbol b: ...": a path, then free text.
+const LOCAL_WORD_PREFIX_RE = /^local_repo\s+/i;
+// `path:12`, `path:12-20`, `path:L12-L20`, `path:L12:name()`.
+const LINE_SUFFIX_RE =
+  /^(?<path>[^:]+):L?(?<start>\d+)(?:[-\u2013]L?(?<end>\d+))?(?::\D.*)?$/iu;
+// `lines 12-20` in the free text, before any quoted words.
+const LINE_WORDS_RE =
+  /^[^"'`\u2018\u201c]*?\blines?\s+L?(?<start>\d+)(?:\s*[-\u2013]\s*L?(?<end>\d+))?/iu;
+
+// The one reading of a local locator, for every comparison and for the byte
+// check: the path without its prefix, `#` fragment, `:line` suffix or trailing
+// free text. `lines` is the suffix or the free text's line numbers; `fragment`
+// keeps its own, exact range rule. With `cwd`, a file whose real name ends like
+// a suffix ("logs/12T10:15") is that file.
+export function parseLocalRef(value, cwd) {
+  const text = String(value ?? "").trim();
+  if (LOCAL_WORD_PREFIX_RE.test(text)) {
+    const rest = text.replace(LOCAL_WORD_PREFIX_RE, "");
+    const first = rest.split(/\s/u, 1)[0];
+    const ref = splitLocalRef(first.replace(/[:,;]+$/u, ""), cwd);
+    if (/\.[a-z][\w-]*$/iu.test(ref.path))
+      return {
+        ...ref,
+        lines: ref.lines ?? lineRange(rest.slice(first.length).match(LINE_WORDS_RE)),
+      };
+    return splitLocalRef(rest, cwd);
+  }
+  return splitLocalRef(text.replace(LOCAL_PREFIX_RE, ""), cwd);
+}
+
+function lineRange(match) {
+  if (!match) return undefined;
+  const { start, end } = match.groups;
+  return [Number(start), Number(end ?? start)];
+}
+
+function splitLocalRef(text, cwd) {
+  const [path, fragment] = text.split("#");
+  const suffix = path.match(LINE_SUFFIX_RE);
+  return suffix && !existsInRunFolder(path, cwd)
+    ? { path: suffix.groups.path, fragment, lines: lineRange(suffix) }
+    : { path, fragment, lines: undefined };
+}
+
+// Null for the run folder itself and for every path outside it.
+function pathInRunFolder(path, cwd) {
+  const rel = relative(resolve(cwd), resolve(cwd, path));
+  return !rel || rel === ".." || rel.startsWith(`..${sep}`) ? null : rel;
+}
+
+export function existsInRunFolder(path, cwd) {
+  if (!cwd || !path || pathInRunFolder(path, cwd) === null) return false;
+  return existsSync(resolve(cwd, path));
+}
+
+// The identity of a local file: relative to the run folder when inside it.
+export function localFileIdentity(value, cwd) {
+  const { path } = parseLocalRef(value, cwd);
+  if (!path) return null;
+  if (!cwd) return normalize(path);
+  return pathInRunFolder(path, cwd) ?? resolve(cwd, path);
+}
+
+// A bare name whose "extension" starts with a digit ("sdk-docs-1.5.2") may be a
+// version-like source label or a file ("app.log.1"): beside a URL it is a label
+// when the run folder has no such file.
+function isDottedLabel(value, cwd) {
+  const name = value.trim().split("#", 1)[0];
+  return (
+    /^[\w.-]+\.\d[\w-]*$/u.test(name) &&
+    Boolean(cwd) &&
+    !existsInRunFolder(name, cwd)
+  );
+}
 
 // A locator can be an explicitly local path, a remotely attested workflow/web
 // reference, or an opaque value whose meaning is not known from its spelling.
 // Opaque values are allowed into the local byte gate only as a fail-closed
 // probe; they are never treated as remote URLs or as proof of local bytes.
+// A bare name with a `local:` prefix or a line suffix ("README.md:12") stays
+// opaque: next to a typed path it is a short name of that file, not a second one.
 export function classifyLocator(value) {
   const text = typeof value === "string" ? value.trim() : "";
   if (!text) return "opaque";
@@ -47,7 +125,7 @@ export function isConservativeLocalLocator(value) {
   );
 }
 
-const TYPED_LOCAL_ALIASES = ["file", "path", "repoPath", "localPath"];
+export const TYPED_LOCAL_ALIASES = ["file", "path", "repoPath", "localPath"];
 const AMBIGUOUS_LOCATOR_ALIASES = ["source", "sourceRef", "url", "sourceUrl"];
 
 function hasRemoteLocator(row) {
@@ -84,44 +162,81 @@ function pathSegments(value) {
   return value.split("/").filter((part) => part.length > 0);
 }
 
+// The segments of a plain relative path; null for absolute, parent-relative
+// and dot-segment paths and for one that says it is local, which never name a
+// file of a URL.
+function relativeSegments(path) {
+  if (typeof path !== "string" || HTTP_URL_RE.test(path.trim())) return null;
+  if (/^(?:local_repo[:\s]|local:)/iu.test(path.trim())) return null;
+  const text = parseLocalRef(path).path.replace(/^\.\//u, "");
+  if (text.startsWith("/")) return null;
+  const segments = pathSegments(text);
+  return segments.length === 0 ||
+    segments.some((part) => part === "." || part === "..")
+    ? null
+    : segments;
+}
+
+function parseUrl(url) {
+  try {
+    const { hostname, pathname } = new URL(url.trim());
+    return {
+      hostname,
+      pathname,
+      segments: pathSegments(pathname).map((part) => decodeURIComponent(part)),
+    };
+  } catch {
+    return null;
+  }
+}
+
 // True when a typed relative path names the same file as the URL: the URL
 // path ends with the path's whole segments (GitHub raw/blob URLs, unpkg, ...).
 // Absolute, parent-relative and dot-segment paths never match; neither does a
 // partial segment ("a.ts" does not name ".../data.ts").
 export function pathNamesUrl(path, url) {
-  if (typeof path !== "string" || typeof url !== "string") return false;
-  const text = path
-    .trim()
-    .replace(/^(?:file|repo):/i, "")
-    .split("#", 1)[0]
-    .replace(/^\.\//u, "");
-  if (!text || text.startsWith("/") || HTTP_URL_RE.test(text)) return false;
-  const segments = pathSegments(text);
-  if (
-    segments.length === 0 ||
-    segments.some((part) => part === "." || part === "..")
-  )
+  const segments = relativeSegments(path);
+  const urlSegments = parseUrl(url)?.segments;
+  if (!segments || !urlSegments || urlSegments.length < segments.length)
     return false;
-  let urlSegments;
-  try {
-    urlSegments = pathSegments(new URL(url.trim()).pathname).map((part) =>
-      decodeURIComponent(part),
-    );
-  } catch {
-    return false;
-  }
-  if (urlSegments.length < segments.length) return false;
   const tail = urlSegments.slice(urlSegments.length - segments.length);
   return tail.every((part, index) => part === segments[index]);
 }
 
+// A GitHub page that shows a diff names many files, none of them in its URL:
+// a relative path next to it is a path inside that remote repository.
+const GITHUB_DIFF_PATH_RE =
+  /^\/[^/]+\/[^/]+\/(?:pull\/\d+(?:\.diff$|\.patch$|\/(?:files|changes|commits)(?:\/|$))|commit\/|compare\/)/u;
+
+function pathInUrlDiff(path, url) {
+  const target = parseUrl(url);
+  return (
+    target?.hostname === "github.com" &&
+    GITHUB_DIFF_PATH_RE.test(target.pathname) &&
+    relativeSegments(path) !== null
+  );
+}
+
+// `repo: "owner/name"` (optionally `@ref`) names the URL's own repository: its
+// whole segments appear together in the URL.
+function repoNamesUrl(repo, url) {
+  const segments = relativeSegments(repo.replace(/@[^@/]*$/u, ""));
+  const target = parseUrl(url);
+  if (!segments || !target) return false;
+  const lower = (parts) => `/${parts.join("/").toLowerCase()}/`;
+  return lower([target.hostname, ...target.segments]).includes(lower(segments));
+}
+
 // For a row that carries an http(s) URL, the fields that do not name a local
-// file (isNonLocal): `source` is a display label; a sourceRef the workflow
-// recognizes as one of its own source ids (options.isWorkflowSourceId) is a
-// reference to a research source. A typed path that names the URL's own file
-// (namesUrl) is coherent with the URL, so it is no local/remote conflict; it
-// stays a local ref, and the byte gate still checks it when the file exists
-// in the workflow cwd (a clone plus its URL). Rows without a URL: null.
+// file (isNonLocal): `source` is a display label; a sourceRef that is a dotted
+// label (options.cwd) or that the workflow recognizes as one of its own source
+// ids (options.isWorkflowSourceId) is a reference to a research source. A typed
+// path that names the URL's own file (namesUrl), or that is a file of the diff
+// the URL shows, or a `repo` that names its repository (describesUrl), is
+// coherent with the URL, so it is no local/remote conflict; a path stays a
+// local ref, and the byte gate still checks it when the file exists in the
+// workflow cwd (a clone plus its URL). What describesUrl identifies no source:
+// other repositories have that path too. Rows without a URL: null.
 export function nonLocalFieldsOfUrlRow(row, options = {}) {
   const urls = rowHttpUrls(row);
   if (urls.length === 0) return null;
@@ -135,7 +250,9 @@ export function nonLocalFieldsOfUrlRow(row, options = {}) {
       if (typeof value !== "string") return false;
       if (key === "source") return true;
       if (key === "sourceRef" || key === "sourceRefs")
-        return isWorkflowSourceId(value.trim());
+        return (
+          isDottedLabel(value, options.cwd) || isWorkflowSourceId(value.trim())
+        );
       return false;
     },
     namesUrl(key, value) {
@@ -143,6 +260,14 @@ export function nonLocalFieldsOfUrlRow(row, options = {}) {
         typeof value === "string" &&
         TYPED_LOCAL_ALIASES.includes(key) &&
         urls.some((url) => pathNamesUrl(value, url))
+      );
+    },
+    describesUrl(key, value) {
+      if (typeof value !== "string" || this.namesUrl(key, value)) return false;
+      if (key === "repo") return urls.some((url) => repoNamesUrl(value, url));
+      return (
+        TYPED_LOCAL_ALIASES.includes(key) &&
+        urls.some((url) => pathInUrlDiff(value, url))
       );
     },
   };
@@ -251,7 +376,10 @@ async function readLocalText(cwd, file, signal) {
   }
 }
 
-function rangeOf(row, fragment) {
+// `suffix`: the `:line` suffix of the ref. It is how a ref points near its
+// quote (often only the first line), so next to a declared range it only has
+// to overlap; alone it is the range.
+function rangeOf(row, fragment, suffix) {
   const ranges = [];
   const number = (value) =>
     typeof value === "number"
@@ -291,7 +419,12 @@ function rangeOf(row, fragment) {
   }
   if (ranges.some(([a, b]) => a !== ranges[0][0] || b !== ranges[0][1]))
     throw new Error("conflicting local line ranges");
-  return ranges[0];
+  if (!suffix) return ranges[0];
+  const declared = ranges[0];
+  add(...suffix);
+  if (declared && (suffix[1] < declared[0] || suffix[0] > declared[1]))
+    throw new Error("conflicting local line ranges");
+  return declared ?? suffix;
 }
 
 export default async function localQuoteGate(
@@ -302,29 +435,33 @@ export default async function localQuoteGate(
 ) {
   const rows = [];
   const cache = new Map();
+  const rowOptions = { cwd: context.cwd, ...options };
   for (const [index, row] of (Array.isArray(evidence)
     ? evidence
     : []
   ).entries()) {
     if (!row || typeof row !== "object") continue;
-    const refs = localEvidenceRefs(row, isLocalRef, options);
-    // Typed paths that name the row's own URL file: checked like any local
-    // ref when the file exists; an absent file (ENOENT/ENOTDIR) only
+    const refs = localEvidenceRefs(row, isLocalRef, rowOptions);
+    // Typed paths that name a file of the row's own URL: checked like any
+    // local ref when the file exists; an absent file (ENOENT/ENOTDIR) only
     // describes the URL and adds no row. Safety failures stay failures.
-    const urlRow = nonLocalFieldsOfUrlRow(row, options);
+    const urlRow = nonLocalFieldsOfUrlRow(row, rowOptions);
     const urlNamed = new Set(
-      TYPED_LOCAL_ALIASES.filter((key) => urlRow?.namesUrl(key, row[key])).map(
-        (key) => row[key].trim(),
-      ),
+      TYPED_LOCAL_ALIASES.filter(
+        (key) =>
+          urlRow?.namesUrl(key, row[key]) || urlRow?.describesUrl(key, row[key]),
+      ).map((key) => localFileIdentity(row[key], context.cwd)),
     );
     for (const ref of refs) {
       context.signal?.throwIfAborted();
-      const [file, fragment] = ref
-        .trim()
-        .replace(/^(?:file|repo):/i, "")
-        .split("#");
+      const {
+        path: file,
+        fragment,
+        lines: suffix,
+      } = parseLocalRef(ref, context.cwd);
+      const isUrlNamed = urlNamed.has(localFileIdentity(ref, context.cwd));
       try {
-        if (urlNamed.has(ref) && context.cwd && !cache.has(file)) {
+        if (isUrlNamed && context.cwd && !cache.has(file)) {
           try {
             cache.set(
               file,
@@ -335,7 +472,7 @@ export default async function localQuoteGate(
             throw error;
           }
         }
-        const range = rangeOf(row, fragment);
+        const range = rangeOf(row, fragment, suffix);
         if (!context.cwd) throw new Error("workflow cwd unavailable");
         if (!cache.has(file))
           cache.set(

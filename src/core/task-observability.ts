@@ -23,6 +23,12 @@ import {
 	type WorkflowTaskUsageValues,
 	type WorkflowToolResultBudgetConfigurationSource,
 } from "./types.js";
+import {
+	NO_REQUEST_USAGE,
+	sumUsageAttempts,
+	USAGE_METRIC_KEYS,
+	type UsageMetricKey,
+} from "./usage-totals.js";
 
 // Transcript hygiene for dynamically generated children (June-22 evidence:
 // children died on context overflow from accumulated tool results). Applied
@@ -31,17 +37,6 @@ import {
 const DYNAMIC_TOOL_RESULT_BUDGET_ENV =
 	"AGENT_WORKFLOW_DYNAMIC_TOOL_RESULT_BUDGET_CHARS";
 const DEFAULT_DYNAMIC_TOOL_RESULT_BUDGET_CHARS = 320_000;
-type UsageMetricKey = keyof WorkflowTaskUsageValues;
-export const USAGE_METRIC_KEYS: UsageMetricKey[] = [
-	"inputTokens",
-	"outputTokens",
-	"totalTokens",
-	"cachedInputTokens",
-	"cacheCreationInputTokens",
-	"cacheReadInputTokens",
-	"reasoningTokens",
-	"costUsd",
-];
 const USAGE_FIELD_ALIASES: Record<
 	UsageMetricKey,
 	readonly (readonly string[])[]
@@ -240,6 +235,23 @@ function usageObservation(
 	return undefined;
 }
 
+/**
+ * The runtime recorded that this attempt never reached its executor: the launch was refused before the
+ * adapter could act, or reconcile proved it absent. It made no model request, so its usage is known.
+ */
+function attemptNeverLaunched(
+	records: Array<Record<string, unknown> | undefined>,
+): boolean {
+	const executor = records
+		.map((record) => record?.executor)
+		.find((value) => isPlainRecord(value));
+	if (!isPlainRecord(executor) || executor.ref !== undefined) return false;
+	return (
+		executor.reconcile === "absent" ||
+		["unconsumed", "revoked", "failed"].includes(String(executor.authority))
+	);
+}
+
 function buildTaskUsageAttempt(options: {
 	task: WorkflowTaskRunRecord;
 	snapshot: WorkerRunStatusSnapshot;
@@ -260,7 +272,10 @@ function buildTaskUsageAttempt(options: {
 	];
 	const observed = usageObservation(options.workerResult, options.snapshot);
 	const raw = observed?.raw;
-	const unavailable = !observed || raw === null || raw === undefined;
+	const missing = !observed || raw === null || raw === undefined;
+	const neverLaunched =
+		missing && attemptNeverLaunched([resultMetadata, snapshotMetadata]);
+	const unavailable = missing && !neverLaunched;
 	const provider = firstStringValue(records, ["provider"]);
 	// WP12a: the model the executor's usage events named (resolved, e.g. Pi's model or Claude's
 	// `claude-haiku-…` for the alias `haiku`) wins over request metadata and the task runtime.
@@ -273,7 +288,9 @@ function buildTaskUsageAttempt(options: {
 		options.task.runtime.effortResolution?.resolved ??
 		options.task.runtime.effort;
 	return {
-		source: observed?.source ?? "worker-usage-unavailable",
+		source:
+			observed?.source ??
+			(neverLaunched ? "worker-never-launched" : "worker-usage-unavailable"),
 		capturedAt: options.capturedAt,
 		workerRunId: options.snapshot.runId,
 		workerAttemptId: options.snapshot.attemptId,
@@ -282,7 +299,7 @@ function buildTaskUsageAttempt(options: {
 		...(effort === undefined ? {} : { effort }),
 		...(unavailable ? { unavailable: true as const } : {}),
 		...(observed?.present && raw !== undefined ? { raw } : {}),
-		...normalizedUsageValues(raw),
+		...(neverLaunched ? NO_REQUEST_USAGE : normalizedUsageValues(raw)),
 		...peakContextValues(raw),
 	};
 }
@@ -335,35 +352,6 @@ function upsertUsageAttempt(
 	);
 }
 
-function aggregateUsageAttempts(attempts: WorkflowTaskUsageAttemptRecord[]): {
-	values: WorkflowTaskUsageValues;
-	incomplete: boolean;
-} {
-	const values: WorkflowTaskUsageValues = {};
-	let incomplete = attempts.some((attempt) => attempt.unavailable === true);
-	for (const key of USAGE_METRIC_KEYS) {
-		const anyPresent = attempts.some((attempt) => hasOwnValue(attempt, key));
-		if (!anyPresent) continue;
-		let total = 0;
-		let complete = true;
-		for (const attempt of attempts) {
-			if (!hasOwnValue(attempt, key)) {
-				complete = false;
-				break;
-			}
-			const value = attempt[key];
-			if (typeof value !== "number") {
-				complete = false;
-				break;
-			}
-			total += value;
-		}
-		values[key] = complete ? total : null;
-		if (!complete) incomplete = true;
-	}
-	return { values, incomplete };
-}
-
 function latestUsageString(
 	attempts: WorkflowTaskUsageAttemptRecord[],
 	key: "provider" | "model" | "effort",
@@ -386,7 +374,11 @@ function recordTaskUsageObservation(options: {
 		options.task.usage?.attempts ?? [],
 		attempt,
 	);
-	const aggregate = aggregateUsageAttempts(attempts);
+	const { values, incomplete } = sumUsageAttempts(attempts);
+	const totals = {
+		...(incomplete.length > 0 ? { incomplete: true } : {}),
+		...values,
+	};
 	const usage: WorkflowTaskUsageRecord = {
 		source: "executor",
 		capturedAt: options.capturedAt,
@@ -399,17 +391,41 @@ function recordTaskUsageObservation(options: {
 		...(latestUsageString(attempts, "effort") === undefined
 			? {}
 			: { effort: latestUsageString(attempts, "effort") }),
-		...(aggregate.incomplete ? { incomplete: true } : {}),
-		...aggregate.values,
+		...totals,
 		aggregate: {
 			attempts: attempts.length,
-			...(aggregate.incomplete ? { incomplete: true } : {}),
-			...aggregate.values,
+			...totals,
 			...peakContextAggregate(attempts),
 		},
 		attempts,
 	};
 	options.task.usage = usage;
+}
+
+/**
+ * The engine gives up on a worker without reading its result (its own timeout) and drops the handle:
+ * record the attempt as unmeasured, so the task's total does not look complete.
+ */
+export function recordUnreadWorkerUsage(
+	task: WorkflowTaskRunRecord,
+	handle: { runId: string; attemptId: string } | undefined,
+): void {
+	if (!handle) return;
+	const capturedAt = nowIso();
+	recordTaskUsageObservation({
+		task,
+		snapshot: {
+			runId: handle.runId,
+			attemptId: handle.attemptId,
+			executorId: "",
+			status: "failed",
+			failureKind: "timeout",
+			startedAt: task.startedAt ?? capturedAt,
+			completedAt: capturedAt,
+			logs: [],
+		},
+		capturedAt,
+	});
 }
 
 interface DynamicTaskToolResultBudgetConfiguration {

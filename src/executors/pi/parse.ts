@@ -136,6 +136,17 @@ export function usageFromPi(
 	};
 }
 
+/**
+ * Errors raised while Pi picks the provider or account, before any request goes out: pi-ai's lookup of
+ * an unregistered api, and the anthropic-auth router waiting for its first quota data.
+ */
+const BEFORE_REQUEST_ERRORS =
+	/^(?:No API provider registered for api: \S+|Sticky-balanced routing is waiting for current OAuth quota snapshots)$/;
+
+/** Errors Pi prints and exits 1 with before its first agent turn. */
+const START_FAILURES =
+	/^(?:Error: Failed to load extension "|Error: Model ".*" (?:not found\. Use --list-models|is ambiguous across providers)|No API key found for )/m;
+
 function toolOutput(result: unknown): JsonValue | undefined {
 	if (result === undefined) return undefined;
 	const text = isRecord(result)
@@ -182,6 +193,11 @@ export class PiEventNormalizer {
 	followUpTurns = 0;
 	private settledAborted = false;
 	private toolEvents = 0;
+	private lastRecord: unknown;
+	/** Agent turns and compactions begun: each sends a model request unless it fails before. */
+	private requestStarts = 0;
+	private assistantMessages = 0;
+	private unsentRequests = 0;
 	private readonly streamErrors: string[] = [];
 	parseErrors = 0;
 	piSessionId: string | null = null;
@@ -207,6 +223,9 @@ export class PiEventNormalizer {
 			return [];
 		}
 		if (!isRecord(event)) return [];
+		this.lastRecord = event.type;
+		if (event.type === "turn_start" || event.type === "compaction_start")
+			this.requestStarts += 1;
 		switch (event.type) {
 			case "session":
 				if (typeof event.id === "string") this.piSessionId = event.id;
@@ -246,6 +265,13 @@ export class PiEventNormalizer {
 					this.provider = message.provider;
 				if (typeof message.model === "string") this.model = message.model;
 				const usage = usageFromPi(message.usage, message.model);
+				this.assistantMessages += 1;
+				if (
+					usage === undefined &&
+					message.stopReason === "error" &&
+					BEFORE_REQUEST_ERRORS.test(errorText(message.errorMessage) ?? "")
+				)
+					this.unsentRequests += 1;
 				if (this.followUp) {
 					// Spent tokens still count; the reply does not become the answer or fail the run.
 					this.followUpTurns += 1;
@@ -314,6 +340,40 @@ export class PiEventNormalizer {
 				: {}),
 			...(input === undefined ? {} : { input }),
 			...(output === undefined ? {} : { output }),
+		};
+	}
+
+	/**
+	 * Zero usage (sent before the terminal event) only on positive proof that Pi made no model request:
+	 * a start-up failure it printed before any turn, or a stream that ended settled and whose every turn
+	 * failed before its request. A missing, cut or unfinished stream proves nothing: undefined.
+	 */
+	unsentUsage(exit: PiExitInfo): UsageEvent | undefined {
+		if (
+			exit.cancelled ||
+			exit.signal !== null ||
+			this.parseErrors > 0 ||
+			(exit.oversizedLines ?? 0) > 0
+		)
+			return undefined;
+		const neverStarted =
+			(this.lastRecord === undefined || this.lastRecord === "session") &&
+			exit.exitCode === 1 &&
+			START_FAILURES.test(exit.stderr);
+		const settledUnsent =
+			this.lastRecord === "agent_settled" &&
+			this.unsentRequests > 0 &&
+			this.unsentRequests === this.assistantMessages &&
+			this.unsentRequests === this.requestStarts;
+		if (!neverStarted && !settledUnsent) return undefined;
+		return {
+			type: "usage",
+			input: 0,
+			output: 0,
+			cached: 0,
+			cacheWrite: 0,
+			cost: 0,
+			source: "estimated",
 		};
 	}
 
