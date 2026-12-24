@@ -3031,6 +3031,13 @@ test("refresh interrupts timed-out running workers and clears stale handles", as
 		assert.equal(refreshedTask.workerHandle, undefined);
 		assert.equal(refreshedTask.workerTaskId, refreshedTask.taskId);
 		assert.equal(refreshedTask.pid, undefined);
+		// The worker's result was not read: its usage is unknown, not absent.
+		assert.equal(refreshedTask.usage.incomplete, true);
+		assert.equal(
+			refreshedTask.usage.attempts[0].workerAttemptId,
+			"attempt_timeout",
+		);
+		assert.equal(refreshedTask.usage.attempts[0].unavailable, true);
 		assert.equal(typeof refreshedTask.timing.refreshStatusPollMs, "number");
 		assert.equal(interrupts.length, 1);
 		assert.equal(interrupts[0].runId, "run_timeout");

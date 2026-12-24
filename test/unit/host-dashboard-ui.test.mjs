@@ -2159,7 +2159,7 @@ test("dashboard Chrome: the timeline lays stages and their agents on one time ax
 				document.querySelector('.tl-row[data-row="stage:reviewers"] .tl-cost')
 					.textContent,
 		),
-		"n/a",
+		"No price",
 	);
 	assert.deepEqual(
 		await browser.evaluate(() =>

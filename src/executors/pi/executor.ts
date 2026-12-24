@@ -925,17 +925,17 @@ export function createPiExecutor(rawConfig: JsonValue = null): PiExecutor {
 					runConfig.toolResultBudget === undefined
 						? undefined
 						: await readPiToolResultBudgetReport(runDir);
+				const exitInfo = {
+					...exit,
+					stderr,
+					oversizedLines: splitter.oversized,
+				};
+				const unsent = normalizer.unsentUsage(exitInfo);
+				if (unsent !== undefined) emit(run, unsent);
 				emit(
 					run,
 					withToolResultBudget(
-						piFastTierOutcome(
-							normalizer.finish({
-								...exit,
-								stderr,
-								oversizedLines: splitter.oversized,
-							}),
-							fastState,
-						),
+						piFastTierOutcome(normalizer.finish(exitInfo), fastState),
 						budgetReport,
 					),
 				);
@@ -972,6 +972,7 @@ export function createPiExecutor(rawConfig: JsonValue = null): PiExecutor {
 		const stderr = await readFile(join(runDir, PI_RAW_STDERR), "utf8").catch(
 			() => "",
 		);
+		// No `unsentUsage` here: the raw stream on disk may be cut or lost, which proves no zero.
 		events.push(
 			withToolResultBudget(
 				piFastTierOutcome(

@@ -6,8 +6,14 @@ import type {
 	WorkflowRunStatus,
 	WorkflowRunType,
 	WorkflowTaskRunRecord,
-	WorkflowTaskUsageValues,
 } from "./types.js";
+import {
+	combineUsageSums,
+	taskUsageSum,
+	USAGE_METRIC_KEYS,
+	type UsageMetricKey,
+	type UsageSum,
+} from "./usage-totals.js";
 
 export const WORKFLOW_METRICS_SCHEMA_VERSION = 1;
 export const WORKFLOW_METRICS_PRICING_MODEL_VERSION = "provider-reported-v1";
@@ -30,6 +36,8 @@ export interface WorkflowObservedUsageMetrics {
 	costUsd: WorkflowMetricValue;
 	contributingTaskIds: string[];
 	omittedTaskIds: string[];
+	/** Metrics whose observed sum leaves out an attempt that did not report them. */
+	incompleteMetrics: UsageMetricKey[];
 }
 
 export interface WorkflowUsageMetrics {
@@ -158,7 +166,6 @@ export interface WorkflowRunMetrics {
 	metadata: WorkflowRunMetricsMetadata;
 }
 
-type UsageMetricKey = keyof WorkflowTaskUsageValues;
 type TimingMetricKey =
 	| "launchWaitMs"
 	| "launchDurationMs"
@@ -173,17 +180,6 @@ type TimingMetricKey =
 	| "terminalStderrBytes"
 	| "terminalArtifactMaterializeMs"
 	| "terminalArtifactBundleWriteMs";
-
-const USAGE_METRIC_KEYS: UsageMetricKey[] = [
-	"inputTokens",
-	"outputTokens",
-	"totalTokens",
-	"cachedInputTokens",
-	"cacheCreationInputTokens",
-	"cacheReadInputTokens",
-	"reasoningTokens",
-	"costUsd",
-];
 
 const REQUIRED_USAGE_METRIC_KEYS: UsageMetricKey[] = [
 	"inputTokens",
@@ -256,55 +252,35 @@ function sumMetricValues(values: WorkflowMetricValue[]): {
 	return { value: total, incomplete: false };
 }
 
-function sumObservedMetricValues(
-	values: WorkflowMetricValue[],
-): WorkflowMetricValue {
-	let total = 0;
-	let count = 0;
-	for (const value of values) {
-		if (value === null) continue;
-		total += value;
-		count += 1;
-	}
-	return count > 0 ? total : null;
+function observedMetrics(
+	sum: UsageSum | undefined,
+): Record<UsageMetricKey, WorkflowMetricValue> {
+	return Object.fromEntries(
+		USAGE_METRIC_KEYS.map((key) => [key, sum?.values[key] ?? null]),
+	) as Record<UsageMetricKey, WorkflowMetricValue>;
 }
 
 function observedUsageForTasks(
 	tasks: Array<{ taskId: string; usage: WorkflowUsageMetrics }>,
 ): WorkflowObservedUsageMetrics {
-	const contributingTaskIds = tasks.flatMap(
-		(task) => task.usage.observed.contributingTaskIds,
-	);
-	const omittedTaskIds = tasks.flatMap(
-		(task) => task.usage.observed.omittedTaskIds,
+	const observed = tasks.map((task) => task.usage.observed);
+	const sum = combineUsageSums(
+		observed
+			.filter(
+				(usage) =>
+					usage.contributingTaskIds.length > 0 ||
+					usage.incompleteMetrics.length > 0,
+			)
+			.map((usage) => ({
+				values: usage,
+				incomplete: usage.incompleteMetrics,
+			})),
 	);
 	return {
-		inputTokens: sumObservedMetricValues(
-			tasks.map((task) => task.usage.observed.inputTokens),
-		),
-		outputTokens: sumObservedMetricValues(
-			tasks.map((task) => task.usage.observed.outputTokens),
-		),
-		totalTokens: sumObservedMetricValues(
-			tasks.map((task) => task.usage.observed.totalTokens),
-		),
-		cachedInputTokens: sumObservedMetricValues(
-			tasks.map((task) => task.usage.observed.cachedInputTokens),
-		),
-		cacheCreationInputTokens: sumObservedMetricValues(
-			tasks.map((task) => task.usage.observed.cacheCreationInputTokens),
-		),
-		cacheReadInputTokens: sumObservedMetricValues(
-			tasks.map((task) => task.usage.observed.cacheReadInputTokens),
-		),
-		reasoningTokens: sumObservedMetricValues(
-			tasks.map((task) => task.usage.observed.reasoningTokens),
-		),
-		costUsd: sumObservedMetricValues(
-			tasks.map((task) => task.usage.observed.costUsd),
-		),
-		contributingTaskIds,
-		omittedTaskIds,
+		...observedMetrics(sum),
+		contributingTaskIds: observed.flatMap((usage) => usage.contributingTaskIds),
+		omittedTaskIds: observed.flatMap((usage) => usage.omittedTaskIds),
+		incompleteMetrics: sum.incomplete,
 	};
 }
 
@@ -365,6 +341,7 @@ function zeroProviderUsageMetrics(): WorkflowUsageMetrics {
 			costUsd: null,
 			contributingTaskIds: [],
 			omittedTaskIds: [],
+			incompleteMetrics: [],
 		},
 		attempts: 0,
 		unavailable: false,
@@ -378,19 +355,24 @@ function taskUsageMetrics(task: WorkflowTaskRunRecord): WorkflowUsageMetrics {
 	if (task.kind === "support" && task.usage === undefined)
 		return zeroProviderUsageMetrics();
 	const usage = task.usage;
-	const source = usage?.aggregate ?? usage;
+	const sum = taskUsageSum(task);
+	const observed = observedMetrics(sum);
+	const incompleteMetrics = sum?.incomplete ?? [];
 	const unavailable =
 		usage === undefined ||
 		usage.attempts?.some((attempt) => attempt.unavailable) === true;
 	const metrics = Object.fromEntries(
-		USAGE_METRIC_KEYS.map((key) => [key, metricValue(source, key)]),
+		USAGE_METRIC_KEYS.map((key) => [
+			key,
+			incompleteMetrics.includes(key) ? null : observed[key],
+		]),
 	) as Record<UsageMetricKey, WorkflowMetricValue>;
 	const incomplete =
 		unavailable ||
 		usage?.incomplete === true ||
 		usage?.aggregate?.incomplete === true ||
 		REQUIRED_USAGE_METRIC_KEYS.some((key) => metrics[key] === null);
-	const hasObserved = USAGE_METRIC_KEYS.some((key) => metrics[key] !== null);
+	const hasObserved = USAGE_METRIC_KEYS.some((key) => observed[key] !== null);
 	return {
 		inputTokens: metrics.inputTokens,
 		outputTokens: metrics.outputTokens,
@@ -401,9 +383,10 @@ function taskUsageMetrics(task: WorkflowTaskRunRecord): WorkflowUsageMetrics {
 		reasoningTokens: metrics.reasoningTokens,
 		costUsd: metrics.costUsd,
 		observed: {
-			...metrics,
+			...observed,
 			contributingTaskIds: hasObserved ? [task.taskId] : [],
 			omittedTaskIds: hasObserved ? [] : [task.taskId],
+			incompleteMetrics,
 		},
 		attempts: usageAttempts(task),
 		unavailable,

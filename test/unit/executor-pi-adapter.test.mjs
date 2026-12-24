@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdtemp, readdir, readFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, truncate } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -693,6 +693,48 @@ process.stdout.write(JSON.stringify({ reconcile, events, unknown, cancel }));`;
 	assert.deepEqual(fresh.events, events);
 	assert.equal(fresh.unknown, "UNKNOWN_EXEC_REF");
 	assert.equal(fresh.cancel, "too_late");
+});
+
+test("usage: a start-up error is zero live; a replay never reports zero, also not for a lost raw stream", async () => {
+	const usageOf = (events) => events.filter(({ type }) => type === "usage");
+	const replayed = async (config, attemptKey) => {
+		const { stdout } = await execFileAsync(process.execPath, [
+			"--input-type=module",
+			"-e",
+			`
+const { createExecutor } = await import(${JSON.stringify(PI_MODULE)});
+const executor = createExecutor(${JSON.stringify(config)});
+const { found } = await executor.reconcile(${JSON.stringify(attemptKey)});
+const events = [];
+for await (const event of executor.observe(found)) events.push(event);
+process.stdout.write(JSON.stringify(events));`,
+		]);
+		return usageOf(JSON.parse(stdout));
+	};
+	const refused = await stage(
+		replaySteps(await loadTranscript("fail-config-model-not-found")),
+	);
+	const { req: refusedReq } = request();
+	const [none, ...rest] = usageOf(
+		await drain(refused.executor, await refused.executor.submit(refusedReq)),
+	);
+	assert.deepEqual(rest, []);
+	assert.deepEqual([none.input, none.output, none.cost], [0, 0, 0]);
+	assert.deepEqual(await replayed(refused.config, refusedReq.attemptKey), []);
+
+	const { executor, config } = await stage(await completeSteps());
+	const { req } = request();
+	const live = usageOf(await drain(executor, await executor.submit(req)));
+	assert.ok(live.every(({ cost }) => cost > 0));
+	assert.deepEqual(await replayed(config, req.attemptKey), live);
+	const files = await readdir(config.stateDir, { recursive: true });
+	const raw = files.filter((name) => name.endsWith("pi-stdout.jsonl"));
+	assert.equal(raw.length, 1);
+	const stream = join(config.stateDir, raw[0]);
+	await truncate(stream, 0);
+	assert.deepEqual(await replayed(config, req.attemptKey), []);
+	await rm(stream);
+	assert.deepEqual(await replayed(config, req.attemptKey), []);
 });
 
 test("respond: Pi never asks, so every request id is unknown_request; unknown refs reject", async () => {

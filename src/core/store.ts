@@ -2106,7 +2106,23 @@ function runUsageRollup(run: WorkflowRunRecord): WorkflowRunUsageRollup {
 			: { reasoningTokens: observed.reasoningTokens }),
 		// WP12a: unknown cost is null, never omitted or 0 (no task reported a cost).
 		costUsd: observed.costUsd,
+		...(observed.incompleteMetrics.length > 0 ? { incomplete: true } : {}),
 	};
+}
+
+/**
+ * The roll-up to show. Engines before 2026-12-24 left a task with one unmeasured attempt out of
+ * `run.usage` without a mark, so an unmarked record with such a task is summed again.
+ */
+export function shownRunUsage(
+	run: WorkflowRunRecord,
+): WorkflowRunUsageRollup | undefined {
+	const stored = run.usage;
+	if (!stored || stored.incomplete) return stored;
+	const summed = runUsageRollup(run);
+	return summed.incomplete
+		? { ...summed, capturedAt: stored.capturedAt }
+		: stored;
 }
 
 export async function writeRunRecord(

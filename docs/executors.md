@@ -206,7 +206,10 @@ eviction (`toolResultBudget: none`), the budget is only recorded.
 
 Usage is per assistant request. `cached = cacheRead`, `cacheWrite = cacheWrite`, and `model` comes
 from the assistant message. Cost is Pi's catalog estimate (`source: estimated`); a reported zero
-becomes `null`/`unknown`, since Pi cannot distinguish free from unpriced.
+becomes `null`/`unknown`, since Pi cannot distinguish free from unpriced. An attempt that provably made
+no model request (Pi printed a start-up error before its agent turn, or every turn failed while
+choosing the provider) reports zero tokens at zero cost. Otherwise an attempt without any usage is
+unknown. A request without usage inside an attempt that has other usage is left out without a mark.
 
 ### Fast tier
 

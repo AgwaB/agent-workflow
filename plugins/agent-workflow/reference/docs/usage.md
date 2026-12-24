@@ -1404,7 +1404,12 @@ cache-write (cache-creation) tokens, output tokens (reasoning included), and a t
 of all four. Support helpers make no model call and report nothing (not zeros). Cost is
 reported, estimated or **unknown**: an unknown cost is `null` in the records and `cost unknown` in the
 host text (`cost=unknown` in the detailed run view), never `0` or `$0`; the run roll-up's `costUsd` is `null` when no
-task reported a cost. Codex reports no cost; Pi's is an estimate; Claude's is notional on a
+task reported a cost. When an attempt did not report a value, the task and run totals sum the known
+values and carry `incomplete: true`: the true total may be higher. The host text then says
+`(incomplete)` after the sum and the dashboard puts a `+` after it. This covers a worker that was
+stopped or timed out before the engine read its usage. An attempt that provably made no model request
+(launch refused, or a Pi error before its first request) spent nothing and marks nothing. Codex reports
+no cost; Pi's is an estimate; Claude's is notional on a
 subscription: see [support matrix](#support-matrix). Each attempt also records `peakContextTokens`,
 the largest prompt one model call saw (input + cache-read + cache-write tokens), with `usageEvents`;
 the task aggregate keeps the largest. Pi reports one event per assistant message and Codex the largest
@@ -1600,7 +1605,8 @@ Full adapter limits: [Pi](https://github.com/AgwaB/agent-workflow/blob/main/docs
 | Codex runs show `readOnly`/`contextIsolation` warnings about allow rules/global instructions | Your `~/.codex/rules` has allow rules or a global `~/.codex/AGENTS.md` exists. Review them for a clean run; these are separate from provider blocking rules. |
 | A workflow or agent from `~/.pi/agent/` is missing in `agent-workflow list` / MCP `workflow_agents` | By design: Pi's directories are Pi configuration and are not read. Copy what you want into `$AGENT_WORKFLOW_HOME/workflows/` or `…/agents/` (or the project's `.agent-workflow/`), or pass a spec path. |
 | `input <key> is not declared by this workflow (declared: …)`, `input <key> must be a number` (exit 2) | `--input` / `inputs` names a key the spec does not declare or a value of the wrong type. Use a declared key (MCP `workflow_show {ref: "<workflow>"}` shows `input`) and a value of the default's type. |
-| Usage shows `cost unknown` | The executor reported no cost (Codex always; any task without a cost). Token counts are still recorded; nothing is estimated. |
+| Usage shows `cost unknown (no price reported)`, or the dashboard shows `No price` | The executor reported tokens but no cost (Codex always; a Pi model without a catalog price). Token counts are still recorded; nothing is estimated. |
+| A cost or token total shows `(incomplete)` or `+` | An attempt did not report that value, so the total covers only the known ones. See **Usage** in [run records](#run-records). |
 | The run is `failed` but the report looks fine | A final render declares failure (`support_declared_failed`) when the review could not be completed — deep-review `PARTIAL_REVIEW` without confirmed findings, spec-review `INCONCLUSIVE`; the report says what is missing. Verdicts about the target (`NEEDS_WORK`, `GAPS_FOUND`, impact-review `BLOCKED`, or `UNKNOWN` when the evidence is insufficient) finish the run normally. Read `final-report.md`. |
 | A task failed with `required_reads_missing_exhausted` | The worker did not read every required artifact (or only part of a paged one). MCP `workflow_inspect {runId, failures: true, results: true}` shows which; `resume` retries. |
 | A task is `blocked` with `executor_needs_decision` | After a crash the executor could not prove whether the attempt ran. Nothing retries automatically. Check the CLI's own state, then `resume` (new attempt) or `stop`. |

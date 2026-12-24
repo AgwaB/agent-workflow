@@ -2056,6 +2056,8 @@ export interface WorkflowRunUsageRollup extends WorkflowTaskUsageValues {
 	capturedAt: string;
 	taskCount: number;
 	tasksReporting: number;
+	/** An attempt did not report every value: the sums cover the known ones, the true totals may be higher. */
+	incomplete?: boolean;
 }
 
 export interface WorkflowIndexRecord {

@@ -1,5 +1,5 @@
 import { type WorkerRunStatusSnapshot, loadWorkerApi } from "./runtime-port.js";
-import { USAGE_METRIC_KEYS } from "./task-observability.js";
+import { USAGE_METRIC_KEYS } from "./usage-totals.js";
 import { type WorkflowRunRecord, type WorkflowTaskRunRecord } from "./types.js";
 
 const PARENT_WORKER_CWD_ENV = "AGENT_WORKFLOW_PARENT_WORKER_CWD";
@@ -52,15 +52,16 @@ function terminalChildEventForTaskStatus(
 
 function childEventUsageSummary(
 	task: WorkflowTaskRunRecord,
-): Record<string, number> | undefined {
+): Record<string, number | true> | undefined {
 	const source = task.usage?.aggregate ?? task.usage;
 	if (!source) return undefined;
-	const summary: Record<string, number> = {};
+	const summary: Record<string, number | true> = {};
 	for (const key of USAGE_METRIC_KEYS) {
 		const value = source[key];
 		if (typeof value === "number") summary[key] = value;
 	}
-	return Object.keys(summary).length > 0 ? summary : undefined;
+	if (Object.keys(summary).length === 0) return undefined;
+	return source.incomplete ? { ...summary, incomplete: true } : summary;
 }
 
 export async function recordParentWorkerChildEvent(options: {

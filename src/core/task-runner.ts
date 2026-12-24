@@ -163,6 +163,7 @@ import {
 	recordTaskLaunchTiming,
 	recordTaskTimingTelemetry,
 	recordTaskToolResultBudgetPendingConfiguration,
+	recordUnreadWorkerUsage,
 } from "./task-observability.js";
 import {
 	providerPauseLaunchGate,
@@ -1221,6 +1222,7 @@ function markCancellationFailed(
 
 function markWorkerTaskTimedOut(task: WorkflowTaskRunRecord): void {
 	markTaskTimedOut(task);
+	recordUnreadWorkerUsage(task, getWorkerHandle(task));
 	task.workerHandle = undefined;
 	task.workerTaskId = task.taskId;
 	task.pid = undefined;
