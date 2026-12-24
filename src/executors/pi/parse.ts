@@ -156,6 +156,8 @@ export interface PiExitInfo {
 	/** The engine asked to cancel this attempt. */
 	readonly cancelled: boolean;
 	readonly stderr: string;
+	/** Stdout lines the splitter dropped as oversized (never parsed). */
+	readonly oversizedLines?: number;
 }
 
 export interface PiNormalizerOptions {
@@ -179,6 +181,7 @@ export class PiEventNormalizer {
 	/** Assistant messages after the answer that were not taken as the answer. */
 	followUpTurns = 0;
 	private settledAborted = false;
+	private toolEvents = 0;
 	private readonly streamErrors: string[] = [];
 	parseErrors = 0;
 	piSessionId: string | null = null;
@@ -290,6 +293,7 @@ export class PiEventNormalizer {
 		event: Record<string, unknown>,
 		status: ToolCallEvent["status"],
 	): ToolCallEvent {
+		this.toolEvents += 1;
 		const name =
 			typeof event.toolName === "string" && event.toolName !== ""
 				? event.toolName
@@ -369,7 +373,16 @@ export class PiEventNormalizer {
 		}
 		if (this.lastAssistant === undefined)
 			return failed(
-				"unknown",
+				// Exit 0 with no assistant message. Retryable (transient) only when provably nothing ran:
+				// no tool call, no stream error, no unparsable or dropped line, empty stderr. Any trace
+				// of work keeps it `unknown` (B3: never guess).
+				this.toolEvents === 0 &&
+					this.streamErrors.length === 0 &&
+					this.parseErrors === 0 &&
+					(exit.oversizedLines ?? 0) === 0 &&
+					exit.stderr.trim() === ""
+					? "transient"
+					: "unknown",
 				this.parseErrors > 0
 					? `pi produced no assistant message (${this.parseErrors} unparsable lines)`
 					: "pi produced no assistant message",

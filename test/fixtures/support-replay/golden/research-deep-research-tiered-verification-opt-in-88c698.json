@@ -6204,198 +6204,9 @@
    {
     "schema": "stage-control-v1",
     "id": "claim-007",
-    "status": "partially_supported",
+    "status": "verified",
     "confidence": "high",
-    "verdictDigest": {
-     "0": "M",
-     "1": "D",
-     "2": "N",
-     "3": " ",
-     "4": "B",
-     "5": "r",
-     "6": "o",
-     "7": "w",
-     "8": "s",
-     "9": "e",
-     "10": "r",
-     "11": " ",
-     "12": "C",
-     "13": "o",
-     "14": "m",
-     "15": "p",
-     "16": "a",
-     "17": "t",
-     "18": "i",
-     "19": "b",
-     "20": "i",
-     "21": "l",
-     "22": "i",
-     "23": "t",
-     "24": "y",
-     "25": " ",
-     "26": "D",
-     "27": "a",
-     "28": "t",
-     "29": "a",
-     "30": " ",
-     "31": "r",
-     "32": "e",
-     "33": "c",
-     "34": "o",
-     "35": "r",
-     "36": "d",
-     "37": "s",
-     "38": " ",
-     "39": "F",
-     "40": "i",
-     "41": "r",
-     "42": "e",
-     "43": "f",
-     "44": "o",
-     "45": "x",
-     "46": " ",
-     "47": "s",
-     "48": "u",
-     "49": "p",
-     "50": "p",
-     "51": "o",
-     "52": "r",
-     "53": "t",
-     "54": " ",
-     "55": "f",
-     "56": "o",
-     "57": "r",
-     "58": " ",
-     "59": "A",
-     "60": "b",
-     "61": "o",
-     "62": "r",
-     "63": "t",
-     "64": "S",
-     "65": "i",
-     "66": "g",
-     "67": "n",
-     "68": "a",
-     "69": "l",
-     "70": ".",
-     "71": "a",
-     "72": "n",
-     "73": "y",
-     "74": "(",
-     "75": ")",
-     "76": " ",
-     "77": "b",
-     "78": "e",
-     "79": "g",
-     "80": "i",
-     "81": "n",
-     "82": "n",
-     "83": "i",
-     "84": "n",
-     "85": "g",
-     "86": " ",
-     "87": "i",
-     "88": "n",
-     "89": " ",
-     "90": "v",
-     "91": "e",
-     "92": "r",
-     "93": "s",
-     "94": "i",
-     "95": "o",
-     "96": "n",
-     "97": " ",
-     "98": "1",
-     "99": "2",
-     "100": "4",
-     "101": ",",
-     "102": " ",
-     "103": "a",
-     "104": "n",
-     "105": "d",
-     "106": " ",
-     "107": "F",
-     "108": "i",
-     "109": "r",
-     "110": "e",
-     "111": "f",
-     "112": "o",
-     "113": "x",
-     "114": " ",
-     "115": "1",
-     "116": "2",
-     "117": "4",
-     "118": " ",
-     "119": "r",
-     "120": "e",
-     "121": "l",
-     "122": "e",
-     "123": "a",
-     "124": "s",
-     "125": "e",
-     "126": " ",
-     "127": "n",
-     "128": "o",
-     "129": "t",
-     "130": "e",
-     "131": "s",
-     "132": " ",
-     "133": "e",
-     "134": "x",
-     "135": "p",
-     "136": "l",
-     "137": "i",
-     "138": "c",
-     "139": "i",
-     "140": "t",
-     "141": "l",
-     "142": "y",
-     "143": " ",
-     "144": "a",
-     "145": "n",
-     "146": "n",
-     "147": "o",
-     "148": "u",
-     "149": "n",
-     "150": "c",
-     "151": "e",
-     "152": " ",
-     "153": "t",
-     "154": "h",
-     "155": "e",
-     "156": " ",
-     "157": "f",
-     "158": "e",
-     "159": "a",
-     "160": "t",
-     "161": "u",
-     "162": "r",
-     "163": "e",
-     "164": ".",
-     "status": "partially_supported",
-     "verdict": "partially_supported",
-     "evidenceGate": {
-      "previous": "verified",
-      "verdict": "partially_supported",
-      "reason": "evidence row declared both a local file identity and a remote URL without a known coherent mapping",
-      "reasonCode": "local_file_and_remote_url_conflict",
-      "sourceCompatibility": {
-       "decision": "downgrade",
-       "reasonCode": "local_file_and_remote_url_conflict",
-       "reason": "evidence row declared both a local file identity and a remote URL without a known coherent mapping",
-       "identityMismatch": {
-        "reasonCode": "local_file_and_remote_url_conflict",
-        "localRefs": [
-         "Mozilla/MDN Firefox 124 release notes"
-        ],
-        "remoteUrls": [
-         "https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/124"
-        ],
-        "reason": "evidence row declared both a local file identity and a remote URL without a known coherent mapping"
-       }
-      }
-     }
-    },
+    "verdictDigest": "MDN Browser Compatibility Data records Firefox support for AbortSignal.any() beginning in version 124, and Firefox 124 release notes explicitly announce the feature.",
     "evidence": [
      {
       "source": "MDN Browser Compatibility Data",
@@ -6427,13 +6238,11 @@
     "sourceId": "verify-core-claims.claim-007",
     "sourceUrls": [
      "https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json",
-     "https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/124",
-     "Mozilla/MDN Firefox 124 release notes"
+     "https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/124"
     ],
     "evidenceRefs": [
      "https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json",
-     "https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/124",
-     "Mozilla/MDN Firefox 124 release notes"
+     "https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/124"
     ],
     "claim": "\"firefox\": {\n                \"version_added\": \"124\"\n              }",
     "factSlotIds": [
@@ -6442,29 +6251,7 @@
     "sourceRefs": [
      "research-questions.question-003.fact-003",
      "research-questions.question-003.source-004"
-    ],
-    "verdict": "partially_supported",
-    "evidenceGate": {
-     "previous": "verified",
-     "verdict": "partially_supported",
-     "reason": "evidence row declared both a local file identity and a remote URL without a known coherent mapping",
-     "reasonCode": "local_file_and_remote_url_conflict",
-     "sourceCompatibility": {
-      "decision": "downgrade",
-      "reasonCode": "local_file_and_remote_url_conflict",
-      "reason": "evidence row declared both a local file identity and a remote URL without a known coherent mapping",
-      "identityMismatch": {
-       "reasonCode": "local_file_and_remote_url_conflict",
-       "localRefs": [
-        "Mozilla/MDN Firefox 124 release notes"
-       ],
-       "remoteUrls": [
-        "https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/124"
-       ],
-       "reason": "evidence row declared both a local file identity and a remote URL without a known coherent mapping"
-      }
-     }
-    }
+    ]
    },
    {
     "schema": "stage-control-v1",
@@ -6612,219 +6399,9 @@
     "schema": "stage-control-v1",
     "digest": "Claim verified: MDN BCD records Firefox AbortSignal.timeout() support from version 100, corroborated by Firefox 100 release notes.",
     "id": "claim-011",
-    "status": "partially_supported",
+    "status": "verified",
     "confidence": 0.99,
-    "verdictDigest": {
-     "0": "F",
-     "1": "i",
-     "2": "r",
-     "3": "e",
-     "4": "f",
-     "5": "o",
-     "6": "x",
-     "7": " ",
-     "8": "s",
-     "9": "u",
-     "10": "p",
-     "11": "p",
-     "12": "o",
-     "13": "r",
-     "14": "t",
-     "15": " ",
-     "16": "i",
-     "17": "s",
-     "18": " ",
-     "19": "e",
-     "20": "x",
-     "21": "a",
-     "22": "c",
-     "23": "t",
-     "24": "l",
-     "25": "y",
-     "26": " ",
-     "27": "v",
-     "28": "e",
-     "29": "r",
-     "30": "s",
-     "31": "i",
-     "32": "o",
-     "33": "n",
-     "34": "_",
-     "35": "a",
-     "36": "d",
-     "37": "d",
-     "38": "e",
-     "39": "d",
-     "40": " ",
-     "41": "1",
-     "42": "0",
-     "43": "0",
-     "44": " ",
-     "45": "i",
-     "46": "n",
-     "47": " ",
-     "48": "M",
-     "49": "D",
-     "50": "N",
-     "51": " ",
-     "52": "B",
-     "53": "C",
-     "54": "D",
-     "55": " ",
-     "56": "a",
-     "57": "n",
-     "58": "d",
-     "59": " ",
-     "60": "i",
-     "61": "s",
-     "62": " ",
-     "63": "i",
-     "64": "n",
-     "65": "d",
-     "66": "e",
-     "67": "p",
-     "68": "e",
-     "69": "n",
-     "70": "d",
-     "71": "e",
-     "72": "n",
-     "73": "t",
-     "74": "l",
-     "75": "y",
-     "76": " ",
-     "77": "a",
-     "78": "n",
-     "79": "n",
-     "80": "o",
-     "81": "u",
-     "82": "n",
-     "83": "c",
-     "84": "e",
-     "85": "d",
-     "86": " ",
-     "87": "i",
-     "88": "n",
-     "89": " ",
-     "90": "F",
-     "91": "i",
-     "92": "r",
-     "93": "e",
-     "94": "f",
-     "95": "o",
-     "96": "x",
-     "97": " ",
-     "98": "1",
-     "99": "0",
-     "100": "0",
-     "101": " ",
-     "102": "r",
-     "103": "e",
-     "104": "l",
-     "105": "e",
-     "106": "a",
-     "107": "s",
-     "108": "e",
-     "109": " ",
-     "110": "n",
-     "111": "o",
-     "112": "t",
-     "113": "e",
-     "114": "s",
-     "115": ".",
-     "116": " ",
-     "117": "S",
-     "118": "o",
-     "119": "u",
-     "120": "r",
-     "121": "c",
-     "122": "e",
-     "123": "s",
-     "124": ":",
-     "125": " ",
-     "126": "B",
-     "127": "C",
-     "128": "D",
-     "129": " ",
-     "130": "a",
-     "131": "n",
-     "132": "d",
-     "133": " ",
-     "134": "M",
-     "135": "D",
-     "136": "N",
-     "137": " ",
-     "138": "F",
-     "139": "i",
-     "140": "r",
-     "141": "e",
-     "142": "f",
-     "143": "o",
-     "144": "x",
-     "145": " ",
-     "146": "1",
-     "147": "0",
-     "148": "0",
-     "149": ".",
-     "150": " ",
-     "151": "C",
-     "152": "a",
-     "153": "v",
-     "154": "e",
-     "155": "a",
-     "156": "t",
-     "157": ":",
-     "158": " ",
-     "159": "t",
-     "160": "h",
-     "161": "i",
-     "162": "s",
-     "163": " ",
-     "164": "v",
-     "165": "e",
-     "166": "r",
-     "167": "i",
-     "168": "f",
-     "169": "i",
-     "170": "e",
-     "171": "s",
-     "172": " ",
-     "173": "F",
-     "174": "i",
-     "175": "r",
-     "176": "e",
-     "177": "f",
-     "178": "o",
-     "179": "x",
-     "180": " ",
-     "181": "o",
-     "182": "n",
-     "183": "l",
-     "184": "y",
-     "185": ".",
-     "status": "partially_supported",
-     "verdict": "partially_supported",
-     "evidenceGate": {
-      "previous": "verified",
-      "verdict": "partially_supported",
-      "reason": "evidence row declared both a local file identity and a remote URL without a known coherent mapping",
-      "reasonCode": "local_file_and_remote_url_conflict",
-      "sourceCompatibility": {
-       "decision": "downgrade",
-       "reasonCode": "local_file_and_remote_url_conflict",
-       "reason": "evidence row declared both a local file identity and a remote URL without a known coherent mapping",
-       "identityMismatch": {
-        "reasonCode": "local_file_and_remote_url_conflict",
-        "localRefs": [
-         "Mozilla/MDN Firefox 100 release notes"
-        ],
-        "remoteUrls": [
-         "https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/100"
-        ],
-        "reason": "evidence row declared both a local file identity and a remote URL without a known coherent mapping"
-       }
-      }
-     }
-    },
+    "verdictDigest": "Firefox support is exactly version_added 100 in MDN BCD and is independently announced in Firefox 100 release notes. Sources: BCD and MDN Firefox 100. Caveat: this verifies Firefox only.",
     "evidence": [
      {
       "source": "MDN Browser Compatibility Data",
@@ -6857,13 +6434,11 @@
     "sourceId": "verify-core-claims.claim-011",
     "sourceUrls": [
      "https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json",
-     "https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/100",
-     "Mozilla/MDN Firefox 100 release notes"
+     "https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/100"
     ],
     "evidenceRefs": [
      "https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json",
-     "https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/100",
-     "Mozilla/MDN Firefox 100 release notes"
+     "https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/100"
     ],
     "claim": "Firefox — \"version_added\": \"100\"",
     "factSlotIds": [
@@ -6872,29 +6447,7 @@
     "sourceRefs": [
      "research-questions.question-004.fact-003",
      "research-questions.question-004.source-003"
-    ],
-    "verdict": "partially_supported",
-    "evidenceGate": {
-     "previous": "verified",
-     "verdict": "partially_supported",
-     "reason": "evidence row declared both a local file identity and a remote URL without a known coherent mapping",
-     "reasonCode": "local_file_and_remote_url_conflict",
-     "sourceCompatibility": {
-      "decision": "downgrade",
-      "reasonCode": "local_file_and_remote_url_conflict",
-      "reason": "evidence row declared both a local file identity and a remote URL without a known coherent mapping",
-      "identityMismatch": {
-       "reasonCode": "local_file_and_remote_url_conflict",
-       "localRefs": [
-        "Mozilla/MDN Firefox 100 release notes"
-       ],
-       "remoteUrls": [
-        "https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/100"
-       ],
-       "reason": "evidence row declared both a local file identity and a remote URL without a known coherent mapping"
-      }
-     }
-    }
+    ]
    },
    {
     "schema": "stage-control-v1",
@@ -7478,7 +7031,7 @@
     "factSlotIds": [
      "slot-007"
     ],
-    "status": "partially_supported",
+    "status": "verified",
     "confidence": "high",
     "sourceRefs": [
      "research-questions.question-003.fact-003",
@@ -7486,8 +7039,7 @@
     ],
     "sourceUrls": [
      "https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json",
-     "https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/124",
-     "Mozilla/MDN Firefox 124 release notes"
+     "https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/124"
     ],
     "verifierOwner": {
      "source": "verify-core-claims.claim-007",
@@ -7498,196 +7050,7 @@
      "placeholderSpecId": "verify-core-claims.item",
      "status": "completed"
     },
-    "verdictDigest": {
-     "0": "M",
-     "1": "D",
-     "2": "N",
-     "3": " ",
-     "4": "B",
-     "5": "r",
-     "6": "o",
-     "7": "w",
-     "8": "s",
-     "9": "e",
-     "10": "r",
-     "11": " ",
-     "12": "C",
-     "13": "o",
-     "14": "m",
-     "15": "p",
-     "16": "a",
-     "17": "t",
-     "18": "i",
-     "19": "b",
-     "20": "i",
-     "21": "l",
-     "22": "i",
-     "23": "t",
-     "24": "y",
-     "25": " ",
-     "26": "D",
-     "27": "a",
-     "28": "t",
-     "29": "a",
-     "30": " ",
-     "31": "r",
-     "32": "e",
-     "33": "c",
-     "34": "o",
-     "35": "r",
-     "36": "d",
-     "37": "s",
-     "38": " ",
-     "39": "F",
-     "40": "i",
-     "41": "r",
-     "42": "e",
-     "43": "f",
-     "44": "o",
-     "45": "x",
-     "46": " ",
-     "47": "s",
-     "48": "u",
-     "49": "p",
-     "50": "p",
-     "51": "o",
-     "52": "r",
-     "53": "t",
-     "54": " ",
-     "55": "f",
-     "56": "o",
-     "57": "r",
-     "58": " ",
-     "59": "A",
-     "60": "b",
-     "61": "o",
-     "62": "r",
-     "63": "t",
-     "64": "S",
-     "65": "i",
-     "66": "g",
-     "67": "n",
-     "68": "a",
-     "69": "l",
-     "70": ".",
-     "71": "a",
-     "72": "n",
-     "73": "y",
-     "74": "(",
-     "75": ")",
-     "76": " ",
-     "77": "b",
-     "78": "e",
-     "79": "g",
-     "80": "i",
-     "81": "n",
-     "82": "n",
-     "83": "i",
-     "84": "n",
-     "85": "g",
-     "86": " ",
-     "87": "i",
-     "88": "n",
-     "89": " ",
-     "90": "v",
-     "91": "e",
-     "92": "r",
-     "93": "s",
-     "94": "i",
-     "95": "o",
-     "96": "n",
-     "97": " ",
-     "98": "1",
-     "99": "2",
-     "100": "4",
-     "101": ",",
-     "102": " ",
-     "103": "a",
-     "104": "n",
-     "105": "d",
-     "106": " ",
-     "107": "F",
-     "108": "i",
-     "109": "r",
-     "110": "e",
-     "111": "f",
-     "112": "o",
-     "113": "x",
-     "114": " ",
-     "115": "1",
-     "116": "2",
-     "117": "4",
-     "118": " ",
-     "119": "r",
-     "120": "e",
-     "121": "l",
-     "122": "e",
-     "123": "a",
-     "124": "s",
-     "125": "e",
-     "126": " ",
-     "127": "n",
-     "128": "o",
-     "129": "t",
-     "130": "e",
-     "131": "s",
-     "132": " ",
-     "133": "e",
-     "134": "x",
-     "135": "p",
-     "136": "l",
-     "137": "i",
-     "138": "c",
-     "139": "i",
-     "140": "t",
-     "141": "l",
-     "142": "y",
-     "143": " ",
-     "144": "a",
-     "145": "n",
-     "146": "n",
-     "147": "o",
-     "148": "u",
-     "149": "n",
-     "150": "c",
-     "151": "e",
-     "152": " ",
-     "153": "t",
-     "154": "h",
-     "155": "e",
-     "156": " ",
-     "157": "f",
-     "158": "e",
-     "159": "a",
-     "160": "t",
-     "161": "u",
-     "162": "r",
-     "163": "e",
-     "164": ".",
-     "status": "partially_supported",
-     "verdict": "partially_supported",
-     "evidenceGate": {
-      "previous": "verified",
-      "verdict": "partially_supported",
-      "reason": "evidence row declared both a local file identity and a remote URL without a known coherent mapping",
-      "reasonCode": "local_file_and_remote_url_conflict",
-      "sourceCompatibility": {
-       "decision": "downgrade",
-       "reasonCode": "local_file_and_remote_url_conflict",
-       "reason": "evidence row declared both a local file identity and a remote URL without a known coherent mapping",
-       "identityMismatch": {
-        "reasonCode": "local_file_and_remote_url_conflict",
-        "localRefs": [
-         "Mozilla/MDN Firefox 124 release notes"
-        ],
-        "remoteUrls": [
-         "https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/124"
-        ],
-        "reason": "evidence row declared both a local file identity and a remote URL without a known coherent mapping"
-       }
-      }
-     }
-    },
+    "verdictDigest": "MDN Browser Compatibility Data records Firefox support for AbortSignal.any() beginning in version 124, and Firefox 124 release notes explicitly announce the feature.",
     "correctionOrCounterclaim": null
    },
    {
@@ -7778,7 +7141,7 @@
     "factSlotIds": [
      "slot-011"
     ],
-    "status": "partially_supported",
+    "status": "verified",
     "confidence": 0.99,
     "sourceRefs": [
      "research-questions.question-004.fact-003",
@@ -7786,8 +7149,7 @@
     ],
     "sourceUrls": [
      "https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json",
-     "https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/100",
-     "Mozilla/MDN Firefox 100 release notes"
+     "https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/100"
     ],
     "verifierOwner": {
      "source": "verify-core-claims.claim-011",
@@ -7798,217 +7160,7 @@
      "placeholderSpecId": "verify-core-claims.item",
      "status": "completed"
     },
-    "verdictDigest": {
-     "0": "F",
-     "1": "i",
-     "2": "r",
-     "3": "e",
-     "4": "f",
-     "5": "o",
-     "6": "x",
-     "7": " ",
-     "8": "s",
-     "9": "u",
-     "10": "p",
-     "11": "p",
-     "12": "o",
-     "13": "r",
-     "14": "t",
-     "15": " ",
-     "16": "i",
-     "17": "s",
-     "18": " ",
-     "19": "e",
-     "20": "x",
-     "21": "a",
-     "22": "c",
-     "23": "t",
-     "24": "l",
-     "25": "y",
-     "26": " ",
-     "27": "v",
-     "28": "e",
-     "29": "r",
-     "30": "s",
-     "31": "i",
-     "32": "o",
-     "33": "n",
-     "34": "_",
-     "35": "a",
-     "36": "d",
-     "37": "d",
-     "38": "e",
-     "39": "d",
-     "40": " ",
-     "41": "1",
-     "42": "0",
-     "43": "0",
-     "44": " ",
-     "45": "i",
-     "46": "n",
-     "47": " ",
-     "48": "M",
-     "49": "D",
-     "50": "N",
-     "51": " ",
-     "52": "B",
-     "53": "C",
-     "54": "D",
-     "55": " ",
-     "56": "a",
-     "57": "n",
-     "58": "d",
-     "59": " ",
-     "60": "i",
-     "61": "s",
-     "62": " ",
-     "63": "i",
-     "64": "n",
-     "65": "d",
-     "66": "e",
-     "67": "p",
-     "68": "e",
-     "69": "n",
-     "70": "d",
-     "71": "e",
-     "72": "n",
-     "73": "t",
-     "74": "l",
-     "75": "y",
-     "76": " ",
-     "77": "a",
-     "78": "n",
-     "79": "n",
-     "80": "o",
-     "81": "u",
-     "82": "n",
-     "83": "c",
-     "84": "e",
-     "85": "d",
-     "86": " ",
-     "87": "i",
-     "88": "n",
-     "89": " ",
-     "90": "F",
-     "91": "i",
-     "92": "r",
-     "93": "e",
-     "94": "f",
-     "95": "o",
-     "96": "x",
-     "97": " ",
-     "98": "1",
-     "99": "0",
-     "100": "0",
-     "101": " ",
-     "102": "r",
-     "103": "e",
-     "104": "l",
-     "105": "e",
-     "106": "a",
-     "107": "s",
-     "108": "e",
-     "109": " ",
-     "110": "n",
-     "111": "o",
-     "112": "t",
-     "113": "e",
-     "114": "s",
-     "115": ".",
-     "116": " ",
-     "117": "S",
-     "118": "o",
-     "119": "u",
-     "120": "r",
-     "121": "c",
-     "122": "e",
-     "123": "s",
-     "124": ":",
-     "125": " ",
-     "126": "B",
-     "127": "C",
-     "128": "D",
-     "129": " ",
-     "130": "a",
-     "131": "n",
-     "132": "d",
-     "133": " ",
-     "134": "M",
-     "135": "D",
-     "136": "N",
-     "137": " ",
-     "138": "F",
-     "139": "i",
-     "140": "r",
-     "141": "e",
-     "142": "f",
-     "143": "o",
-     "144": "x",
-     "145": " ",
-     "146": "1",
-     "147": "0",
-     "148": "0",
-     "149": ".",
-     "150": " ",
-     "151": "C",
-     "152": "a",
-     "153": "v",
-     "154": "e",
-     "155": "a",
-     "156": "t",
-     "157": ":",
-     "158": " ",
-     "159": "t",
-     "160": "h",
-     "161": "i",
-     "162": "s",
-     "163": " ",
-     "164": "v",
-     "165": "e",
-     "166": "r",
-     "167": "i",
-     "168": "f",
-     "169": "i",
-     "170": "e",
-     "171": "s",
-     "172": " ",
-     "173": "F",
-     "174": "i",
-     "175": "r",
-     "176": "e",
-     "177": "f",
-     "178": "o",
-     "179": "x",
-     "180": " ",
-     "181": "o",
-     "182": "n",
-     "183": "l",
-     "184": "y",
-     "185": ".",
-     "status": "partially_supported",
-     "verdict": "partially_supported",
-     "evidenceGate": {
-      "previous": "verified",
-      "verdict": "partially_supported",
-      "reason": "evidence row declared both a local file identity and a remote URL without a known coherent mapping",
-      "reasonCode": "local_file_and_remote_url_conflict",
-      "sourceCompatibility": {
-       "decision": "downgrade",
-       "reasonCode": "local_file_and_remote_url_conflict",
-       "reason": "evidence row declared both a local file identity and a remote URL without a known coherent mapping",
-       "identityMismatch": {
-        "reasonCode": "local_file_and_remote_url_conflict",
-        "localRefs": [
-         "Mozilla/MDN Firefox 100 release notes"
-        ],
-        "remoteUrls": [
-         "https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/100"
-        ],
-        "reason": "evidence row declared both a local file identity and a remote URL without a known coherent mapping"
-       }
-      }
-     }
-    },
+    "verdictDigest": "Firefox support is exactly version_added 100 in MDN BCD and is independently announced in Firefox 100 release notes. Sources: BCD and MDN Firefox 100. Caveat: this verifies Firefox only.",
     "correctionOrCounterclaim": ""
    },
    {
@@ -8205,8 +7357,8 @@
   ],
   "gateSummary": {
    "total": 18,
-   "unchanged": 16,
-   "downgraded": 2,
+   "unchanged": 18,
+   "downgraded": 0,
    "identityRejoined": 18,
    "sourceRefsRejoined": 0,
    "sourceRefsBackfilledFromUrls": 0,
@@ -8220,8 +7372,8 @@
    "duplicateStatusConflicts": 0,
    "invalidNormalizedCandidates": 0,
    "refsNoneMultiClaimBatches": 0,
-   "sourceEvidenceCompatibilityFailures": 2,
-   "sourceEvidenceCompatibilityMismatches": 2,
+   "sourceEvidenceCompatibilityFailures": 0,
+   "sourceEvidenceCompatibilityMismatches": 0,
    "verifierOwnerIssues": 0,
    "additionalEvidenceSourceDowngrades": 0,
    "zeroCandidateFloorBlockers": 0,
@@ -8394,49 +7546,13 @@
   ],
   "verifierOwnerIssues": [],
   "batchAdoptionReadiness": {
-   "status": "blocked",
+   "status": "eligible_for_canary",
    "adopted": false,
    "canaryRequired": true,
-   "reason": "Batch adoption is blocked until verifier identity/sourceRef integrity issues are resolved.",
-   "blockers": [
-    {
-     "reason": "source_evidence_compatibility_failures",
-     "count": 2
-    }
-   ]
+   "reason": "Verifier identity/sourceRef integrity is clean; batch adoption still requires a non-holdout canary before use.",
+   "blockers": []
   },
-  "remainingGaps": [
-   {
-    "claimId": "claim-007",
-    "evidenceState": "local_file_and_remote_url_conflict",
-    "reason": "evidence row declared both a local file identity and a remote URL without a known coherent mapping",
-    "sourceUrls": [
-     "https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json",
-     "https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/124",
-     "Mozilla/MDN Firefox 124 release notes"
-    ],
-    "sourceRefs": [
-     "research-questions.question-003.fact-003",
-     "research-questions.question-003.source-004"
-    ],
-    "nextStep": "Fetch or inspect primary source evidence for the exact claim before using it as verified."
-   },
-   {
-    "claimId": "claim-011",
-    "evidenceState": "local_file_and_remote_url_conflict",
-    "reason": "evidence row declared both a local file identity and a remote URL without a known coherent mapping",
-    "sourceUrls": [
-     "https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json",
-     "https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/100",
-     "Mozilla/MDN Firefox 100 release notes"
-    ],
-    "sourceRefs": [
-     "research-questions.question-004.fact-003",
-     "research-questions.question-004.source-003"
-    ],
-    "nextStep": "Fetch or inspect primary source evidence for the exact claim before using it as verified."
-   }
-  ],
+  "remainingGaps": [],
   "sourceRefJoinFailures": [],
   "invalidVerifierRows": [],
   "duplicateVerifierRows": [],
@@ -8448,9 +7564,11 @@
     "claim-003",
     "claim-005",
     "claim-006",
+    "claim-007",
     "claim-008",
     "claim-009",
     "claim-010",
+    "claim-011",
     "claim-012",
     "claim-013",
     "claim-014",
@@ -8461,9 +7579,7 @@
    ],
    "partiallySupported": [
     "claim-002",
-    "claim-004",
-    "claim-007",
-    "claim-011"
+    "claim-004"
    ],
    "unsupported": [],
    "conflicting": [],
@@ -8471,8 +7587,8 @@
    "other": []
   },
   "verdictCounts": {
-   "verified": 14,
-   "partiallySupported": 4,
+   "verified": 16,
+   "partiallySupported": 2,
    "unsupported": 0,
    "conflicting": 0,
    "verificationBlocked": 0,
@@ -8495,7 +7611,7 @@
  },
  "final-audit-packet.main": {
   "schema": "deep-research-final-audit-packet-v1",
-  "digest": "Prepared final-audit packet with 18 audited claim(s), 14 fact slot(s), and 7 gap row(s).",
+  "digest": "Prepared final-audit packet with 18 audited claim(s), 14 fact slot(s), and 5 gap row(s).",
   "packet": {
    "researchMetadataSeed": {
     "depth": "standard",
@@ -8525,16 +7641,16 @@
      ]
     },
     "plannedFactSlots": 14,
-    "filledFactSlots": 8,
-    "partialFactSlots": 6,
+    "filledFactSlots": 10,
+    "partialFactSlots": 4,
     "missingOnlyFactSlots": 0,
     "missingFactSlots": 0,
     "missingFactSlotsIncludesConflicting": true,
     "conflictingFactSlots": 0
    },
    "verdictCounts": {
-    "verified": 14,
-    "partiallySupported": 4,
+    "verified": 16,
+    "partiallySupported": 2,
     "unsupported": 0,
     "conflicting": 0,
     "verificationBlocked": 0,
@@ -8546,9 +7662,11 @@
      "claim-003",
      "claim-005",
      "claim-006",
+     "claim-007",
      "claim-008",
      "claim-009",
      "claim-010",
+     "claim-011",
      "claim-012",
      "claim-013",
      "claim-014",
@@ -8559,9 +7677,7 @@
     ],
     "partiallySupported": [
      "claim-002",
-     "claim-004",
-     "claim-007",
-     "claim-011"
+     "claim-004"
     ],
     "unsupported": [],
     "conflicting": [],
@@ -8669,7 +7785,7 @@
     {
      "slotId": "slot-007",
      "label": "AbortSignal.any() Firefox 지원 버전",
-     "status": "partial",
+     "status": "filled",
      "bestValue": "Firefox 124.",
      "sourceUrls": [
       "https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/124"
@@ -8679,7 +7795,7 @@
      "verificationCandidateIds": [
       "claim-007"
      ],
-     "gapReason": "no audited verified claim (claim-007)",
+     "gapReason": "",
      "parentImpact": "Browser compatibility matrix entry."
     },
     {
@@ -8733,7 +7849,7 @@
     {
      "slotId": "slot-011",
      "label": "AbortSignal.timeout() Firefox 지원 버전",
-     "status": "partial",
+     "status": "filled",
      "bestValue": "Firefox 100.",
      "sourceUrls": [
       "https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/100",
@@ -8744,7 +7860,7 @@
      "verificationCandidateIds": [
       "claim-011"
      ],
-     "gapReason": "no audited verified claim (claim-011)",
+     "gapReason": "",
      "parentImpact": "Browser compatibility matrix entry."
     },
     {
@@ -8803,8 +7919,8 @@
     }
    ],
    "factSlotStatusCounts": {
-    "filled": 8,
-    "partial": 6
+    "filled": 10,
+    "partial": 4
    },
    "coverageGaps": [
     {
@@ -8854,42 +7970,7 @@
      ]
     }
    ],
-   "remainingGaps": [
-    {
-     "id": "gap-remaining-001",
-     "claimId": "claim-007",
-     "evidenceState": "local_file_and_remote_url_conflict",
-     "reason": "evidence row declared both a local file identity and a remote URL without a known coherent mapping",
-     "nextStep": "Fetch or inspect primary source evidence for the exact claim before using it as verified.",
-     "sourceUrls": [
-      "https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json",
-      "https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/124",
-      "Mozilla/MDN Firefox 124 release notes"
-     ],
-     "sourceRefs": [
-      "research-questions.question-003.fact-003",
-      "research-questions.question-003.source-004"
-     ],
-     "relatedFactSlotIds": []
-    },
-    {
-     "id": "gap-remaining-002",
-     "claimId": "claim-011",
-     "evidenceState": "local_file_and_remote_url_conflict",
-     "reason": "evidence row declared both a local file identity and a remote URL without a known coherent mapping",
-     "nextStep": "Fetch or inspect primary source evidence for the exact claim before using it as verified.",
-     "sourceUrls": [
-      "https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json",
-      "https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/100",
-      "Mozilla/MDN Firefox 100 release notes"
-     ],
-     "sourceRefs": [
-      "research-questions.question-004.fact-003",
-      "research-questions.question-004.source-003"
-     ],
-     "relatedFactSlotIds": []
-    }
-   ],
+   "remainingGaps": [],
    "sourceRefJoinFailures": [],
    "contestedSlots": [],
    "claimVerdictLedger": [
@@ -9135,7 +8216,7 @@
     {
      "id": "claim-007",
      "claim": "\"firefox\": {\n                \"version_added\": \"124\"\n              }",
-     "status": "partially_supported",
+     "status": "verified",
      "confidence": "high",
      "factSlotIds": [
       "slot-007"
@@ -9146,8 +8227,7 @@
      ],
      "sourceUrls": [
       "https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json",
-      "https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/124",
-      "Mozilla/MDN Firefox 124 release notes"
+      "https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/124"
      ],
      "verifierOwner": {
       "source": "verify-core-claims.claim-007",
@@ -9158,6 +8238,7 @@
       "placeholderSpecId": "verify-core-claims.item",
       "status": "completed"
      },
+     "support": "MDN Browser Compatibility Data records Firefox support for AbortSignal.any() beginning in version 124, and Firefox 124 release notes explicitly announce the feature.",
      "evidence": [
       {
        "source": "MDN Browser Compatibility Data",
@@ -9291,7 +8372,7 @@
     {
      "id": "claim-011",
      "claim": "Firefox — \"version_added\": \"100\"",
-     "status": "partially_supported",
+     "status": "verified",
      "factSlotIds": [
       "slot-011"
      ],
@@ -9301,8 +8382,7 @@
      ],
      "sourceUrls": [
       "https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json",
-      "https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/100",
-      "Mozilla/MDN Firefox 100 release notes"
+      "https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/100"
      ],
      "verifierOwner": {
       "source": "verify-core-claims.claim-011",
@@ -9313,6 +8393,7 @@
       "placeholderSpecId": "verify-core-claims.item",
       "status": "completed"
      },
+     "support": "Firefox support is exactly version_added 100 in MDN BCD and is independently announced in Firefox 100 release notes. Sources: BCD and MDN Firefox 100. Caveat: this verifies Firefox only.",
      "correctionOrCounterclaim": "",
      "evidence": [
       {
@@ -9611,8 +8692,8 @@
    "verifierIntegrity": {
     "gateSummary": {
      "total": 18,
-     "unchanged": 16,
-     "downgraded": 2,
+     "unchanged": 18,
+     "downgraded": 0,
      "identityRejoined": 18,
      "sourceRefsRejoined": 0,
      "sourceRefsBackfilledFromUrls": 0,
@@ -9626,8 +8707,8 @@
      "duplicateStatusConflicts": 0,
      "invalidNormalizedCandidates": 0,
      "refsNoneMultiClaimBatches": 0,
-     "sourceEvidenceCompatibilityFailures": 2,
-     "sourceEvidenceCompatibilityMismatches": 2,
+     "sourceEvidenceCompatibilityFailures": 0,
+     "sourceEvidenceCompatibilityMismatches": 0,
      "verifierOwnerIssues": 0,
      "additionalEvidenceSourceDowngrades": 0,
      "zeroCandidateFloorBlockers": 0,
@@ -9874,16 +8955,11 @@
     ],
     "verifierOwnerIssues": [],
     "batchAdoptionReadiness": {
-     "status": "blocked",
+     "status": "eligible_for_canary",
      "adopted": false,
      "canaryRequired": true,
-     "reason": "Batch adoption is blocked until verifier identity/sourceRef integrity issues are resolved.",
-     "blockers": [
-      {
-       "reason": "source_evidence_compatibility_failures",
-       "count": 2
-      }
-     ]
+     "reason": "Verifier identity/sourceRef integrity is clean; batch adoption still requires a non-holdout canary before use.",
+     "blockers": []
     }
    },
    "normalizerDiagnostics": {
@@ -10465,9 +9541,11 @@
       "claim-003",
       "claim-005",
       "claim-006",
+      "claim-007",
       "claim-008",
       "claim-009",
       "claim-010",
+      "claim-011",
       "claim-012",
       "claim-013",
       "claim-014",
@@ -10478,9 +9556,7 @@
      ],
      "partiallySupported": [
       "claim-002",
-      "claim-004",
-      "claim-007",
-      "claim-011"
+      "claim-004"
      ],
      "unsupported": [],
      "conflicting": [],
@@ -10641,13 +9717,13 @@
      "verifierOwnerIssues": 0,
      "missingVerifierResults": 0,
      "zeroCandidateFloorBlockers": 0,
-     "batchAdoptionStatus": "blocked"
+     "batchAdoptionStatus": "eligible_for_canary"
     }
    },
    "overflowLedger": {
     "preservedClaimCount": 21,
     "coverageGapCount": 5,
-    "remainingGapCount": 2,
+    "remainingGapCount": 0,
     "omittedVerificationCandidateCount": 0,
     "invalidVerifierRowCount": 0,
     "duplicateVerifierRowCount": 0,
@@ -10693,7 +9769,7 @@
       {
        "field": "remainingGaps",
        "kind": "array",
-       "count": 2
+       "count": 0
       },
       {
        "field": "sourceRefJoinFailures",
@@ -10752,10 +9828,10 @@
       }
      ],
      "pageEntryCounts": [
-      28,
+      27,
       10,
-      10,
-      33,
+      11,
+      31,
       0,
       0,
       0,
@@ -10812,8 +9888,8 @@
           ]
          },
          "plannedFactSlots": 14,
-         "filledFactSlots": 8,
-         "partialFactSlots": 6,
+         "filledFactSlots": 10,
+         "partialFactSlots": 4,
          "missingOnlyFactSlots": 0,
          "missingFactSlots": 0,
          "missingFactSlotsIncludesConflicting": true,
@@ -10823,8 +9899,8 @@
        {
         "field": "verdictCounts",
         "value": {
-         "verified": 14,
-         "partiallySupported": 4,
+         "verified": 16,
+         "partiallySupported": 2,
          "unsupported": 0,
          "conflicting": 0,
          "verificationBlocked": 0,
@@ -10839,9 +9915,11 @@
           "claim-003",
           "claim-005",
           "claim-006",
+          "claim-007",
           "claim-008",
           "claim-009",
           "claim-010",
+          "claim-011",
           "claim-012",
           "claim-013",
           "claim-014",
@@ -10852,9 +9930,7 @@
          ],
          "partiallySupported": [
           "claim-002",
-          "claim-004",
-          "claim-007",
-          "claim-011"
+          "claim-004"
          ],
          "unsupported": [],
          "conflicting": [],
@@ -10989,7 +10065,7 @@
         "value": {
          "slotId": "slot-007",
          "label": "AbortSignal.any() Firefox 지원 버전",
-         "status": "partial",
+         "status": "filled",
          "bestValue": "Firefox 124.",
          "sourceUrls": [
           "https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/124"
@@ -10999,7 +10075,7 @@
          "verificationCandidateIds": [
           "claim-007"
          ],
-         "gapReason": "no audited verified claim (claim-007)",
+         "gapReason": "",
          "parentImpact": "Browser compatibility matrix entry."
         }
        },
@@ -11069,7 +10145,7 @@
         "value": {
          "slotId": "slot-011",
          "label": "AbortSignal.timeout() Firefox 지원 버전",
-         "status": "partial",
+         "status": "filled",
          "bestValue": "Firefox 100.",
          "sourceUrls": [
           "https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/100",
@@ -11080,7 +10156,7 @@
          "verificationCandidateIds": [
           "claim-011"
          ],
-         "gapReason": "no audited verified claim (claim-011)",
+         "gapReason": "",
          "parentImpact": "Browser compatibility matrix entry."
         }
        },
@@ -11153,8 +10229,8 @@
        {
         "field": "factSlotStatusCounts",
         "value": {
-         "filled": 8,
-         "partial": 6
+         "filled": 10,
+         "partial": 4
         }
        },
        {
@@ -11221,48 +10297,6 @@
          "relatedFactSlotIds": [
           "slot-014"
          ]
-        }
-       },
-       {
-        "field": "remainingGaps",
-        "index": 0,
-        "value": {
-         "id": "gap-remaining-001",
-         "claimId": "claim-007",
-         "evidenceState": "local_file_and_remote_url_conflict",
-         "reason": "evidence row declared both a local file identity and a remote URL without a known coherent mapping",
-         "nextStep": "Fetch or inspect primary source evidence for the exact claim before using it as verified.",
-         "sourceUrls": [
-          "https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json",
-          "https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/124",
-          "Mozilla/MDN Firefox 124 release notes"
-         ],
-         "sourceRefs": [
-          "research-questions.question-003.fact-003",
-          "research-questions.question-003.source-004"
-         ],
-         "relatedFactSlotIds": []
-        }
-       },
-       {
-        "field": "remainingGaps",
-        "index": 1,
-        "value": {
-         "id": "gap-remaining-002",
-         "claimId": "claim-011",
-         "evidenceState": "local_file_and_remote_url_conflict",
-         "reason": "evidence row declared both a local file identity and a remote URL without a known coherent mapping",
-         "nextStep": "Fetch or inspect primary source evidence for the exact claim before using it as verified.",
-         "sourceUrls": [
-          "https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json",
-          "https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/100",
-          "Mozilla/MDN Firefox 100 release notes"
-         ],
-         "sourceRefs": [
-          "research-questions.question-004.fact-003",
-          "research-questions.question-004.source-003"
-         ],
-         "relatedFactSlotIds": []
         }
        },
        {
@@ -11395,12 +10429,7 @@
           }
          ]
         }
-       }
-      ]
-     },
-     {
-      "index": 1,
-      "entries": [
+       },
        {
         "field": "claimVerdictLedger",
         "index": 3,
@@ -11446,7 +10475,12 @@
           }
          ]
         }
-       },
+       }
+      ]
+     },
+     {
+      "index": 1,
+      "entries": [
        {
         "field": "claimVerdictLedger",
         "index": 4,
@@ -11539,7 +10573,7 @@
         "value": {
          "id": "claim-007",
          "claim": "\"firefox\": {\n                \"version_added\": \"124\"\n              }",
-         "status": "partially_supported",
+         "status": "verified",
          "confidence": "high",
          "factSlotIds": [
           "slot-007"
@@ -11550,8 +10584,7 @@
          ],
          "sourceUrls": [
           "https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json",
-          "https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/124",
-          "Mozilla/MDN Firefox 124 release notes"
+          "https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/124"
          ],
          "verifierOwner": {
           "source": "verify-core-claims.claim-007",
@@ -11562,6 +10595,7 @@
           "placeholderSpecId": "verify-core-claims.item",
           "status": "completed"
          },
+         "support": "MDN Browser Compatibility Data records Firefox support for AbortSignal.any() beginning in version 124, and Firefox 124 release notes explicitly announce the feature.",
          "evidence": [
           {
            "source": "MDN Browser Compatibility Data",
@@ -11711,7 +10745,7 @@
         "value": {
          "id": "claim-011",
          "claim": "Firefox — \"version_added\": \"100\"",
-         "status": "partially_supported",
+         "status": "verified",
          "factSlotIds": [
           "slot-011"
          ],
@@ -11721,8 +10755,7 @@
          ],
          "sourceUrls": [
           "https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json",
-          "https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/100",
-          "Mozilla/MDN Firefox 100 release notes"
+          "https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/100"
          ],
          "verifierOwner": {
           "source": "verify-core-claims.claim-011",
@@ -11733,6 +10766,7 @@
           "placeholderSpecId": "verify-core-claims.item",
           "status": "completed"
          },
+         "support": "Firefox support is exactly version_added 100 in MDN BCD and is independently announced in Firefox 100 release notes. Sources: BCD and MDN Firefox 100. Caveat: this verifies Firefox only.",
          "correctionOrCounterclaim": "",
          "evidence": [
           {
@@ -11839,12 +10873,7 @@
           }
          ]
         }
-       }
-      ]
-     },
-     {
-      "index": 2,
-      "entries": [
+       },
        {
         "field": "claimVerdictLedger",
         "index": 13,
@@ -11883,7 +10912,12 @@
           }
          ]
         }
-       },
+       }
+      ]
+     },
+     {
+      "index": 2,
+      "entries": [
        {
         "field": "claimVerdictLedger",
         "index": 14,
@@ -12066,8 +11100,8 @@
         "value": {
          "gateSummary": {
           "total": 18,
-          "unchanged": 16,
-          "downgraded": 2,
+          "unchanged": 18,
+          "downgraded": 0,
           "identityRejoined": 18,
           "sourceRefsRejoined": 0,
           "sourceRefsBackfilledFromUrls": 0,
@@ -12081,8 +11115,8 @@
           "duplicateStatusConflicts": 0,
           "invalidNormalizedCandidates": 0,
           "refsNoneMultiClaimBatches": 0,
-          "sourceEvidenceCompatibilityFailures": 2,
-          "sourceEvidenceCompatibilityMismatches": 2,
+          "sourceEvidenceCompatibilityFailures": 0,
+          "sourceEvidenceCompatibilityMismatches": 0,
           "verifierOwnerIssues": 0,
           "additionalEvidenceSourceDowngrades": 0,
           "zeroCandidateFloorBlockers": 0,
@@ -12329,16 +11363,11 @@
          ],
          "verifierOwnerIssues": [],
          "batchAdoptionReadiness": {
-          "status": "blocked",
+          "status": "eligible_for_canary",
           "adopted": false,
           "canaryRequired": true,
-          "reason": "Batch adoption is blocked until verifier identity/sourceRef integrity issues are resolved.",
-          "blockers": [
-           {
-            "reason": "source_evidence_compatibility_failures",
-            "count": 2
-           }
-          ]
+          "reason": "Verifier identity/sourceRef integrity is clean; batch adoption still requires a non-holdout canary before use.",
+          "blockers": []
          }
         }
        },
@@ -12473,12 +11502,7 @@
          ],
          "whyItMatters": "The stability conclusion remains bounded by the available documentation."
         }
-       }
-      ]
-     },
-     {
-      "index": 3,
-      "entries": [
+       },
        {
         "field": "preservedClaims",
         "index": 3,
@@ -12514,7 +11538,12 @@
          ],
          "whyItMatters": "Keeps browser and Node.js timing semantics distinct."
         }
-       },
+       }
+      ]
+     },
+     {
+      "index": 3,
+      "entries": [
        {
         "field": "preservedClaims",
         "index": 5,
@@ -13060,9 +12089,11 @@
            "claim-003",
            "claim-005",
            "claim-006",
+           "claim-007",
            "claim-008",
            "claim-009",
            "claim-010",
+           "claim-011",
            "claim-012",
            "claim-013",
            "claim-014",
@@ -13073,9 +12104,7 @@
           ],
           "partiallySupported": [
            "claim-002",
-           "claim-004",
-           "claim-007",
-           "claim-011"
+           "claim-004"
           ],
           "unsupported": [],
           "conflicting": [],
@@ -13236,7 +12265,7 @@
           "verifierOwnerIssues": 0,
           "missingVerifierResults": 0,
           "zeroCandidateFloorBlockers": 0,
-          "batchAdoptionStatus": "blocked"
+          "batchAdoptionStatus": "eligible_for_canary"
          }
         }
        },
@@ -13245,7 +12274,7 @@
         "value": {
          "preservedClaimCount": 21,
          "coverageGapCount": 5,
-         "remainingGapCount": 2,
+         "remainingGapCount": 0,
          "omittedVerificationCandidateCount": 0,
          "invalidVerifierRowCount": 0,
          "duplicateVerifierRowCount": 0,
@@ -13344,11 +12373,11 @@
   "digest": "AbortSignal.any()와 AbortSignal.timeout()은 주요 런타임에서 사용할 수 있지만 환경별 기준이 다르다. Node.js any는 v20.3.0/v18.17.0, timeout은 v17.3.0/v16.14.0부터 문서화되어 있다. any는 Chrome·Edge 116과 Safari 17.4에서 확인되었고, timeout은 Chrome 전체 지원 124와 Safari 16에서 확인되었다. Firefox 기준과 Edge timeout 124는 추가 확인이 필요하다. any는 먼저 관찰한 abort reason을 보존하고…",
   "status": "passed",
   "renderMode": "evidence-backed-report",
-  "completionSummaryMarkdown": "## 결론\n\nAbortSignal.any()와 AbortSignal.timeout()은 주요 런타임에서 사용할 수 있지만 환경별 기준이 다르다.\n\nNode.js any는 v20.3.0/v18.17.0, timeout은 v17.3.0/v16.14.0부터 문서화되어 있다. any는 Chrome·Edge 116과 Safari 17.4에서 확인되었고, timeout은 Chrome 전체 지원 124와 Safari 16에서 확인되었다.\n\nFirefox 기준과 Edge timeout 124는 추가 확인이 필요하다. any는 먼저 관찰한 abort reason을 보존하고 입력 신호를 취소하지 않으며, 브라우저 timeout은 active time·TimeoutError·무취소 API semantics를 따르므로 Node.js와 구분해야 한다.\n\n## 주요 권고\n\n- Node.js 배포 기준은 any를 18.17\\+/20.3\\+, timeout을 16.14\\+/17.3\\+로 설정하되 메서드별 안정화 이력은 별도로 확인한다. (일부 근거만 확인됨)\n- 브라우저 any의 기준은 Chrome·Edge 116 및 Safari 17.4로 삼고 Firefox 124는 잠정값으로 취급한다. (일부 근거만 확인됨)\n- timeout은 Chrome 124 이상과 Safari 16을 확인된 기준으로 사용하고, Edge 124와 Firefox 100은 독립 확인 전까지 feature detection 또는 fallback을 적용한다. (일부 근거만 확인됨)\n- abort reason 전달과 신호 비연쇄성을 전제로 설계하고, 브라우저 timeout semantics를 Node.js에 그대로 적용하지 않는다. (제안)\n\n## 알아둘 한계\n\n- Stable이라는 문구만으로 메서드별 안정화 시점을 확정할 수 없으므로 버전 기준과 안정성 기준을 분리해 관리해야 한다.\n- Firefox 기준은 검증된 호환성 약속이 아니므로 최소 브라우저 버전으로 확정하기 전에 직접 확인해야 한다.\n- Edge timeout을 하드 baseline으로 삼기 전에 독립적인 Edge 확인이 필요하다.\n- 브라우저에서 관찰한 timeout 수명이나 프로세스 동작이 Node.js에서도 같다고 가정하지 말고 런타임별 테스트를 수행해야 한다.\n\n출처 검증: 엔진이 웹 인용 29개 중 23개를 출처 본문에서 찾았습니다(자세한 내용은 근거 감사 참고). 가져온 본문에서 인용을 찾지 못한 주장은 확인됨으로 표시하지 않습니다. 인용이 주장을 뒷받침하는지는 검증 모델이 판단합니다.",
-  "executiveMarkdown": "# 조사 보고서\n\n주장 18개 중 14개 확인, 4개 일부 확인 · 인용 29개 중 23개 원문 일치 · 출처 8곳\n\n## 결론\n\nAbortSignal.any()와 AbortSignal.timeout()은 주요 런타임에서 사용할 수 있지만 환경별 기준이 다르다.\n\nNode.js any는 v20.3.0/v18.17.0, timeout은 v17.3.0/v16.14.0부터 문서화되어 있다. any는 Chrome·Edge 116과 Safari 17.4에서 확인되었고, timeout은 Chrome 전체 지원 124와 Safari 16에서 확인되었다.\n\nFirefox 기준과 Edge timeout 124는 추가 확인이 필요하다. any는 먼저 관찰한 abort reason을 보존하고 입력 신호를 취소하지 않으며, 브라우저 timeout은 active time·TimeoutError·무취소 API semantics를 따르므로 Node.js와 구분해야 한다.\n\n## 할 일\n\n1. **일부 확인** Firefox any/timeout 및 Edge timeout 버전을 별도 검증 항목으로 남기고 확인 전 fallback을 적용한다.\n   <details>\n   <summary>관련 권고와 출처</summary>\n\n   출처: [raw.githubusercontent.com](<https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/124>), [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/100>); Mozilla/MDN Firefox 124 release notes, Mozilla/MDN Firefox 100 release notes\n\n   - **일부 확인** 브라우저 any의 기준은 Chrome·Edge 116 및 Safari 17.4로 삼고 Firefox 124는 잠정값으로 취급한다. (출처: [raw.githubusercontent.com](<https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json>), [caniuse.com](<https://caniuse.com/wf-abortsignal-any>), [webkit.org](<https://webkit.org/blog/15063/webkit-features-in-safari-17-4/>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/124>); Mozilla/MDN Firefox 124 release notes)\n   - **일부 확인** timeout은 Chrome 124 이상과 Safari 16을 확인된 기준으로 사용하고, Edge 124와 Firefox 100은 독립 확인 전까지 feature detection 또는 fallback을 적용한다. (출처: [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>), [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json.>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/100>); Mozilla/MDN Firefox 100 release notes)\n\n   </details>\n2. **제안** Node.js에서 timeout 지연, active-time mapping, timer lifecycle과 process-exit 동작을 직접 테스트한다.\n   <details>\n   <summary>자세히 보기</summary>\n\n   출처: [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/timeout_static>)\n\n   </details>\n3. **일부 확인** Node.js 메서드별 안정화 전환 버전이 필요하면 별도의 공식 이력 자료를 확보한다.\n   <details>\n   <summary>관련 권고와 출처</summary>\n\n   출처: [nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>)\n\n   - **일부 확인** Node.js 배포 기준은 any를 18.17\\+/20.3\\+, timeout을 16.14\\+/17.3\\+로 설정하되 메서드별 안정화 이력은 별도로 확인한다. (출처: [nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>), [raw.githubusercontent.com](<https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V17.md>))\n\n   </details>\n4. **제안** 이미 중단된 입력, 이후 abort reason 전달, returned signal의 비연쇄성을 회귀 테스트에 포함한다.\n   <details>\n   <summary>관련 권고와 출처</summary>\n\n   출처: [dom.spec.whatwg.org](<https://dom.spec.whatwg.org/>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/any_static>)\n\n   - **제안** abort reason 전달과 신호 비연쇄성을 전제로 설계하고, 브라우저 timeout semantics를 Node.js에 그대로 적용하지 않는다. (출처: [dom.spec.whatwg.org](<https://dom.spec.whatwg.org/>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/any_static>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/timeout_static>))\n\n   </details>\n\n## 알아둘 한계\n\n- Stable이라는 문구만으로 메서드별 안정화 시점을 확정할 수 없으므로 버전 기준과 안정성 기준을 분리해 관리해야 한다.\n- Firefox 기준은 검증된 호환성 약속이 아니므로 최소 브라우저 버전으로 확정하기 전에 직접 확인해야 한다.\n- Edge timeout을 하드 baseline으로 삼기 전에 독립적인 Edge 확인이 필요하다.\n- 브라우저에서 관찰한 timeout 수명이나 프로세스 동작이 Node.js에서도 같다고 가정하지 말고 런타임별 테스트를 수행해야 한다.\n\n## 근거가 된 발견\n\n### **확인됨** Added in: v20.3.0, v18.17.0\n\n<details>\n<summary>근거 보기</summary>\n\n- \"Added in: v20.3.0, v18.17.0\" — Node.js Global objects documentation\n\nNode.js 공식 문서가 AbortSignal.any()의 추가 버전을 v20.3.0 및 v18.17.0으로 명시한다. sourceUrls: https&#58;//nodejs.org/download/release/latest-v24.x/docs/api/globals.html caveat: 별도의 안정화 전환 버전은 명시하지 않는다.\n\n출처: [nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>); Node.js Global objects documentation\n\n</details>\n\n### **확인됨** Added in: v17.3.0, v16.14.0\n\n<details>\n<summary>근거 보기</summary>\n\n- \"Added in: v17.3.0, v16.14.0\" — Node.js v24 API documentation\n- \"\\*\\*(SEMVER-MINOR)\\*\\* \\*\\*lib\\*\\*: add AbortSignal.timeout\" — Node.js v17 CHANGELOG\n\n출처: [nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>), [raw.githubusercontent.com](<https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V17.md>); Node.js v24 API documentation, Node.js v17 CHANGELOG\n\n</details>\n\n### **확인됨** \"chrome\": \\{ \"version\\_added\": \"116\" \\}\n\n<details>\n<summary>근거 보기</summary>\n\n- \"\\\\\"chrome\\\\\": \\{\\\\n                \\\\\"version\\_added\\\\\": \\\\\"116\\\\\"\\\\n              \\}\" — MDN Browser Compatibility Data\n\nVerified: MDN Browser Compatibility Data lists AbortSignal.any() Chrome version\\_added as 116. Source: https&#58;//raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json\n\n출처: [raw.githubusercontent.com](<https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json>); MDN Browser Compatibility Data\n\n</details>\n\n### **확인됨** \"edge\": \"mirror\"\n\n<details>\n<summary>근거 보기</summary>\n\n- \"\\\\\"edge\\\\\": \\\\\"mirror\\\\\",\" — MDN Browser Compatibility Data\n- \"\\#\\#\\#\\# Edge\\\\n\\\\n  1. ❌ 12 - 115: Not supported\\\\n  2. ✅ 116 - 154: Supported\" — Can I use\n\nVerified: MDN BCD records Edge as a Chromium mirror for AbortSignal.any(), while Can I Use specifies Edge 116–154 as supported.\n\n신뢰도: 높음\n\n출처: [raw.githubusercontent.com](<https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json>), [caniuse.com](<https://caniuse.com/wf-abortsignal-any>); MDN Browser Compatibility Data, Can I use\n\n</details>\n\n### **확인됨** \"safari\": \\{ \"version\\_added\": \"17.4\" \\}\n\n<details>\n<summary>근거 보기</summary>\n\n- \"\\\\\"safari\\\\\": \\{\\\\n                \\\\\"version\\_added\\\\\": \\\\\"17.4\\\\\"\\\\n              \\}\" — MDN Browser Compatibility Data\n- \"Lastly, WebKit for Safari 17.4 adds support for the 【92†\\`AbortSignal.any()\\`†developer.mozilla.org】\" — WebKit\n\nSafari 17.4의 AbortSignal.any() 지원이 MDN BCD의 정확한 version\\_added 값과 WebKit 공식 릴리스 문서로 직접 확인된다.\n\n출처: [raw.githubusercontent.com](<https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json>), [webkit.org](<https://webkit.org/blog/15063/webkit-features-in-safari-17-4/>); MDN Browser Compatibility Data, WebKit\n\n</details>\n\n### **확인됨** Chrome — \"version\\_added\": \"124\"\n\n<details>\n<summary>근거 보기</summary>\n\n- \"\\\\\"chrome\\\\\": \\[\\\\n\\{\\\\n\\\\\"version\\_added\\\\\": \\\\\"124\\\\\"\\\\n\\},\\\\n\\{\\\\n\\\\\"version\\_added\\\\\": \\\\\"103\\\\\",\\\\n\\\\\"version\\_removed\\\\\": \\\\\"124\\\\\",\\\\n\\\\\"partial\\_implementation\\\\\": true,\\\\n\\\\\"notes\\\\\": \\\\\"Always aborts with an \\`AbortError\\` on timeout, not a \\`TimeoutError\\`.\\\\\"\\\\n\\}\\\\n\\]\" — MDN Browser Compatibility Data\n\nMDN BCD는 Chrome의 AbortSignal.timeout()을 124부터 지원하고, 103–123은 AbortError를 사용하는 부분 구현으로 기록한다. Source: https&#58;//chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json\n\n출처: [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>); MDN Browser Compatibility Data\n\n</details>\n\n### **확인됨** Safari — \"version\\_added\": \"16\"\n\n<details>\n<summary>근거 보기</summary>\n\n- \"\\\\\"safari\\\\\": \\{\\\\n  \\\\\"version\\_added\\\\\": \\\\\"16\\\\\"\\\\n\\},\" — MDN Browser Compatibility Data\n\nThe cited MDN Browser Compatibility Data entry for timeout\\_static lists Safari version\\_added as 16. Source: https&#58;//chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json. Caveat: this verifies timeout(), not any().\n\n신뢰도: 높음\n\n출처: [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json.>), [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>); MDN Browser Compatibility Data\n\n</details>\n\n### **확인됨** AbortSignal.any() — For each signal of signals: if signal is aborted, then set resultSignal’s abort reason to signal’s abort reason and return resultSignal.\n\n<details>\n<summary>근거 보기</summary>\n\n- \"For each signal of signals: if signal is aborted, then set resultSignal’s abort reason to signal’s abort reason and return resultSignal.\" — WHATWG DOM Standard\n- \"The returned AbortSignal's reason will be already set to the reason of the first abort signal that was already aborted.\" — MDN\n\nThe normative algorithm exactly supports reason propagation and early return; MDN independently confirms that the first already-aborted input determines the returned signal’s reason.\n\n출처: [dom.spec.whatwg.org](<https://dom.spec.whatwg.org/>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/any_static>); WHATWG DOM Standard, MDN\n\n</details>\n\n### **확인됨** MDN says aborting any()’s returned signal does not abort inputs or cancel their timeouts.\n\n<details>\n<summary>근거 보기</summary>\n\n- \"Aborting the returned signal does not abort the other input signals or cancel their timeouts.\" — MDN\n\nMDN directly states that aborting AbortSignal.any()'s returned signal neither aborts input signals nor cancels their timeouts.\n\n출처: [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/any_static>); MDN\n\n</details>\n\n### **확인됨** WHATWG sets timeout()’s abort reason to a TimeoutError DOMException.\n\n<details>\n<summary>근거 보기</summary>\n\n- \"Returns an AbortSignal instance which will be aborted in milliseconds milliseconds. Its abort reason will be set to a “TimeoutError” DOMException.\" — WHATWG DOM Standard\n- \"Queue a global task on the timer task source given global to signal abort given signal and a new “TimeoutError” DOMException.\" — WHATWG DOM Standard\n\nThe WHATWG DOM Standard directly specifies TimeoutError DOMException as timeout()’s abort reason, both descriptively and in the normative algorithm. Source: https&#58;//dom.spec.whatwg.org/\n\n출처: [dom.spec.whatwg.org](<https://dom.spec.whatwg.org/>); WHATWG DOM Standard\n\n</details>\n\n### **확인됨** MDN defines browser timeout() in active time; suspended workers or bfcache can pause it.\n\n<details>\n<summary>근거 보기</summary>\n\n- \"The timeout is based on active rather than elapsed time, and will effectively be paused if the code is running in a suspended worker, or while the document is in a back-forward cache (\\\\\"bfcache\\\\\").\" — MDN\n\nMDN은 AbortSignal.timeout()이 경과 시간이 아닌 active time을 기준으로 하며, suspended worker 또는 bfcache에서 사실상 일시정지된다고 명시한다. 출처: https&#58;//developer.mozilla.org/en-US/docs/Web/API/AbortSignal/timeout\\_static\n\n출처: [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/timeout_static>); MDN\n\n</details>\n\n### **확인됨** MDN advises removing application-added abort listeners when the combined operation finishes.\n\n<details>\n<summary>근거 보기</summary>\n\n- \"If your code adds \\`abort\\` listeners to the combined signal, remove them when the operation finishes, just as you would for any other \\`AbortSignal\\`.\" — MDN\n\nMDN directly supports the lifecycle cleanup advice for listeners added to AbortSignal.any()'s combined signal. Source: https&#58;//developer.mozilla.org/en-US/docs/Web/API/AbortSignal/any\\_static\n\n출처: [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/any_static>); MDN\n\n</details>\n\n## 자세한 근거\n\n<details>\n<summary>근거 강도</summary>\n\n| 항목 | 상태 | 근거 | 중요한 이유 |\n|---|---|---|---|\n| Node.js AbortSignal.any() 안정성 상태 | 일부 | [nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>) | Limits how strongly method-level Stable can be stated. |\n| Node.js AbortSignal.timeout() 안정성 상태 | 일부 | [nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>) | Stability conclusion must remain documentation-scoped. |\n| AbortSignal.any() Firefox 지원 버전 | 일부 | [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/124>) | Browser compatibility matrix entry. |\n| AbortSignal.timeout() Edge 지원 버전 | 일부 | [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>) | Edge threshold needs explicit verification before firm recommendation. |\n| AbortSignal.timeout() Firefox 지원 버전 | 일부 | [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/100>), [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>) | Browser compatibility matrix entry. |\n| AbortSignal.timeout() 알려진 동작 주의점 | 일부 | [dom.spec.whatwg.org](<https://dom.spec.whatwg.org/>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/timeout_static>) | Runtime-specific timeout guidance must distinguish browser and Node.js behavior. |\n| Node.js AbortSignal.any() 최초 지원 버전 | 충분 | [nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>) | Critical Node.js compatibility baseline. |\n| Node.js AbortSignal.timeout() 최초 지원 버전 | 충분 | [nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>), [github.com](<https://github.com/nodejs/node/blob/main/doc/changelogs/CHANGELOG_V17.md>) | Critical Node.js compatibility baseline. |\n| AbortSignal.any() Chrome 지원 버전 | 충분 | [raw.githubusercontent.com](<https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json>) | Browser compatibility matrix entry. |\n| AbortSignal.any() Edge 지원 버전 | 충분 | [caniuse.com](<https://caniuse.com/wf-abortsignal-any>) | Browser compatibility matrix entry. |\n| AbortSignal.any() Safari 지원 버전 | 충분 | [webkit.org](<https://webkit.org/blog/15063/webkit-features-in-safari-17-4/>) | Browser compatibility matrix entry. |\n| AbortSignal.timeout() Chrome 지원 버전 | 충분 | [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>) | Exact support threshold and exception behavior matter. |\n| AbortSignal.timeout() Safari 지원 버전 | 충분 | [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>) | Browser compatibility matrix entry. |\n| AbortSignal.any() 알려진 동작 주의점 | 충분 | [dom.spec.whatwg.org](<https://dom.spec.whatwg.org/>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/any_static>) | Controls reason handling and listener/resource cleanup. |\n\n</details>\n\n<details>\n<summary>검증 공백과 미확인 단서</summary>\n\n<details>\n<summary>검증 공백 (7)</summary>\n\n- evidence row declared both a local file identity and a remote URL without a known coherent mapping ([raw.githubusercontent.com](<https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/124>); Mozilla/MDN Firefox 124 release notes)\n- evidence row declared both a local file identity and a remote URL without a known coherent mapping ([chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/100>); Mozilla/MDN Firefox 100 release notes)\n- Latest docs provide section-level Stable wording but no method-level stability transition record.\n- No method-specific Stability 2 promotion record was retrieved.\n- Edge 124 is inferred through the BCD Chrome mirror; direct Edge wording was not extracted.\n- Direct Chrome and Safari official release documents were not retrieved; BCD remains the primary compatibility evidence.\n- Node.js active-time mapping and internal timer ref/unref behavior remain unverified.\n\n</details>\n\n<details>\n<summary>주의 (5)</summary>\n\n- Node.js 최신 Global objects 문서의 \"Stable\" 표시는 섹션 수준이며 any와 timeout 각각의 안정화 전환 버전은 제시하지 않는다. ([nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>))\n- Firefox 124(any)와 Firefox 100(timeout)은 감사에서 로컬 파일과 원격 URL의 증거 식별자 충돌이 확인되어 partially\\_supported로 남아 있다. ([raw.githubusercontent.com](<https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/124>), [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/100>); Mozilla/MDN Firefox 124 release notes, Mozilla/MDN Firefox 100 release notes)\n- Edge timeout 124는 Chrome 호환성 미러에서 추론되었고 직접적인 Edge 문구가 추출되지 않았다. Chrome·Safari 공식 릴리스 문서의 직접 대조도 남아 있다. ([chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>), [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json.>))\n- WHATWG와 MDN의 브라우저 timeout semantics는 확인되지만 Node.js의 active-time 대응과 내부 timer ref/unref 정책은 해결되지 않았다. ([dom.spec.whatwg.org](<https://dom.spec.whatwg.org/>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/timeout_static>))\n- 감사 인계 상태에서는 연구 질문과 검증 후보의 대응이 완료되었지만 verifier batch adoption은 blocked로 남아 있다.\n\n</details>\n\n<details>\n<summary>미확인 단서 (21)</summary>\n\n- Node.js v20.3.0 release notes were found, but an exact AbortSignal.any() quote was not captured. ([nodejs.org](<https://nodejs.org/en/blog/release/v20.3.0>))\n- The latest Node.js docs do not show a method-specific Stability transition row for AbortSignal.any(). ([nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>); research-questions.evidenceGap-001)\n- No method-specific Stability 2 promotion record was found for AbortSignal.timeout(). ([nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>); research-questions.question-002.gap-001)\n- MDN BCD marks Chrome 103–123 timeout() as partial and notes AbortError instead of TimeoutError. ([chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>))\n- Node.js docs describe timeout() as aborting after delay milliseconds, not browser active-time or bfcache semantics. ([nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>))\n- The exact ref/unref policy of Node.js AbortSignal.timeout()’s internal timer remains unverified. ([nodejs.org](<https://nodejs.org/api/timers.html>), [nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>); research-questions.question-006.gap-001)\n- WHATWG requires abortable promise APIs to reject immediately when given an already-aborted signal. ([dom.spec.whatwg.org](<https://dom.spec.whatwg.org/>))\n- An unreachable timeout signal is not guaranteed to cancel its timeout. ([developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/timeout_static>))\n- Node.js docs list AbortSignal.any() as added in v20.3.0 and v18.17.0. ([nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>))\n- Node.js Global objects documentation displays “Stability: 2 - Stable”. ([nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>))\n- Node.js docs list AbortSignal.timeout() as added in v17.3.0 and v16.14.0. ([nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>), [github.com](<https://github.com/nodejs/node/blob/main/doc/changelogs/CHANGELOG_V17.md>))\n- Node.js Global objects documentation displays “Stability: 2 - Stable”. ([nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>))\n- MDN BCD lists Chrome version\\_added as 116 for AbortSignal.any(). ([raw.githubusercontent.com](<https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json>))\n- The compatibility table lists Edge 116–154 as supported for AbortSignal.any(). ([caniuse.com](<https://caniuse.com/wf-abortsignal-any>))\n- Firefox 124 release notes state that AbortSignal.any() is now supported. ([developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/124>))\n- WebKit states Safari 17.4 adds support for AbortSignal.any(). ([webkit.org](<https://webkit.org/blog/15063/webkit-features-in-safari-17-4/>))\n- MDN BCD lists Chrome version\\_added as 124 for AbortSignal.timeout(). ([chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>))\n- MDN BCD marks Edge’s timeout() entry as a mirror of Chrome compatibility data. ([chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>))\n- MDN BCD lists Firefox version\\_added as 100 for AbortSignal.timeout(). ([chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/100>))\n- MDN BCD lists Safari version\\_added as 16 for AbortSignal.timeout(). ([chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>))\n- WHATWG sets the result signal’s reason to an already-aborted input’s reason and returns it. ([dom.spec.whatwg.org](<https://dom.spec.whatwg.org/>))\n\n</details>\n\n<details>\n<summary>결정 메모 (4)</summary>\n\n- Node.js 도입 버전은 명확하지만 메서드별 안정화 이력은 별도 확인이 필요하다. — 버전 호환성과 안정성 보장을 동일한 근거로 판단할 수 없다. — 도입 버전은 문서화된 기준으로 채택하고 안정성 주장은 제한적으로 표현한다. ([nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>), [raw.githubusercontent.com](<https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V17.md>))\n- AbortSignal.any()의 브라우저 지원은 Chrome·Edge·Safari에서 확인되지만 Firefox 기준은 미확정이다. — Firefox를 포함한 브라우저 baseline 결정에 영향을 준다. — Firefox는 feature detection 또는 fallback을 유지한다. ([raw.githubusercontent.com](<https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json>), [caniuse.com](<https://caniuse.com/wf-abortsignal-any>), [webkit.org](<https://webkit.org/blog/15063/webkit-features-in-safari-17-4/>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/124>); Mozilla/MDN Firefox 124 release notes)\n- AbortSignal.timeout()의 Chrome·Safari 기준은 확인되지만 Edge와 Firefox는 추가 검증이 필요하다. — 브라우저별 timeout 기능 의존성의 출시 기준이 달라진다. — 직접 검증 전까지 Edge와 Firefox를 확정 지원 대상으로 선언하지 않는다. ([chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/100>), [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json.>); Mozilla/MDN Firefox 100 release notes)\n- 감사 패킷의 verifier batch adoption이 blocked 상태다. — 개별 판정과 별개로 자동 인계 완료로 간주할 수 없다. — 최종 배포 전 수동 검토를 거친다.\n\n</details>\n\n</details>\n\n<details>\n<summary>조사 범위와 방법</summary>\n\n- 조사 유형: api\\_reference.\n- 조사 깊이: standard.\n- 조사 질문: 6.\n- 계획한 검증 항목: 14.\n- 보고서 형식: research\\_brief.\n- 조사 범위 충족도: 일부 4, 충분 2.\n- 방법: 질문을 계획하고 출처를 조사한 뒤, 주장을 정리하고 일부를 검증했습니다. 자동 감사 결과를 반영해 보고서를 작성했습니다.\n\n</details>\n\n<details>\n<summary>감사 요약</summary>\n\n- 주장: 확인됨 14, 일부 확인 4, 근거 부족 0, 출처 상충 0, 검증 불가 0.\n- 검증 항목: 전체 14, 충분 8, 일부 6, 누락·상충 0.\n- 조사 질문: 6.\n- 인용 대조(엔진): 전체 29개 중 23개 일치(검증 모델이 가져온 본문 0개, 엔진이 다시 가져온 본문 23개). 미확인 6개와 사유는 [근거 감사](audit.md)에 나옵니다.\n\n출처 검증: 엔진이 웹 인용 29개 중 23개를 출처 본문에서 찾았습니다(자세한 내용은 근거 감사 참고). 가져온 본문에서 인용을 찾지 못한 주장은 확인됨으로 표시하지 않습니다. 인용이 주장을 뒷받침하는지는 검증 모델이 판단합니다.\n\n</details>\n\n<details>\n<summary>출처 목록</summary>\n\n- **nodejs.org**: [nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>), [nodejs.org](<https://nodejs.org/en/blog/release/v20.3.0>), [nodejs.org](<https://nodejs.org/api/timers.html>)\n- **github.com**: [github.com](<https://github.com/nodejs/node/blob/main/doc/changelogs/CHANGELOG_V17.md>)\n- **raw.githubusercontent.com**: [raw.githubusercontent.com](<https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json>), [raw.githubusercontent.com](<https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V17.md>)\n- **caniuse.com**: [caniuse.com](<https://caniuse.com/wf-abortsignal-any>)\n- **developer.mozilla.org**: [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/124>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/100>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/any_static>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/timeout_static>)\n- **webkit.org**: [webkit.org](<https://webkit.org/blog/15063/webkit-features-in-safari-17-4/>)\n- **chromium.googlesource.com**: [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>), [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json.>)\n- **dom.spec.whatwg.org**: [dom.spec.whatwg.org](<https://dom.spec.whatwg.org/>)\n\n</details>\n\n<details>\n<summary>관련 자료</summary>\n\n- [근거 감사](audit.md) — 주장 판정, 검증 항목, 공백, 렌더링 진단.\n- [구조화된 출처 참조](refs.json) — 최종 작업에 사용한 출처 참조 목록.\n- [구조화된 보고서](control.json) — 최종 보고서 데이터와 완료 요약.\n\n</details>",
-  "reportMarkdown": "# 조사 보고서\n\n주장 18개 중 14개 확인, 4개 일부 확인 · 인용 29개 중 23개 원문 일치 · 출처 8곳\n\n## 결론\n\nAbortSignal.any()와 AbortSignal.timeout()은 주요 런타임에서 사용할 수 있지만 환경별 기준이 다르다.\n\nNode.js any는 v20.3.0/v18.17.0, timeout은 v17.3.0/v16.14.0부터 문서화되어 있다. any는 Chrome·Edge 116과 Safari 17.4에서 확인되었고, timeout은 Chrome 전체 지원 124와 Safari 16에서 확인되었다.\n\nFirefox 기준과 Edge timeout 124는 추가 확인이 필요하다. any는 먼저 관찰한 abort reason을 보존하고 입력 신호를 취소하지 않으며, 브라우저 timeout은 active time·TimeoutError·무취소 API semantics를 따르므로 Node.js와 구분해야 한다.\n\n## 할 일\n\n1. **일부 확인** Firefox any/timeout 및 Edge timeout 버전을 별도 검증 항목으로 남기고 확인 전 fallback을 적용한다.\n   <details>\n   <summary>관련 권고와 출처</summary>\n\n   출처: [raw.githubusercontent.com](<https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/124>), [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/100>); Mozilla/MDN Firefox 124 release notes, Mozilla/MDN Firefox 100 release notes\n\n   - **일부 확인** 브라우저 any의 기준은 Chrome·Edge 116 및 Safari 17.4로 삼고 Firefox 124는 잠정값으로 취급한다. (출처: [raw.githubusercontent.com](<https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json>), [caniuse.com](<https://caniuse.com/wf-abortsignal-any>), [webkit.org](<https://webkit.org/blog/15063/webkit-features-in-safari-17-4/>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/124>); Mozilla/MDN Firefox 124 release notes)\n   - **일부 확인** timeout은 Chrome 124 이상과 Safari 16을 확인된 기준으로 사용하고, Edge 124와 Firefox 100은 독립 확인 전까지 feature detection 또는 fallback을 적용한다. (출처: [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>), [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json.>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/100>); Mozilla/MDN Firefox 100 release notes)\n\n   </details>\n2. **제안** Node.js에서 timeout 지연, active-time mapping, timer lifecycle과 process-exit 동작을 직접 테스트한다.\n   <details>\n   <summary>자세히 보기</summary>\n\n   출처: [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/timeout_static>)\n\n   </details>\n3. **일부 확인** Node.js 메서드별 안정화 전환 버전이 필요하면 별도의 공식 이력 자료를 확보한다.\n   <details>\n   <summary>관련 권고와 출처</summary>\n\n   출처: [nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>)\n\n   - **일부 확인** Node.js 배포 기준은 any를 18.17\\+/20.3\\+, timeout을 16.14\\+/17.3\\+로 설정하되 메서드별 안정화 이력은 별도로 확인한다. (출처: [nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>), [raw.githubusercontent.com](<https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V17.md>))\n\n   </details>\n4. **제안** 이미 중단된 입력, 이후 abort reason 전달, returned signal의 비연쇄성을 회귀 테스트에 포함한다.\n   <details>\n   <summary>관련 권고와 출처</summary>\n\n   출처: [dom.spec.whatwg.org](<https://dom.spec.whatwg.org/>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/any_static>)\n\n   - **제안** abort reason 전달과 신호 비연쇄성을 전제로 설계하고, 브라우저 timeout semantics를 Node.js에 그대로 적용하지 않는다. (출처: [dom.spec.whatwg.org](<https://dom.spec.whatwg.org/>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/any_static>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/timeout_static>))\n\n   </details>\n\n## 알아둘 한계\n\n- Stable이라는 문구만으로 메서드별 안정화 시점을 확정할 수 없으므로 버전 기준과 안정성 기준을 분리해 관리해야 한다.\n- Firefox 기준은 검증된 호환성 약속이 아니므로 최소 브라우저 버전으로 확정하기 전에 직접 확인해야 한다.\n- Edge timeout을 하드 baseline으로 삼기 전에 독립적인 Edge 확인이 필요하다.\n- 브라우저에서 관찰한 timeout 수명이나 프로세스 동작이 Node.js에서도 같다고 가정하지 말고 런타임별 테스트를 수행해야 한다.\n\n## 근거가 된 발견\n\n### **확인됨** Added in: v20.3.0, v18.17.0\n\n<details>\n<summary>근거 보기</summary>\n\n- \"Added in: v20.3.0, v18.17.0\" — Node.js Global objects documentation\n\nNode.js 공식 문서가 AbortSignal.any()의 추가 버전을 v20.3.0 및 v18.17.0으로 명시한다. sourceUrls: https&#58;//nodejs.org/download/release/latest-v24.x/docs/api/globals.html caveat: 별도의 안정화 전환 버전은 명시하지 않는다.\n\n출처: [nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>); Node.js Global objects documentation\n\n</details>\n\n### **확인됨** Added in: v17.3.0, v16.14.0\n\n<details>\n<summary>근거 보기</summary>\n\n- \"Added in: v17.3.0, v16.14.0\" — Node.js v24 API documentation\n- \"\\*\\*(SEMVER-MINOR)\\*\\* \\*\\*lib\\*\\*: add AbortSignal.timeout\" — Node.js v17 CHANGELOG\n\n출처: [nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>), [raw.githubusercontent.com](<https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V17.md>); Node.js v24 API documentation, Node.js v17 CHANGELOG\n\n</details>\n\n### **확인됨** \"chrome\": \\{ \"version\\_added\": \"116\" \\}\n\n<details>\n<summary>근거 보기</summary>\n\n- \"\\\\\"chrome\\\\\": \\{\\\\n                \\\\\"version\\_added\\\\\": \\\\\"116\\\\\"\\\\n              \\}\" — MDN Browser Compatibility Data\n\nVerified: MDN Browser Compatibility Data lists AbortSignal.any() Chrome version\\_added as 116. Source: https&#58;//raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json\n\n출처: [raw.githubusercontent.com](<https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json>); MDN Browser Compatibility Data\n\n</details>\n\n### **확인됨** \"edge\": \"mirror\"\n\n<details>\n<summary>근거 보기</summary>\n\n- \"\\\\\"edge\\\\\": \\\\\"mirror\\\\\",\" — MDN Browser Compatibility Data\n- \"\\#\\#\\#\\# Edge\\\\n\\\\n  1. ❌ 12 - 115: Not supported\\\\n  2. ✅ 116 - 154: Supported\" — Can I use\n\nVerified: MDN BCD records Edge as a Chromium mirror for AbortSignal.any(), while Can I Use specifies Edge 116–154 as supported.\n\n신뢰도: 높음\n\n출처: [raw.githubusercontent.com](<https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json>), [caniuse.com](<https://caniuse.com/wf-abortsignal-any>); MDN Browser Compatibility Data, Can I use\n\n</details>\n\n### **확인됨** \"safari\": \\{ \"version\\_added\": \"17.4\" \\}\n\n<details>\n<summary>근거 보기</summary>\n\n- \"\\\\\"safari\\\\\": \\{\\\\n                \\\\\"version\\_added\\\\\": \\\\\"17.4\\\\\"\\\\n              \\}\" — MDN Browser Compatibility Data\n- \"Lastly, WebKit for Safari 17.4 adds support for the 【92†\\`AbortSignal.any()\\`†developer.mozilla.org】\" — WebKit\n\nSafari 17.4의 AbortSignal.any() 지원이 MDN BCD의 정확한 version\\_added 값과 WebKit 공식 릴리스 문서로 직접 확인된다.\n\n출처: [raw.githubusercontent.com](<https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json>), [webkit.org](<https://webkit.org/blog/15063/webkit-features-in-safari-17-4/>); MDN Browser Compatibility Data, WebKit\n\n</details>\n\n### **확인됨** Chrome — \"version\\_added\": \"124\"\n\n<details>\n<summary>근거 보기</summary>\n\n- \"\\\\\"chrome\\\\\": \\[\\\\n\\{\\\\n\\\\\"version\\_added\\\\\": \\\\\"124\\\\\"\\\\n\\},\\\\n\\{\\\\n\\\\\"version\\_added\\\\\": \\\\\"103\\\\\",\\\\n\\\\\"version\\_removed\\\\\": \\\\\"124\\\\\",\\\\n\\\\\"partial\\_implementation\\\\\": true,\\\\n\\\\\"notes\\\\\": \\\\\"Always aborts with an \\`AbortError\\` on timeout, not a \\`TimeoutError\\`.\\\\\"\\\\n\\}\\\\n\\]\" — MDN Browser Compatibility Data\n\nMDN BCD는 Chrome의 AbortSignal.timeout()을 124부터 지원하고, 103–123은 AbortError를 사용하는 부분 구현으로 기록한다. Source: https&#58;//chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json\n\n출처: [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>); MDN Browser Compatibility Data\n\n</details>\n\n### **확인됨** Safari — \"version\\_added\": \"16\"\n\n<details>\n<summary>근거 보기</summary>\n\n- \"\\\\\"safari\\\\\": \\{\\\\n  \\\\\"version\\_added\\\\\": \\\\\"16\\\\\"\\\\n\\},\" — MDN Browser Compatibility Data\n\nThe cited MDN Browser Compatibility Data entry for timeout\\_static lists Safari version\\_added as 16. Source: https&#58;//chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json. Caveat: this verifies timeout(), not any().\n\n신뢰도: 높음\n\n출처: [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json.>), [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>); MDN Browser Compatibility Data\n\n</details>\n\n### **확인됨** AbortSignal.any() — For each signal of signals: if signal is aborted, then set resultSignal’s abort reason to signal’s abort reason and return resultSignal.\n\n<details>\n<summary>근거 보기</summary>\n\n- \"For each signal of signals: if signal is aborted, then set resultSignal’s abort reason to signal’s abort reason and return resultSignal.\" — WHATWG DOM Standard\n- \"The returned AbortSignal's reason will be already set to the reason of the first abort signal that was already aborted.\" — MDN\n\nThe normative algorithm exactly supports reason propagation and early return; MDN independently confirms that the first already-aborted input determines the returned signal’s reason.\n\n출처: [dom.spec.whatwg.org](<https://dom.spec.whatwg.org/>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/any_static>); WHATWG DOM Standard, MDN\n\n</details>\n\n### **확인됨** MDN says aborting any()’s returned signal does not abort inputs or cancel their timeouts.\n\n<details>\n<summary>근거 보기</summary>\n\n- \"Aborting the returned signal does not abort the other input signals or cancel their timeouts.\" — MDN\n\nMDN directly states that aborting AbortSignal.any()'s returned signal neither aborts input signals nor cancels their timeouts.\n\n출처: [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/any_static>); MDN\n\n</details>\n\n### **확인됨** WHATWG sets timeout()’s abort reason to a TimeoutError DOMException.\n\n<details>\n<summary>근거 보기</summary>\n\n- \"Returns an AbortSignal instance which will be aborted in milliseconds milliseconds. Its abort reason will be set to a “TimeoutError” DOMException.\" — WHATWG DOM Standard\n- \"Queue a global task on the timer task source given global to signal abort given signal and a new “TimeoutError” DOMException.\" — WHATWG DOM Standard\n\nThe WHATWG DOM Standard directly specifies TimeoutError DOMException as timeout()’s abort reason, both descriptively and in the normative algorithm. Source: https&#58;//dom.spec.whatwg.org/\n\n출처: [dom.spec.whatwg.org](<https://dom.spec.whatwg.org/>); WHATWG DOM Standard\n\n</details>\n\n### **확인됨** MDN defines browser timeout() in active time; suspended workers or bfcache can pause it.\n\n<details>\n<summary>근거 보기</summary>\n\n- \"The timeout is based on active rather than elapsed time, and will effectively be paused if the code is running in a suspended worker, or while the document is in a back-forward cache (\\\\\"bfcache\\\\\").\" — MDN\n\nMDN은 AbortSignal.timeout()이 경과 시간이 아닌 active time을 기준으로 하며, suspended worker 또는 bfcache에서 사실상 일시정지된다고 명시한다. 출처: https&#58;//developer.mozilla.org/en-US/docs/Web/API/AbortSignal/timeout\\_static\n\n출처: [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/timeout_static>); MDN\n\n</details>\n\n### **확인됨** MDN advises removing application-added abort listeners when the combined operation finishes.\n\n<details>\n<summary>근거 보기</summary>\n\n- \"If your code adds \\`abort\\` listeners to the combined signal, remove them when the operation finishes, just as you would for any other \\`AbortSignal\\`.\" — MDN\n\nMDN directly supports the lifecycle cleanup advice for listeners added to AbortSignal.any()'s combined signal. Source: https&#58;//developer.mozilla.org/en-US/docs/Web/API/AbortSignal/any\\_static\n\n출처: [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/any_static>); MDN\n\n</details>\n\n## 자세한 근거\n\n<details>\n<summary>근거 강도</summary>\n\n| 항목 | 상태 | 근거 | 중요한 이유 |\n|---|---|---|---|\n| Node.js AbortSignal.any() 안정성 상태 | 일부 | [nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>) | Limits how strongly method-level Stable can be stated. |\n| Node.js AbortSignal.timeout() 안정성 상태 | 일부 | [nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>) | Stability conclusion must remain documentation-scoped. |\n| AbortSignal.any() Firefox 지원 버전 | 일부 | [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/124>) | Browser compatibility matrix entry. |\n| AbortSignal.timeout() Edge 지원 버전 | 일부 | [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>) | Edge threshold needs explicit verification before firm recommendation. |\n| AbortSignal.timeout() Firefox 지원 버전 | 일부 | [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/100>), [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>) | Browser compatibility matrix entry. |\n| AbortSignal.timeout() 알려진 동작 주의점 | 일부 | [dom.spec.whatwg.org](<https://dom.spec.whatwg.org/>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/timeout_static>) | Runtime-specific timeout guidance must distinguish browser and Node.js behavior. |\n| Node.js AbortSignal.any() 최초 지원 버전 | 충분 | [nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>) | Critical Node.js compatibility baseline. |\n| Node.js AbortSignal.timeout() 최초 지원 버전 | 충분 | [nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>), [github.com](<https://github.com/nodejs/node/blob/main/doc/changelogs/CHANGELOG_V17.md>) | Critical Node.js compatibility baseline. |\n| AbortSignal.any() Chrome 지원 버전 | 충분 | [raw.githubusercontent.com](<https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json>) | Browser compatibility matrix entry. |\n| AbortSignal.any() Edge 지원 버전 | 충분 | [caniuse.com](<https://caniuse.com/wf-abortsignal-any>) | Browser compatibility matrix entry. |\n| AbortSignal.any() Safari 지원 버전 | 충분 | [webkit.org](<https://webkit.org/blog/15063/webkit-features-in-safari-17-4/>) | Browser compatibility matrix entry. |\n| AbortSignal.timeout() Chrome 지원 버전 | 충분 | [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>) | Exact support threshold and exception behavior matter. |\n| AbortSignal.timeout() Safari 지원 버전 | 충분 | [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>) | Browser compatibility matrix entry. |\n| AbortSignal.any() 알려진 동작 주의점 | 충분 | [dom.spec.whatwg.org](<https://dom.spec.whatwg.org/>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/any_static>) | Controls reason handling and listener/resource cleanup. |\n\n</details>\n\n<details>\n<summary>검증 공백과 미확인 단서</summary>\n\n<details>\n<summary>검증 공백 (7)</summary>\n\n- evidence row declared both a local file identity and a remote URL without a known coherent mapping ([raw.githubusercontent.com](<https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/124>); Mozilla/MDN Firefox 124 release notes)\n- evidence row declared both a local file identity and a remote URL without a known coherent mapping ([chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/100>); Mozilla/MDN Firefox 100 release notes)\n- Latest docs provide section-level Stable wording but no method-level stability transition record.\n- No method-specific Stability 2 promotion record was retrieved.\n- Edge 124 is inferred through the BCD Chrome mirror; direct Edge wording was not extracted.\n- Direct Chrome and Safari official release documents were not retrieved; BCD remains the primary compatibility evidence.\n- Node.js active-time mapping and internal timer ref/unref behavior remain unverified.\n\n</details>\n\n<details>\n<summary>주의 (5)</summary>\n\n- Node.js 최신 Global objects 문서의 \"Stable\" 표시는 섹션 수준이며 any와 timeout 각각의 안정화 전환 버전은 제시하지 않는다. ([nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>))\n- Firefox 124(any)와 Firefox 100(timeout)은 감사에서 로컬 파일과 원격 URL의 증거 식별자 충돌이 확인되어 partially\\_supported로 남아 있다. ([raw.githubusercontent.com](<https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/124>), [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/100>); Mozilla/MDN Firefox 124 release notes, Mozilla/MDN Firefox 100 release notes)\n- Edge timeout 124는 Chrome 호환성 미러에서 추론되었고 직접적인 Edge 문구가 추출되지 않았다. Chrome·Safari 공식 릴리스 문서의 직접 대조도 남아 있다. ([chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>), [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json.>))\n- WHATWG와 MDN의 브라우저 timeout semantics는 확인되지만 Node.js의 active-time 대응과 내부 timer ref/unref 정책은 해결되지 않았다. ([dom.spec.whatwg.org](<https://dom.spec.whatwg.org/>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/timeout_static>))\n- 감사 인계 상태에서는 연구 질문과 검증 후보의 대응이 완료되었지만 verifier batch adoption은 blocked로 남아 있다.\n\n</details>\n\n<details>\n<summary>미확인 단서 (21)</summary>\n\n- Node.js v20.3.0 release notes were found, but an exact AbortSignal.any() quote was not captured. ([nodejs.org](<https://nodejs.org/en/blog/release/v20.3.0>))\n- The latest Node.js docs do not show a method-specific Stability transition row for AbortSignal.any(). ([nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>); research-questions.evidenceGap-001)\n- No method-specific Stability 2 promotion record was found for AbortSignal.timeout(). ([nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>); research-questions.question-002.gap-001)\n- MDN BCD marks Chrome 103–123 timeout() as partial and notes AbortError instead of TimeoutError. ([chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>))\n- Node.js docs describe timeout() as aborting after delay milliseconds, not browser active-time or bfcache semantics. ([nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>))\n- The exact ref/unref policy of Node.js AbortSignal.timeout()’s internal timer remains unverified. ([nodejs.org](<https://nodejs.org/api/timers.html>), [nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>); research-questions.question-006.gap-001)\n- WHATWG requires abortable promise APIs to reject immediately when given an already-aborted signal. ([dom.spec.whatwg.org](<https://dom.spec.whatwg.org/>))\n- An unreachable timeout signal is not guaranteed to cancel its timeout. ([developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/timeout_static>))\n- Node.js docs list AbortSignal.any() as added in v20.3.0 and v18.17.0. ([nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>))\n- Node.js Global objects documentation displays “Stability: 2 - Stable”. ([nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>))\n- Node.js docs list AbortSignal.timeout() as added in v17.3.0 and v16.14.0. ([nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>), [github.com](<https://github.com/nodejs/node/blob/main/doc/changelogs/CHANGELOG_V17.md>))\n- Node.js Global objects documentation displays “Stability: 2 - Stable”. ([nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>))\n- MDN BCD lists Chrome version\\_added as 116 for AbortSignal.any(). ([raw.githubusercontent.com](<https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json>))\n- The compatibility table lists Edge 116–154 as supported for AbortSignal.any(). ([caniuse.com](<https://caniuse.com/wf-abortsignal-any>))\n- Firefox 124 release notes state that AbortSignal.any() is now supported. ([developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/124>))\n- WebKit states Safari 17.4 adds support for AbortSignal.any(). ([webkit.org](<https://webkit.org/blog/15063/webkit-features-in-safari-17-4/>))\n- MDN BCD lists Chrome version\\_added as 124 for AbortSignal.timeout(). ([chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>))\n- MDN BCD marks Edge’s timeout() entry as a mirror of Chrome compatibility data. ([chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>))\n- MDN BCD lists Firefox version\\_added as 100 for AbortSignal.timeout(). ([chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/100>))\n- MDN BCD lists Safari version\\_added as 16 for AbortSignal.timeout(). ([chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>))\n- WHATWG sets the result signal’s reason to an already-aborted input’s reason and returns it. ([dom.spec.whatwg.org](<https://dom.spec.whatwg.org/>))\n\n</details>\n\n<details>\n<summary>결정 메모 (4)</summary>\n\n- Node.js 도입 버전은 명확하지만 메서드별 안정화 이력은 별도 확인이 필요하다. — 버전 호환성과 안정성 보장을 동일한 근거로 판단할 수 없다. — 도입 버전은 문서화된 기준으로 채택하고 안정성 주장은 제한적으로 표현한다. ([nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>), [raw.githubusercontent.com](<https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V17.md>))\n- AbortSignal.any()의 브라우저 지원은 Chrome·Edge·Safari에서 확인되지만 Firefox 기준은 미확정이다. — Firefox를 포함한 브라우저 baseline 결정에 영향을 준다. — Firefox는 feature detection 또는 fallback을 유지한다. ([raw.githubusercontent.com](<https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json>), [caniuse.com](<https://caniuse.com/wf-abortsignal-any>), [webkit.org](<https://webkit.org/blog/15063/webkit-features-in-safari-17-4/>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/124>); Mozilla/MDN Firefox 124 release notes)\n- AbortSignal.timeout()의 Chrome·Safari 기준은 확인되지만 Edge와 Firefox는 추가 검증이 필요하다. — 브라우저별 timeout 기능 의존성의 출시 기준이 달라진다. — 직접 검증 전까지 Edge와 Firefox를 확정 지원 대상으로 선언하지 않는다. ([chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/100>), [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json.>); Mozilla/MDN Firefox 100 release notes)\n- 감사 패킷의 verifier batch adoption이 blocked 상태다. — 개별 판정과 별개로 자동 인계 완료로 간주할 수 없다. — 최종 배포 전 수동 검토를 거친다.\n\n</details>\n\n</details>\n\n<details>\n<summary>조사 범위와 방법</summary>\n\n- 조사 유형: api\\_reference.\n- 조사 깊이: standard.\n- 조사 질문: 6.\n- 계획한 검증 항목: 14.\n- 보고서 형식: research\\_brief.\n- 조사 범위 충족도: 일부 4, 충분 2.\n- 방법: 질문을 계획하고 출처를 조사한 뒤, 주장을 정리하고 일부를 검증했습니다. 자동 감사 결과를 반영해 보고서를 작성했습니다.\n\n</details>\n\n<details>\n<summary>감사 요약</summary>\n\n- 주장: 확인됨 14, 일부 확인 4, 근거 부족 0, 출처 상충 0, 검증 불가 0.\n- 검증 항목: 전체 14, 충분 8, 일부 6, 누락·상충 0.\n- 조사 질문: 6.\n- 인용 대조(엔진): 전체 29개 중 23개 일치(검증 모델이 가져온 본문 0개, 엔진이 다시 가져온 본문 23개). 미확인 6개와 사유는 [근거 감사](audit.md)에 나옵니다.\n\n출처 검증: 엔진이 웹 인용 29개 중 23개를 출처 본문에서 찾았습니다(자세한 내용은 근거 감사 참고). 가져온 본문에서 인용을 찾지 못한 주장은 확인됨으로 표시하지 않습니다. 인용이 주장을 뒷받침하는지는 검증 모델이 판단합니다.\n\n</details>\n\n<details>\n<summary>출처 목록</summary>\n\n- **nodejs.org**: [nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>), [nodejs.org](<https://nodejs.org/en/blog/release/v20.3.0>), [nodejs.org](<https://nodejs.org/api/timers.html>)\n- **github.com**: [github.com](<https://github.com/nodejs/node/blob/main/doc/changelogs/CHANGELOG_V17.md>)\n- **raw.githubusercontent.com**: [raw.githubusercontent.com](<https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json>), [raw.githubusercontent.com](<https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V17.md>)\n- **caniuse.com**: [caniuse.com](<https://caniuse.com/wf-abortsignal-any>)\n- **developer.mozilla.org**: [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/124>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/100>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/any_static>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/timeout_static>)\n- **webkit.org**: [webkit.org](<https://webkit.org/blog/15063/webkit-features-in-safari-17-4/>)\n- **chromium.googlesource.com**: [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>), [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json.>)\n- **dom.spec.whatwg.org**: [dom.spec.whatwg.org](<https://dom.spec.whatwg.org/>)\n\n</details>\n\n<details>\n<summary>관련 자료</summary>\n\n- [근거 감사](audit.md) — 주장 판정, 검증 항목, 공백, 렌더링 진단.\n- [구조화된 출처 참조](refs.json) — 최종 작업에 사용한 출처 참조 목록.\n- [구조화된 보고서](control.json) — 최종 보고서 데이터와 완료 요약.\n\n</details>",
-  "auditMarkdown": "# Research audit\n\nThis artifact preserves the detailed claim/gap/source ledger behind `final-report.md`.\n\nSource verification: the engine found 23 of 29 quoted web passages on the cited pages (see Quote check in the audit); a claim whose quotes were not on their fetched page is not reported as verified; whether a found quote supports its claim is the verifiers' judgment.\n\n## Evidence level\n\n- Audited claims (18 total): 14 verified, 4 partially supported, 0 unsupported, 0 conflicting, 0 verification blocked.\n- Fact slots: 8 filled, 6 partial, 0 missing/conflicting, 14 total.\n- Outside the audited-claim denominator: 21 preserved unverified leads available to synthesis, 0 additional leads omitted by a schema cap, 5 coverage gaps.\n- The zero unsupported/conflicting/blocked counts apply only to the 18 audited claims; preserved leads and gaps remain separate.\n\n## Synthesis caveats\n\n- Node.js 최신 Global objects 문서의 \"Stable\" 표시는 섹션 수준이며 any와 timeout 각각의 안정화 전환 버전은 제시하지 않는다.\n- Firefox 124(any)와 Firefox 100(timeout)은 감사에서 로컬 파일과 원격 URL의 증거 식별자 충돌이 확인되어 partially\\_supported로 남아 있다.\n- Edge timeout 124는 Chrome 호환성 미러에서 추론되었고 직접적인 Edge 문구가 추출되지 않았다. Chrome·Safari 공식 릴리스 문서의 직접 대조도 남아 있다.\n- WHATWG와 MDN의 브라우저 timeout semantics는 확인되지만 Node.js의 active-time 대응과 내부 timer ref/unref 정책은 해결되지 않았다.\n- 감사 인계 상태에서는 연구 질문과 검증 후보의 대응이 완료되었지만 verifier batch adoption은 blocked로 남아 있다.\n\n## Claim verdict ledger\n\n| ID | Status | Claim/support | Caveat/source |\n|---|---|---|---|\n| claim-001 | verified | Added in: v20.3.0, v18.17.0 | [nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>); verify-core-claims, Node.js Global objects documentation |\n| claim-002 | partially\\_supported | Stability: 2 - Stable | 문서가 직접 뒷받침하는 값은 AbortSignal.any()의 도입 버전 v20.3.0 및 v18.17.0이며, 개별 안정화 버전은 명시되지 않는다. |\n| claim-003 | verified | Added in: v17.3.0, v16.14.0 | [nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>), [raw.githubusercontent.com](<https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V17.md>); verify-core-claims.claim-003, Node.js v24 API documentation, Node.js v17 CHANGELOG |\n| claim-004 | partially\\_supported | Stability: 2 - Stable | The source supports that AbortSignal.timeout() was added in Node.js v17.3.0 and v16.14.0, but does not verify a specific stable-transition version. |\n| claim-005 | verified | \"chrome\": \\{ \"version\\_added\": \"116\" \\} | [raw.githubusercontent.com](<https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json>); verify-core-claims.claim-005, MDN Browser Compatibility Data |\n| claim-006 | verified | \"edge\": \"mirror\" | [raw.githubusercontent.com](<https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json>), [caniuse.com](<https://caniuse.com/wf-abortsignal-any>); verify-core-claims.claim-006, MDN Browser Compatibility Data, Can I use |\n| claim-007 | partially\\_supported | \"firefox\": \\{ \"version\\_added\": \"124\" \\} | [raw.githubusercontent.com](<https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/124>); Mozilla/MDN Firefox 124 release notes, verify-core-claims.claim-007, MDN Browser Compatibility Data |\n| claim-008 | verified | \"safari\": \\{ \"version\\_added\": \"17.4\" \\} | [raw.githubusercontent.com](<https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json>), [webkit.org](<https://webkit.org/blog/15063/webkit-features-in-safari-17-4/>); verify-core-claims.claim-008, MDN Browser Compatibility Data, WebKit |\n| claim-009 | verified | Chrome — \"version\\_added\": \"124\" | Chrome 103–123은 부분 구현이며, TimeoutError를 사용하는 지원 항목은 Chrome 124부터다. |\n| claim-010 | verified | \"edge\": \"mirror\" | Edge의 구체적인 지원 버전은 이 항목에 직접 기재되지 않으며 Chrome 데이터의 mirror 관계로 해석된다. |\n| claim-011 | partially\\_supported | Firefox — \"version\\_added\": \"100\" | [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/100>); Mozilla/MDN Firefox 100 release notes, verify-core-claims.claim-011, MDN Browser Compatibility Data |\n| claim-012 | verified | Safari — \"version\\_added\": \"16\" | [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json.>), [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>); verify-core-claims.claim-012, MDN Browser Compatibility Data |\n| claim-013 | verified | AbortSignal.any() — For each signal of signals: if signal is aborted, then set resultSignal’s abort reason to signal’s abort reason and return resultSignal. | [dom.spec.whatwg.org](<https://dom.spec.whatwg.org/>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/any_static>); verify-core-claims.claim-013, WHATWG DOM Standard, MDN |\n| claim-014 | verified | MDN says aborting any()’s returned signal does not abort inputs or cancel their timeouts. | [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/any_static>); verify-core-claims.claim-014, MDN |\n| claim-015 | verified | WHATWG sets timeout()’s abort reason to a TimeoutError DOMException. | [dom.spec.whatwg.org](<https://dom.spec.whatwg.org/>); verify-core-claims.claim-015, WHATWG DOM Standard |\n| claim-016 | verified | MDN defines browser timeout() in active time; suspended workers or bfcache can pause it. | [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/timeout_static>); verify-core-claims.claim-016, MDN |\n| claim-017 | verified | MDN advises removing application-added abort listeners when the combined operation finishes. | [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/any_static>); verify-tail-claims, MDN |\n| claim-018 | verified | MDN says timeout() provides no way to cancel its timeout. | [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/timeout_static>); verify-tail-claims.claim-018, MDN |\n\n## Fact slot coverage\n\n| Slot | Status | Best value | Gap/impact |\n|---|---|---|---|\n| slot-001 | filled | Added in v20.3.0 and v18.17.0. | Critical Node.js compatibility baseline. |\n| slot-002 | partial | Global objects documentation is Stability 2 - Stable; method-specific stability history is not shown. | No method-level stability transition record was retrieved. |\n| slot-003 | filled | Added in v17.3.0 and backported to v16.14.0. | Critical Node.js compatibility baseline. |\n| slot-004 | partial | Global objects documentation is Stability 2 - Stable; method-specific promotion history is not shown. | No method-level Stability 2 promotion record was retrieved. |\n| slot-005 | filled | Chrome 116. | Browser compatibility matrix entry. |\n| slot-006 | filled | Edge 116 is listed as supported in the compatibility table. | Browser compatibility matrix entry. |\n| slot-007 | partial | Firefox 124. | no audited verified claim (claim-007) |\n| slot-008 | filled | Safari 17.4. | Browser compatibility matrix entry. |\n| slot-009 | filled | Full support at Chrome 124; Chrome 103–123 is partial. | Exact support threshold and exception behavior matter. |\n| slot-010 | partial | Edge is a mirror of Chrome compatibility data; 124 is inferred from that mirror. | Direct Edge version wording was not extracted. |\n| slot-011 | partial | Firefox 100. | no audited verified claim (claim-011) |\n| slot-012 | filled | Safari 16. | Browser compatibility matrix entry. |\n| slot-013 | filled | Already-aborted inputs determine the result reason during iteration; later aborts propagate their reason, but returned-signal abort does not cascade. | Controls reason handling and listener/resource cleanup. |\n| slot-014 | partial | WHATWG gives TimeoutError; browser MDN uses active time and has no cancellation API; Node docs state delay milliseconds. | Node-specific active-time mapping and internal timer ref/unref policy remain unresolved. |\n\n## Remaining gaps\n\n- evidence row declared both a local file identity and a remote URL without a known coherent mapping\n- evidence row declared both a local file identity and a remote URL without a known coherent mapping\n\n## Claims used in executive synthesis\n\n- **claim-001** (verified): Added in: v20.3.0, v18.17.0\n- **claim-003** (verified): Added in: v17.3.0, v16.14.0\n- **claim-005** (verified): \"chrome\": \\{ \"version\\_added\": \"116\" \\}\n- **claim-006** (verified): \"edge\": \"mirror\"\n- **claim-008** (verified): \"safari\": \\{ \"version\\_added\": \"17.4\" \\}\n- **claim-009** (verified): Chrome — \"version\\_added\": \"124\"\n- **claim-012** (verified): Safari — \"version\\_added\": \"16\"\n- **claim-013** (verified): AbortSignal.any() — For each signal of signals: if signal is aborted, then set resultSignal’s abort reason to signal’s abort reason and return resultSignal.\n- **claim-014** (verified): MDN says aborting any()’s returned signal does not abort inputs or cancel their timeouts.\n- **claim-015** (verified): WHATWG sets timeout()’s abort reason to a TimeoutError DOMException.\n- **claim-016** (verified): MDN defines browser timeout() in active time; suspended workers or bfcache can pause it.\n- **claim-017** (verified): MDN advises removing application-added abort listeners when the combined operation finishes.\n- **claim-002** (partially\\_supported): Stability: 2 - Stable\n- **claim-004** (partially\\_supported): Stability: 2 - Stable\n- **claim-007** (partially\\_supported): \"firefox\": \\{ \"version\\_added\": \"124\" \\}\n- **claim-010** (verified): \"edge\": \"mirror\"\n- **claim-011** (partially\\_supported): Firefox — \"version\\_added\": \"100\"\n- **claim-018** (verified): MDN says timeout() provides no way to cancel its timeout.\n\n## Quote check (engine)\n\nThe engine looked for each verifier quote in the page text the verifier's own tool returned for that URL, otherwise on the cited page fetched by the engine itself. No model was involved; verdicts above are unchanged.\n\n- Quotes: 29; found 23 (exact 14, after normalization 9, math notation 0); pages fetched 11; not checked 6.\n\n| Claim | Source | Quote | Why not checked |\n| --- | --- | --- | --- |\n| claim-006 | https&#58;//caniuse.com/wf-abortsignal-any | \\#\\#\\#\\# Edge 1. ❌ 12 - 115: Not supported 2. ✅ 116 - 154: Supported | not found on the page |\n| claim-008 | https&#58;//webkit.org/blog/15063/webkit-features-in-safari-17-4/ | Lastly, WebKit for Safari 17.4 adds support for the 【92†\\`AbortSignal.any()\\`†developer.mozilla.org】 | not found on the page |\n| claim-009 | https&#58;//chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json | \"chrome\": \\[ \\{ \"version\\_added\": \"124\" \\}, \\{ \"version\\_added\": \"103\", \"version\\_removed\": \"124\", \"partial\\_implementation\": true, \"notes\": \"Always aborts with an \\`AbortError\\` on timeout, not a \\`TimeoutError\\`.\"… | not found on the page |\n| claim-010 | https&#58;//chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json | \"edge\": \"mirror\", | not found on the page |\n| claim-011 | https&#58;//chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json | \"version\\_added\": \"100\" | not found on the page |\n| claim-012 | https&#58;//chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json | \"safari\": \\{ \"version\\_added\": \"16\" \\}, | not found on the page |\n\n## Renderer diagnostics\n\n- Executive word count: 2217.\n- Rendered source URLs: 15/15.\n- Render warnings: 0.",
-  "wordCount": 2217,
+  "completionSummaryMarkdown": "## 결론\n\nAbortSignal.any()와 AbortSignal.timeout()은 주요 런타임에서 사용할 수 있지만 환경별 기준이 다르다.\n\nNode.js any는 v20.3.0/v18.17.0, timeout은 v17.3.0/v16.14.0부터 문서화되어 있다. any는 Chrome·Edge 116과 Safari 17.4에서 확인되었고, timeout은 Chrome 전체 지원 124와 Safari 16에서 확인되었다.\n\nFirefox 기준과 Edge timeout 124는 추가 확인이 필요하다. any는 먼저 관찰한 abort reason을 보존하고 입력 신호를 취소하지 않으며, 브라우저 timeout은 active time·TimeoutError·무취소 API semantics를 따르므로 Node.js와 구분해야 한다.\n\n## 주요 권고\n\n- Node.js 배포 기준은 any를 18.17\\+/20.3\\+, timeout을 16.14\\+/17.3\\+로 설정하되 메서드별 안정화 이력은 별도로 확인한다. (일부 근거만 확인됨)\n- 브라우저 any의 기준은 Chrome·Edge 116 및 Safari 17.4로 삼고 Firefox 124는 잠정값으로 취급한다. (제안)\n- timeout은 Chrome 124 이상과 Safari 16을 확인된 기준으로 사용하고, Edge 124와 Firefox 100은 독립 확인 전까지 feature detection 또는 fallback을 적용한다. (제안)\n- abort reason 전달과 신호 비연쇄성을 전제로 설계하고, 브라우저 timeout semantics를 Node.js에 그대로 적용하지 않는다. (제안)\n\n## 알아둘 한계\n\n- Stable이라는 문구만으로 메서드별 안정화 시점을 확정할 수 없으므로 버전 기준과 안정성 기준을 분리해 관리해야 한다.\n- Firefox 기준은 검증된 호환성 약속이 아니므로 최소 브라우저 버전으로 확정하기 전에 직접 확인해야 한다.\n- Edge timeout을 하드 baseline으로 삼기 전에 독립적인 Edge 확인이 필요하다.\n- 브라우저에서 관찰한 timeout 수명이나 프로세스 동작이 Node.js에서도 같다고 가정하지 말고 런타임별 테스트를 수행해야 한다.\n\n출처 검증: 엔진이 웹 인용 29개 중 23개를 출처 본문에서 찾았습니다(자세한 내용은 근거 감사 참고). 가져온 본문에서 인용을 찾지 못한 주장은 확인됨으로 표시하지 않습니다. 인용이 주장을 뒷받침하는지는 검증 모델이 판단합니다.",
+  "executiveMarkdown": "# 조사 보고서\n\n주장 18개 중 16개 확인, 2개 일부 확인 · 인용 29개 중 23개 원문 일치 · 출처 8곳\n\n## 결론\n\nAbortSignal.any()와 AbortSignal.timeout()은 주요 런타임에서 사용할 수 있지만 환경별 기준이 다르다.\n\nNode.js any는 v20.3.0/v18.17.0, timeout은 v17.3.0/v16.14.0부터 문서화되어 있다. any는 Chrome·Edge 116과 Safari 17.4에서 확인되었고, timeout은 Chrome 전체 지원 124와 Safari 16에서 확인되었다.\n\nFirefox 기준과 Edge timeout 124는 추가 확인이 필요하다. any는 먼저 관찰한 abort reason을 보존하고 입력 신호를 취소하지 않으며, 브라우저 timeout은 active time·TimeoutError·무취소 API semantics를 따르므로 Node.js와 구분해야 한다.\n\n## 할 일\n\n1. **제안** Firefox any/timeout 및 Edge timeout 버전을 별도 검증 항목으로 남기고 확인 전 fallback을 적용한다.\n   <details>\n   <summary>관련 권고와 출처</summary>\n\n   출처: [raw.githubusercontent.com](<https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/124>), [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/100>)\n\n   - **제안** 브라우저 any의 기준은 Chrome·Edge 116 및 Safari 17.4로 삼고 Firefox 124는 잠정값으로 취급한다. (출처: [raw.githubusercontent.com](<https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json>), [caniuse.com](<https://caniuse.com/wf-abortsignal-any>), [webkit.org](<https://webkit.org/blog/15063/webkit-features-in-safari-17-4/>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/124>))\n   - **제안** timeout은 Chrome 124 이상과 Safari 16을 확인된 기준으로 사용하고, Edge 124와 Firefox 100은 독립 확인 전까지 feature detection 또는 fallback을 적용한다. (출처: [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>), [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json.>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/100>))\n\n   </details>\n2. **제안** Node.js에서 timeout 지연, active-time mapping, timer lifecycle과 process-exit 동작을 직접 테스트한다.\n   <details>\n   <summary>자세히 보기</summary>\n\n   출처: [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/timeout_static>)\n\n   </details>\n3. **일부 확인** Node.js 메서드별 안정화 전환 버전이 필요하면 별도의 공식 이력 자료를 확보한다.\n   <details>\n   <summary>관련 권고와 출처</summary>\n\n   출처: [nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>)\n\n   - **일부 확인** Node.js 배포 기준은 any를 18.17\\+/20.3\\+, timeout을 16.14\\+/17.3\\+로 설정하되 메서드별 안정화 이력은 별도로 확인한다. (출처: [nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>), [raw.githubusercontent.com](<https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V17.md>))\n\n   </details>\n4. **제안** 이미 중단된 입력, 이후 abort reason 전달, returned signal의 비연쇄성을 회귀 테스트에 포함한다.\n   <details>\n   <summary>관련 권고와 출처</summary>\n\n   출처: [dom.spec.whatwg.org](<https://dom.spec.whatwg.org/>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/any_static>)\n\n   - **제안** abort reason 전달과 신호 비연쇄성을 전제로 설계하고, 브라우저 timeout semantics를 Node.js에 그대로 적용하지 않는다. (출처: [dom.spec.whatwg.org](<https://dom.spec.whatwg.org/>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/any_static>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/timeout_static>))\n\n   </details>\n\n## 알아둘 한계\n\n- Stable이라는 문구만으로 메서드별 안정화 시점을 확정할 수 없으므로 버전 기준과 안정성 기준을 분리해 관리해야 한다.\n- Firefox 기준은 검증된 호환성 약속이 아니므로 최소 브라우저 버전으로 확정하기 전에 직접 확인해야 한다.\n- Edge timeout을 하드 baseline으로 삼기 전에 독립적인 Edge 확인이 필요하다.\n- 브라우저에서 관찰한 timeout 수명이나 프로세스 동작이 Node.js에서도 같다고 가정하지 말고 런타임별 테스트를 수행해야 한다.\n\n## 근거가 된 발견\n\n### **확인됨** Added in: v20.3.0, v18.17.0\n\n<details>\n<summary>근거 보기</summary>\n\n- \"Added in: v20.3.0, v18.17.0\" — Node.js Global objects documentation\n\nNode.js 공식 문서가 AbortSignal.any()의 추가 버전을 v20.3.0 및 v18.17.0으로 명시한다. sourceUrls: https&#58;//nodejs.org/download/release/latest-v24.x/docs/api/globals.html caveat: 별도의 안정화 전환 버전은 명시하지 않는다.\n\n출처: [nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>); Node.js Global objects documentation\n\n</details>\n\n### **확인됨** Added in: v17.3.0, v16.14.0\n\n<details>\n<summary>근거 보기</summary>\n\n- \"Added in: v17.3.0, v16.14.0\" — Node.js v24 API documentation\n- \"\\*\\*(SEMVER-MINOR)\\*\\* \\*\\*lib\\*\\*: add AbortSignal.timeout\" — Node.js v17 CHANGELOG\n\n출처: [nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>), [raw.githubusercontent.com](<https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V17.md>); Node.js v24 API documentation, Node.js v17 CHANGELOG\n\n</details>\n\n### **확인됨** \"chrome\": \\{ \"version\\_added\": \"116\" \\}\n\n<details>\n<summary>근거 보기</summary>\n\n- \"\\\\\"chrome\\\\\": \\{\\\\n                \\\\\"version\\_added\\\\\": \\\\\"116\\\\\"\\\\n              \\}\" — MDN Browser Compatibility Data\n\nVerified: MDN Browser Compatibility Data lists AbortSignal.any() Chrome version\\_added as 116. Source: https&#58;//raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json\n\n출처: [raw.githubusercontent.com](<https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json>); MDN Browser Compatibility Data\n\n</details>\n\n### **확인됨** \"edge\": \"mirror\"\n\n<details>\n<summary>근거 보기</summary>\n\n- \"\\\\\"edge\\\\\": \\\\\"mirror\\\\\",\" — MDN Browser Compatibility Data\n- \"\\#\\#\\#\\# Edge\\\\n\\\\n  1. ❌ 12 - 115: Not supported\\\\n  2. ✅ 116 - 154: Supported\" — Can I use\n\nVerified: MDN BCD records Edge as a Chromium mirror for AbortSignal.any(), while Can I Use specifies Edge 116–154 as supported.\n\n신뢰도: 높음\n\n출처: [raw.githubusercontent.com](<https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json>), [caniuse.com](<https://caniuse.com/wf-abortsignal-any>); MDN Browser Compatibility Data, Can I use\n\n</details>\n\n### **확인됨** \"safari\": \\{ \"version\\_added\": \"17.4\" \\}\n\n<details>\n<summary>근거 보기</summary>\n\n- \"\\\\\"safari\\\\\": \\{\\\\n                \\\\\"version\\_added\\\\\": \\\\\"17.4\\\\\"\\\\n              \\}\" — MDN Browser Compatibility Data\n- \"Lastly, WebKit for Safari 17.4 adds support for the 【92†\\`AbortSignal.any()\\`†developer.mozilla.org】\" — WebKit\n\nSafari 17.4의 AbortSignal.any() 지원이 MDN BCD의 정확한 version\\_added 값과 WebKit 공식 릴리스 문서로 직접 확인된다.\n\n출처: [raw.githubusercontent.com](<https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json>), [webkit.org](<https://webkit.org/blog/15063/webkit-features-in-safari-17-4/>); MDN Browser Compatibility Data, WebKit\n\n</details>\n\n### **확인됨** Chrome — \"version\\_added\": \"124\"\n\n<details>\n<summary>근거 보기</summary>\n\n- \"\\\\\"chrome\\\\\": \\[\\\\n\\{\\\\n\\\\\"version\\_added\\\\\": \\\\\"124\\\\\"\\\\n\\},\\\\n\\{\\\\n\\\\\"version\\_added\\\\\": \\\\\"103\\\\\",\\\\n\\\\\"version\\_removed\\\\\": \\\\\"124\\\\\",\\\\n\\\\\"partial\\_implementation\\\\\": true,\\\\n\\\\\"notes\\\\\": \\\\\"Always aborts with an \\`AbortError\\` on timeout, not a \\`TimeoutError\\`.\\\\\"\\\\n\\}\\\\n\\]\" — MDN Browser Compatibility Data\n\nMDN BCD는 Chrome의 AbortSignal.timeout()을 124부터 지원하고, 103–123은 AbortError를 사용하는 부분 구현으로 기록한다. Source: https&#58;//chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json\n\n출처: [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>); MDN Browser Compatibility Data\n\n</details>\n\n### **확인됨** Safari — \"version\\_added\": \"16\"\n\n<details>\n<summary>근거 보기</summary>\n\n- \"\\\\\"safari\\\\\": \\{\\\\n  \\\\\"version\\_added\\\\\": \\\\\"16\\\\\"\\\\n\\},\" — MDN Browser Compatibility Data\n\nThe cited MDN Browser Compatibility Data entry for timeout\\_static lists Safari version\\_added as 16. Source: https&#58;//chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json. Caveat: this verifies timeout(), not any().\n\n신뢰도: 높음\n\n출처: [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json.>), [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>); MDN Browser Compatibility Data\n\n</details>\n\n### **확인됨** AbortSignal.any() — For each signal of signals: if signal is aborted, then set resultSignal’s abort reason to signal’s abort reason and return resultSignal.\n\n<details>\n<summary>근거 보기</summary>\n\n- \"For each signal of signals: if signal is aborted, then set resultSignal’s abort reason to signal’s abort reason and return resultSignal.\" — WHATWG DOM Standard\n- \"The returned AbortSignal's reason will be already set to the reason of the first abort signal that was already aborted.\" — MDN\n\nThe normative algorithm exactly supports reason propagation and early return; MDN independently confirms that the first already-aborted input determines the returned signal’s reason.\n\n출처: [dom.spec.whatwg.org](<https://dom.spec.whatwg.org/>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/any_static>); WHATWG DOM Standard, MDN\n\n</details>\n\n### **확인됨** MDN says aborting any()’s returned signal does not abort inputs or cancel their timeouts.\n\n<details>\n<summary>근거 보기</summary>\n\n- \"Aborting the returned signal does not abort the other input signals or cancel their timeouts.\" — MDN\n\nMDN directly states that aborting AbortSignal.any()'s returned signal neither aborts input signals nor cancels their timeouts.\n\n출처: [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/any_static>); MDN\n\n</details>\n\n### **확인됨** WHATWG sets timeout()’s abort reason to a TimeoutError DOMException.\n\n<details>\n<summary>근거 보기</summary>\n\n- \"Returns an AbortSignal instance which will be aborted in milliseconds milliseconds. Its abort reason will be set to a “TimeoutError” DOMException.\" — WHATWG DOM Standard\n- \"Queue a global task on the timer task source given global to signal abort given signal and a new “TimeoutError” DOMException.\" — WHATWG DOM Standard\n\nThe WHATWG DOM Standard directly specifies TimeoutError DOMException as timeout()’s abort reason, both descriptively and in the normative algorithm. Source: https&#58;//dom.spec.whatwg.org/\n\n출처: [dom.spec.whatwg.org](<https://dom.spec.whatwg.org/>); WHATWG DOM Standard\n\n</details>\n\n### **확인됨** MDN defines browser timeout() in active time; suspended workers or bfcache can pause it.\n\n<details>\n<summary>근거 보기</summary>\n\n- \"The timeout is based on active rather than elapsed time, and will effectively be paused if the code is running in a suspended worker, or while the document is in a back-forward cache (\\\\\"bfcache\\\\\").\" — MDN\n\nMDN은 AbortSignal.timeout()이 경과 시간이 아닌 active time을 기준으로 하며, suspended worker 또는 bfcache에서 사실상 일시정지된다고 명시한다. 출처: https&#58;//developer.mozilla.org/en-US/docs/Web/API/AbortSignal/timeout\\_static\n\n출처: [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/timeout_static>); MDN\n\n</details>\n\n### **확인됨** MDN advises removing application-added abort listeners when the combined operation finishes.\n\n<details>\n<summary>근거 보기</summary>\n\n- \"If your code adds \\`abort\\` listeners to the combined signal, remove them when the operation finishes, just as you would for any other \\`AbortSignal\\`.\" — MDN\n\nMDN directly supports the lifecycle cleanup advice for listeners added to AbortSignal.any()'s combined signal. Source: https&#58;//developer.mozilla.org/en-US/docs/Web/API/AbortSignal/any\\_static\n\n출처: [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/any_static>); MDN\n\n</details>\n\n## 자세한 근거\n\n<details>\n<summary>근거 강도</summary>\n\n| 항목 | 상태 | 근거 | 중요한 이유 |\n|---|---|---|---|\n| Node.js AbortSignal.any() 안정성 상태 | 일부 | [nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>) | Limits how strongly method-level Stable can be stated. |\n| Node.js AbortSignal.timeout() 안정성 상태 | 일부 | [nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>) | Stability conclusion must remain documentation-scoped. |\n| AbortSignal.timeout() Edge 지원 버전 | 일부 | [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>) | Edge threshold needs explicit verification before firm recommendation. |\n| AbortSignal.timeout() 알려진 동작 주의점 | 일부 | [dom.spec.whatwg.org](<https://dom.spec.whatwg.org/>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/timeout_static>) | Runtime-specific timeout guidance must distinguish browser and Node.js behavior. |\n| Node.js AbortSignal.any() 최초 지원 버전 | 충분 | [nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>) | Critical Node.js compatibility baseline. |\n| Node.js AbortSignal.timeout() 최초 지원 버전 | 충분 | [nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>), [github.com](<https://github.com/nodejs/node/blob/main/doc/changelogs/CHANGELOG_V17.md>) | Critical Node.js compatibility baseline. |\n| AbortSignal.any() Chrome 지원 버전 | 충분 | [raw.githubusercontent.com](<https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json>) | Browser compatibility matrix entry. |\n| AbortSignal.any() Edge 지원 버전 | 충분 | [caniuse.com](<https://caniuse.com/wf-abortsignal-any>) | Browser compatibility matrix entry. |\n| AbortSignal.any() Firefox 지원 버전 | 충분 | [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/124>) | Browser compatibility matrix entry. |\n| AbortSignal.any() Safari 지원 버전 | 충분 | [webkit.org](<https://webkit.org/blog/15063/webkit-features-in-safari-17-4/>) | Browser compatibility matrix entry. |\n| AbortSignal.timeout() Chrome 지원 버전 | 충분 | [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>) | Exact support threshold and exception behavior matter. |\n| AbortSignal.timeout() Firefox 지원 버전 | 충분 | [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/100>), [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>) | Browser compatibility matrix entry. |\n| AbortSignal.timeout() Safari 지원 버전 | 충분 | [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>) | Browser compatibility matrix entry. |\n| AbortSignal.any() 알려진 동작 주의점 | 충분 | [dom.spec.whatwg.org](<https://dom.spec.whatwg.org/>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/any_static>) | Controls reason handling and listener/resource cleanup. |\n\n</details>\n\n<details>\n<summary>검증 공백과 미확인 단서</summary>\n\n<details>\n<summary>검증 공백 (5)</summary>\n\n- Latest docs provide section-level Stable wording but no method-level stability transition record.\n- No method-specific Stability 2 promotion record was retrieved.\n- Edge 124 is inferred through the BCD Chrome mirror; direct Edge wording was not extracted.\n- Direct Chrome and Safari official release documents were not retrieved; BCD remains the primary compatibility evidence.\n- Node.js active-time mapping and internal timer ref/unref behavior remain unverified.\n\n</details>\n\n<details>\n<summary>주의 (5)</summary>\n\n- Node.js 최신 Global objects 문서의 \"Stable\" 표시는 섹션 수준이며 any와 timeout 각각의 안정화 전환 버전은 제시하지 않는다. ([nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>))\n- Firefox 124(any)와 Firefox 100(timeout)은 감사에서 로컬 파일과 원격 URL의 증거 식별자 충돌이 확인되어 partially\\_supported로 남아 있다. ([raw.githubusercontent.com](<https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/124>), [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/100>))\n- Edge timeout 124는 Chrome 호환성 미러에서 추론되었고 직접적인 Edge 문구가 추출되지 않았다. Chrome·Safari 공식 릴리스 문서의 직접 대조도 남아 있다. ([chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>), [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json.>))\n- WHATWG와 MDN의 브라우저 timeout semantics는 확인되지만 Node.js의 active-time 대응과 내부 timer ref/unref 정책은 해결되지 않았다. ([dom.spec.whatwg.org](<https://dom.spec.whatwg.org/>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/timeout_static>))\n- 감사 인계 상태에서는 연구 질문과 검증 후보의 대응이 완료되었지만 verifier batch adoption은 blocked로 남아 있다.\n\n</details>\n\n<details>\n<summary>미확인 단서 (21)</summary>\n\n- Node.js v20.3.0 release notes were found, but an exact AbortSignal.any() quote was not captured. ([nodejs.org](<https://nodejs.org/en/blog/release/v20.3.0>))\n- The latest Node.js docs do not show a method-specific Stability transition row for AbortSignal.any(). ([nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>); research-questions.evidenceGap-001)\n- No method-specific Stability 2 promotion record was found for AbortSignal.timeout(). ([nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>); research-questions.question-002.gap-001)\n- MDN BCD marks Chrome 103–123 timeout() as partial and notes AbortError instead of TimeoutError. ([chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>))\n- Node.js docs describe timeout() as aborting after delay milliseconds, not browser active-time or bfcache semantics. ([nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>))\n- The exact ref/unref policy of Node.js AbortSignal.timeout()’s internal timer remains unverified. ([nodejs.org](<https://nodejs.org/api/timers.html>), [nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>); research-questions.question-006.gap-001)\n- WHATWG requires abortable promise APIs to reject immediately when given an already-aborted signal. ([dom.spec.whatwg.org](<https://dom.spec.whatwg.org/>))\n- An unreachable timeout signal is not guaranteed to cancel its timeout. ([developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/timeout_static>))\n- Node.js docs list AbortSignal.any() as added in v20.3.0 and v18.17.0. ([nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>))\n- Node.js Global objects documentation displays “Stability: 2 - Stable”. ([nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>))\n- Node.js docs list AbortSignal.timeout() as added in v17.3.0 and v16.14.0. ([nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>), [github.com](<https://github.com/nodejs/node/blob/main/doc/changelogs/CHANGELOG_V17.md>))\n- Node.js Global objects documentation displays “Stability: 2 - Stable”. ([nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>))\n- MDN BCD lists Chrome version\\_added as 116 for AbortSignal.any(). ([raw.githubusercontent.com](<https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json>))\n- The compatibility table lists Edge 116–154 as supported for AbortSignal.any(). ([caniuse.com](<https://caniuse.com/wf-abortsignal-any>))\n- Firefox 124 release notes state that AbortSignal.any() is now supported. ([developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/124>))\n- WebKit states Safari 17.4 adds support for AbortSignal.any(). ([webkit.org](<https://webkit.org/blog/15063/webkit-features-in-safari-17-4/>))\n- MDN BCD lists Chrome version\\_added as 124 for AbortSignal.timeout(). ([chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>))\n- MDN BCD marks Edge’s timeout() entry as a mirror of Chrome compatibility data. ([chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>))\n- MDN BCD lists Firefox version\\_added as 100 for AbortSignal.timeout(). ([chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/100>))\n- MDN BCD lists Safari version\\_added as 16 for AbortSignal.timeout(). ([chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>))\n- WHATWG sets the result signal’s reason to an already-aborted input’s reason and returns it. ([dom.spec.whatwg.org](<https://dom.spec.whatwg.org/>))\n\n</details>\n\n<details>\n<summary>결정 메모 (4)</summary>\n\n- Node.js 도입 버전은 명확하지만 메서드별 안정화 이력은 별도 확인이 필요하다. — 버전 호환성과 안정성 보장을 동일한 근거로 판단할 수 없다. — 도입 버전은 문서화된 기준으로 채택하고 안정성 주장은 제한적으로 표현한다. ([nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>), [raw.githubusercontent.com](<https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V17.md>))\n- AbortSignal.any()의 브라우저 지원은 Chrome·Edge·Safari에서 확인되지만 Firefox 기준은 미확정이다. — Firefox를 포함한 브라우저 baseline 결정에 영향을 준다. — Firefox는 feature detection 또는 fallback을 유지한다. ([raw.githubusercontent.com](<https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json>), [caniuse.com](<https://caniuse.com/wf-abortsignal-any>), [webkit.org](<https://webkit.org/blog/15063/webkit-features-in-safari-17-4/>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/124>))\n- AbortSignal.timeout()의 Chrome·Safari 기준은 확인되지만 Edge와 Firefox는 추가 검증이 필요하다. — 브라우저별 timeout 기능 의존성의 출시 기준이 달라진다. — 직접 검증 전까지 Edge와 Firefox를 확정 지원 대상으로 선언하지 않는다. ([chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/100>), [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json.>))\n- 감사 패킷의 verifier batch adoption이 blocked 상태다. — 개별 판정과 별개로 자동 인계 완료로 간주할 수 없다. — 최종 배포 전 수동 검토를 거친다.\n\n</details>\n\n</details>\n\n<details>\n<summary>조사 범위와 방법</summary>\n\n- 조사 유형: api\\_reference.\n- 조사 깊이: standard.\n- 조사 질문: 6.\n- 계획한 검증 항목: 14.\n- 보고서 형식: research\\_brief.\n- 조사 범위 충족도: 일부 4, 충분 2.\n- 방법: 질문을 계획하고 출처를 조사한 뒤, 주장을 정리하고 일부를 검증했습니다. 자동 감사 결과를 반영해 보고서를 작성했습니다.\n\n</details>\n\n<details>\n<summary>감사 요약</summary>\n\n- 주장: 확인됨 16, 일부 확인 2, 근거 부족 0, 출처 상충 0, 검증 불가 0.\n- 검증 항목: 전체 14, 충분 10, 일부 4, 누락·상충 0.\n- 조사 질문: 6.\n- 인용 대조(엔진): 전체 29개 중 23개 일치(검증 모델이 가져온 본문 0개, 엔진이 다시 가져온 본문 23개). 미확인 6개와 사유는 [근거 감사](audit.md)에 나옵니다.\n\n출처 검증: 엔진이 웹 인용 29개 중 23개를 출처 본문에서 찾았습니다(자세한 내용은 근거 감사 참고). 가져온 본문에서 인용을 찾지 못한 주장은 확인됨으로 표시하지 않습니다. 인용이 주장을 뒷받침하는지는 검증 모델이 판단합니다.\n\n</details>\n\n<details>\n<summary>출처 목록</summary>\n\n- **nodejs.org**: [nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>), [nodejs.org](<https://nodejs.org/en/blog/release/v20.3.0>), [nodejs.org](<https://nodejs.org/api/timers.html>)\n- **github.com**: [github.com](<https://github.com/nodejs/node/blob/main/doc/changelogs/CHANGELOG_V17.md>)\n- **raw.githubusercontent.com**: [raw.githubusercontent.com](<https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json>), [raw.githubusercontent.com](<https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V17.md>)\n- **caniuse.com**: [caniuse.com](<https://caniuse.com/wf-abortsignal-any>)\n- **developer.mozilla.org**: [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/124>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/100>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/any_static>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/timeout_static>)\n- **webkit.org**: [webkit.org](<https://webkit.org/blog/15063/webkit-features-in-safari-17-4/>)\n- **chromium.googlesource.com**: [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>), [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json.>)\n- **dom.spec.whatwg.org**: [dom.spec.whatwg.org](<https://dom.spec.whatwg.org/>)\n\n</details>\n\n<details>\n<summary>관련 자료</summary>\n\n- [근거 감사](audit.md) — 주장 판정, 검증 항목, 공백, 렌더링 진단.\n- [구조화된 출처 참조](refs.json) — 최종 작업에 사용한 출처 참조 목록.\n- [구조화된 보고서](control.json) — 최종 보고서 데이터와 완료 요약.\n\n</details>",
+  "reportMarkdown": "# 조사 보고서\n\n주장 18개 중 16개 확인, 2개 일부 확인 · 인용 29개 중 23개 원문 일치 · 출처 8곳\n\n## 결론\n\nAbortSignal.any()와 AbortSignal.timeout()은 주요 런타임에서 사용할 수 있지만 환경별 기준이 다르다.\n\nNode.js any는 v20.3.0/v18.17.0, timeout은 v17.3.0/v16.14.0부터 문서화되어 있다. any는 Chrome·Edge 116과 Safari 17.4에서 확인되었고, timeout은 Chrome 전체 지원 124와 Safari 16에서 확인되었다.\n\nFirefox 기준과 Edge timeout 124는 추가 확인이 필요하다. any는 먼저 관찰한 abort reason을 보존하고 입력 신호를 취소하지 않으며, 브라우저 timeout은 active time·TimeoutError·무취소 API semantics를 따르므로 Node.js와 구분해야 한다.\n\n## 할 일\n\n1. **제안** Firefox any/timeout 및 Edge timeout 버전을 별도 검증 항목으로 남기고 확인 전 fallback을 적용한다.\n   <details>\n   <summary>관련 권고와 출처</summary>\n\n   출처: [raw.githubusercontent.com](<https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/124>), [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/100>)\n\n   - **제안** 브라우저 any의 기준은 Chrome·Edge 116 및 Safari 17.4로 삼고 Firefox 124는 잠정값으로 취급한다. (출처: [raw.githubusercontent.com](<https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json>), [caniuse.com](<https://caniuse.com/wf-abortsignal-any>), [webkit.org](<https://webkit.org/blog/15063/webkit-features-in-safari-17-4/>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/124>))\n   - **제안** timeout은 Chrome 124 이상과 Safari 16을 확인된 기준으로 사용하고, Edge 124와 Firefox 100은 독립 확인 전까지 feature detection 또는 fallback을 적용한다. (출처: [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>), [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json.>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/100>))\n\n   </details>\n2. **제안** Node.js에서 timeout 지연, active-time mapping, timer lifecycle과 process-exit 동작을 직접 테스트한다.\n   <details>\n   <summary>자세히 보기</summary>\n\n   출처: [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/timeout_static>)\n\n   </details>\n3. **일부 확인** Node.js 메서드별 안정화 전환 버전이 필요하면 별도의 공식 이력 자료를 확보한다.\n   <details>\n   <summary>관련 권고와 출처</summary>\n\n   출처: [nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>)\n\n   - **일부 확인** Node.js 배포 기준은 any를 18.17\\+/20.3\\+, timeout을 16.14\\+/17.3\\+로 설정하되 메서드별 안정화 이력은 별도로 확인한다. (출처: [nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>), [raw.githubusercontent.com](<https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V17.md>))\n\n   </details>\n4. **제안** 이미 중단된 입력, 이후 abort reason 전달, returned signal의 비연쇄성을 회귀 테스트에 포함한다.\n   <details>\n   <summary>관련 권고와 출처</summary>\n\n   출처: [dom.spec.whatwg.org](<https://dom.spec.whatwg.org/>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/any_static>)\n\n   - **제안** abort reason 전달과 신호 비연쇄성을 전제로 설계하고, 브라우저 timeout semantics를 Node.js에 그대로 적용하지 않는다. (출처: [dom.spec.whatwg.org](<https://dom.spec.whatwg.org/>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/any_static>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/timeout_static>))\n\n   </details>\n\n## 알아둘 한계\n\n- Stable이라는 문구만으로 메서드별 안정화 시점을 확정할 수 없으므로 버전 기준과 안정성 기준을 분리해 관리해야 한다.\n- Firefox 기준은 검증된 호환성 약속이 아니므로 최소 브라우저 버전으로 확정하기 전에 직접 확인해야 한다.\n- Edge timeout을 하드 baseline으로 삼기 전에 독립적인 Edge 확인이 필요하다.\n- 브라우저에서 관찰한 timeout 수명이나 프로세스 동작이 Node.js에서도 같다고 가정하지 말고 런타임별 테스트를 수행해야 한다.\n\n## 근거가 된 발견\n\n### **확인됨** Added in: v20.3.0, v18.17.0\n\n<details>\n<summary>근거 보기</summary>\n\n- \"Added in: v20.3.0, v18.17.0\" — Node.js Global objects documentation\n\nNode.js 공식 문서가 AbortSignal.any()의 추가 버전을 v20.3.0 및 v18.17.0으로 명시한다. sourceUrls: https&#58;//nodejs.org/download/release/latest-v24.x/docs/api/globals.html caveat: 별도의 안정화 전환 버전은 명시하지 않는다.\n\n출처: [nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>); Node.js Global objects documentation\n\n</details>\n\n### **확인됨** Added in: v17.3.0, v16.14.0\n\n<details>\n<summary>근거 보기</summary>\n\n- \"Added in: v17.3.0, v16.14.0\" — Node.js v24 API documentation\n- \"\\*\\*(SEMVER-MINOR)\\*\\* \\*\\*lib\\*\\*: add AbortSignal.timeout\" — Node.js v17 CHANGELOG\n\n출처: [nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>), [raw.githubusercontent.com](<https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V17.md>); Node.js v24 API documentation, Node.js v17 CHANGELOG\n\n</details>\n\n### **확인됨** \"chrome\": \\{ \"version\\_added\": \"116\" \\}\n\n<details>\n<summary>근거 보기</summary>\n\n- \"\\\\\"chrome\\\\\": \\{\\\\n                \\\\\"version\\_added\\\\\": \\\\\"116\\\\\"\\\\n              \\}\" — MDN Browser Compatibility Data\n\nVerified: MDN Browser Compatibility Data lists AbortSignal.any() Chrome version\\_added as 116. Source: https&#58;//raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json\n\n출처: [raw.githubusercontent.com](<https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json>); MDN Browser Compatibility Data\n\n</details>\n\n### **확인됨** \"edge\": \"mirror\"\n\n<details>\n<summary>근거 보기</summary>\n\n- \"\\\\\"edge\\\\\": \\\\\"mirror\\\\\",\" — MDN Browser Compatibility Data\n- \"\\#\\#\\#\\# Edge\\\\n\\\\n  1. ❌ 12 - 115: Not supported\\\\n  2. ✅ 116 - 154: Supported\" — Can I use\n\nVerified: MDN BCD records Edge as a Chromium mirror for AbortSignal.any(), while Can I Use specifies Edge 116–154 as supported.\n\n신뢰도: 높음\n\n출처: [raw.githubusercontent.com](<https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json>), [caniuse.com](<https://caniuse.com/wf-abortsignal-any>); MDN Browser Compatibility Data, Can I use\n\n</details>\n\n### **확인됨** \"safari\": \\{ \"version\\_added\": \"17.4\" \\}\n\n<details>\n<summary>근거 보기</summary>\n\n- \"\\\\\"safari\\\\\": \\{\\\\n                \\\\\"version\\_added\\\\\": \\\\\"17.4\\\\\"\\\\n              \\}\" — MDN Browser Compatibility Data\n- \"Lastly, WebKit for Safari 17.4 adds support for the 【92†\\`AbortSignal.any()\\`†developer.mozilla.org】\" — WebKit\n\nSafari 17.4의 AbortSignal.any() 지원이 MDN BCD의 정확한 version\\_added 값과 WebKit 공식 릴리스 문서로 직접 확인된다.\n\n출처: [raw.githubusercontent.com](<https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json>), [webkit.org](<https://webkit.org/blog/15063/webkit-features-in-safari-17-4/>); MDN Browser Compatibility Data, WebKit\n\n</details>\n\n### **확인됨** Chrome — \"version\\_added\": \"124\"\n\n<details>\n<summary>근거 보기</summary>\n\n- \"\\\\\"chrome\\\\\": \\[\\\\n\\{\\\\n\\\\\"version\\_added\\\\\": \\\\\"124\\\\\"\\\\n\\},\\\\n\\{\\\\n\\\\\"version\\_added\\\\\": \\\\\"103\\\\\",\\\\n\\\\\"version\\_removed\\\\\": \\\\\"124\\\\\",\\\\n\\\\\"partial\\_implementation\\\\\": true,\\\\n\\\\\"notes\\\\\": \\\\\"Always aborts with an \\`AbortError\\` on timeout, not a \\`TimeoutError\\`.\\\\\"\\\\n\\}\\\\n\\]\" — MDN Browser Compatibility Data\n\nMDN BCD는 Chrome의 AbortSignal.timeout()을 124부터 지원하고, 103–123은 AbortError를 사용하는 부분 구현으로 기록한다. Source: https&#58;//chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json\n\n출처: [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>); MDN Browser Compatibility Data\n\n</details>\n\n### **확인됨** Safari — \"version\\_added\": \"16\"\n\n<details>\n<summary>근거 보기</summary>\n\n- \"\\\\\"safari\\\\\": \\{\\\\n  \\\\\"version\\_added\\\\\": \\\\\"16\\\\\"\\\\n\\},\" — MDN Browser Compatibility Data\n\nThe cited MDN Browser Compatibility Data entry for timeout\\_static lists Safari version\\_added as 16. Source: https&#58;//chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json. Caveat: this verifies timeout(), not any().\n\n신뢰도: 높음\n\n출처: [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json.>), [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>); MDN Browser Compatibility Data\n\n</details>\n\n### **확인됨** AbortSignal.any() — For each signal of signals: if signal is aborted, then set resultSignal’s abort reason to signal’s abort reason and return resultSignal.\n\n<details>\n<summary>근거 보기</summary>\n\n- \"For each signal of signals: if signal is aborted, then set resultSignal’s abort reason to signal’s abort reason and return resultSignal.\" — WHATWG DOM Standard\n- \"The returned AbortSignal's reason will be already set to the reason of the first abort signal that was already aborted.\" — MDN\n\nThe normative algorithm exactly supports reason propagation and early return; MDN independently confirms that the first already-aborted input determines the returned signal’s reason.\n\n출처: [dom.spec.whatwg.org](<https://dom.spec.whatwg.org/>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/any_static>); WHATWG DOM Standard, MDN\n\n</details>\n\n### **확인됨** MDN says aborting any()’s returned signal does not abort inputs or cancel their timeouts.\n\n<details>\n<summary>근거 보기</summary>\n\n- \"Aborting the returned signal does not abort the other input signals or cancel their timeouts.\" — MDN\n\nMDN directly states that aborting AbortSignal.any()'s returned signal neither aborts input signals nor cancels their timeouts.\n\n출처: [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/any_static>); MDN\n\n</details>\n\n### **확인됨** WHATWG sets timeout()’s abort reason to a TimeoutError DOMException.\n\n<details>\n<summary>근거 보기</summary>\n\n- \"Returns an AbortSignal instance which will be aborted in milliseconds milliseconds. Its abort reason will be set to a “TimeoutError” DOMException.\" — WHATWG DOM Standard\n- \"Queue a global task on the timer task source given global to signal abort given signal and a new “TimeoutError” DOMException.\" — WHATWG DOM Standard\n\nThe WHATWG DOM Standard directly specifies TimeoutError DOMException as timeout()’s abort reason, both descriptively and in the normative algorithm. Source: https&#58;//dom.spec.whatwg.org/\n\n출처: [dom.spec.whatwg.org](<https://dom.spec.whatwg.org/>); WHATWG DOM Standard\n\n</details>\n\n### **확인됨** MDN defines browser timeout() in active time; suspended workers or bfcache can pause it.\n\n<details>\n<summary>근거 보기</summary>\n\n- \"The timeout is based on active rather than elapsed time, and will effectively be paused if the code is running in a suspended worker, or while the document is in a back-forward cache (\\\\\"bfcache\\\\\").\" — MDN\n\nMDN은 AbortSignal.timeout()이 경과 시간이 아닌 active time을 기준으로 하며, suspended worker 또는 bfcache에서 사실상 일시정지된다고 명시한다. 출처: https&#58;//developer.mozilla.org/en-US/docs/Web/API/AbortSignal/timeout\\_static\n\n출처: [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/timeout_static>); MDN\n\n</details>\n\n### **확인됨** MDN advises removing application-added abort listeners when the combined operation finishes.\n\n<details>\n<summary>근거 보기</summary>\n\n- \"If your code adds \\`abort\\` listeners to the combined signal, remove them when the operation finishes, just as you would for any other \\`AbortSignal\\`.\" — MDN\n\nMDN directly supports the lifecycle cleanup advice for listeners added to AbortSignal.any()'s combined signal. Source: https&#58;//developer.mozilla.org/en-US/docs/Web/API/AbortSignal/any\\_static\n\n출처: [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/any_static>); MDN\n\n</details>\n\n## 자세한 근거\n\n<details>\n<summary>근거 강도</summary>\n\n| 항목 | 상태 | 근거 | 중요한 이유 |\n|---|---|---|---|\n| Node.js AbortSignal.any() 안정성 상태 | 일부 | [nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>) | Limits how strongly method-level Stable can be stated. |\n| Node.js AbortSignal.timeout() 안정성 상태 | 일부 | [nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>) | Stability conclusion must remain documentation-scoped. |\n| AbortSignal.timeout() Edge 지원 버전 | 일부 | [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>) | Edge threshold needs explicit verification before firm recommendation. |\n| AbortSignal.timeout() 알려진 동작 주의점 | 일부 | [dom.spec.whatwg.org](<https://dom.spec.whatwg.org/>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/timeout_static>) | Runtime-specific timeout guidance must distinguish browser and Node.js behavior. |\n| Node.js AbortSignal.any() 최초 지원 버전 | 충분 | [nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>) | Critical Node.js compatibility baseline. |\n| Node.js AbortSignal.timeout() 최초 지원 버전 | 충분 | [nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>), [github.com](<https://github.com/nodejs/node/blob/main/doc/changelogs/CHANGELOG_V17.md>) | Critical Node.js compatibility baseline. |\n| AbortSignal.any() Chrome 지원 버전 | 충분 | [raw.githubusercontent.com](<https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json>) | Browser compatibility matrix entry. |\n| AbortSignal.any() Edge 지원 버전 | 충분 | [caniuse.com](<https://caniuse.com/wf-abortsignal-any>) | Browser compatibility matrix entry. |\n| AbortSignal.any() Firefox 지원 버전 | 충분 | [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/124>) | Browser compatibility matrix entry. |\n| AbortSignal.any() Safari 지원 버전 | 충분 | [webkit.org](<https://webkit.org/blog/15063/webkit-features-in-safari-17-4/>) | Browser compatibility matrix entry. |\n| AbortSignal.timeout() Chrome 지원 버전 | 충분 | [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>) | Exact support threshold and exception behavior matter. |\n| AbortSignal.timeout() Firefox 지원 버전 | 충분 | [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/100>), [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>) | Browser compatibility matrix entry. |\n| AbortSignal.timeout() Safari 지원 버전 | 충분 | [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>) | Browser compatibility matrix entry. |\n| AbortSignal.any() 알려진 동작 주의점 | 충분 | [dom.spec.whatwg.org](<https://dom.spec.whatwg.org/>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/any_static>) | Controls reason handling and listener/resource cleanup. |\n\n</details>\n\n<details>\n<summary>검증 공백과 미확인 단서</summary>\n\n<details>\n<summary>검증 공백 (5)</summary>\n\n- Latest docs provide section-level Stable wording but no method-level stability transition record.\n- No method-specific Stability 2 promotion record was retrieved.\n- Edge 124 is inferred through the BCD Chrome mirror; direct Edge wording was not extracted.\n- Direct Chrome and Safari official release documents were not retrieved; BCD remains the primary compatibility evidence.\n- Node.js active-time mapping and internal timer ref/unref behavior remain unverified.\n\n</details>\n\n<details>\n<summary>주의 (5)</summary>\n\n- Node.js 최신 Global objects 문서의 \"Stable\" 표시는 섹션 수준이며 any와 timeout 각각의 안정화 전환 버전은 제시하지 않는다. ([nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>))\n- Firefox 124(any)와 Firefox 100(timeout)은 감사에서 로컬 파일과 원격 URL의 증거 식별자 충돌이 확인되어 partially\\_supported로 남아 있다. ([raw.githubusercontent.com](<https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/124>), [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/100>))\n- Edge timeout 124는 Chrome 호환성 미러에서 추론되었고 직접적인 Edge 문구가 추출되지 않았다. Chrome·Safari 공식 릴리스 문서의 직접 대조도 남아 있다. ([chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>), [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json.>))\n- WHATWG와 MDN의 브라우저 timeout semantics는 확인되지만 Node.js의 active-time 대응과 내부 timer ref/unref 정책은 해결되지 않았다. ([dom.spec.whatwg.org](<https://dom.spec.whatwg.org/>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/timeout_static>))\n- 감사 인계 상태에서는 연구 질문과 검증 후보의 대응이 완료되었지만 verifier batch adoption은 blocked로 남아 있다.\n\n</details>\n\n<details>\n<summary>미확인 단서 (21)</summary>\n\n- Node.js v20.3.0 release notes were found, but an exact AbortSignal.any() quote was not captured. ([nodejs.org](<https://nodejs.org/en/blog/release/v20.3.0>))\n- The latest Node.js docs do not show a method-specific Stability transition row for AbortSignal.any(). ([nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>); research-questions.evidenceGap-001)\n- No method-specific Stability 2 promotion record was found for AbortSignal.timeout(). ([nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>); research-questions.question-002.gap-001)\n- MDN BCD marks Chrome 103–123 timeout() as partial and notes AbortError instead of TimeoutError. ([chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>))\n- Node.js docs describe timeout() as aborting after delay milliseconds, not browser active-time or bfcache semantics. ([nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>))\n- The exact ref/unref policy of Node.js AbortSignal.timeout()’s internal timer remains unverified. ([nodejs.org](<https://nodejs.org/api/timers.html>), [nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>); research-questions.question-006.gap-001)\n- WHATWG requires abortable promise APIs to reject immediately when given an already-aborted signal. ([dom.spec.whatwg.org](<https://dom.spec.whatwg.org/>))\n- An unreachable timeout signal is not guaranteed to cancel its timeout. ([developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/timeout_static>))\n- Node.js docs list AbortSignal.any() as added in v20.3.0 and v18.17.0. ([nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>))\n- Node.js Global objects documentation displays “Stability: 2 - Stable”. ([nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>))\n- Node.js docs list AbortSignal.timeout() as added in v17.3.0 and v16.14.0. ([nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>), [github.com](<https://github.com/nodejs/node/blob/main/doc/changelogs/CHANGELOG_V17.md>))\n- Node.js Global objects documentation displays “Stability: 2 - Stable”. ([nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>))\n- MDN BCD lists Chrome version\\_added as 116 for AbortSignal.any(). ([raw.githubusercontent.com](<https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json>))\n- The compatibility table lists Edge 116–154 as supported for AbortSignal.any(). ([caniuse.com](<https://caniuse.com/wf-abortsignal-any>))\n- Firefox 124 release notes state that AbortSignal.any() is now supported. ([developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/124>))\n- WebKit states Safari 17.4 adds support for AbortSignal.any(). ([webkit.org](<https://webkit.org/blog/15063/webkit-features-in-safari-17-4/>))\n- MDN BCD lists Chrome version\\_added as 124 for AbortSignal.timeout(). ([chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>))\n- MDN BCD marks Edge’s timeout() entry as a mirror of Chrome compatibility data. ([chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>))\n- MDN BCD lists Firefox version\\_added as 100 for AbortSignal.timeout(). ([chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/100>))\n- MDN BCD lists Safari version\\_added as 16 for AbortSignal.timeout(). ([chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>))\n- WHATWG sets the result signal’s reason to an already-aborted input’s reason and returns it. ([dom.spec.whatwg.org](<https://dom.spec.whatwg.org/>))\n\n</details>\n\n<details>\n<summary>결정 메모 (4)</summary>\n\n- Node.js 도입 버전은 명확하지만 메서드별 안정화 이력은 별도 확인이 필요하다. — 버전 호환성과 안정성 보장을 동일한 근거로 판단할 수 없다. — 도입 버전은 문서화된 기준으로 채택하고 안정성 주장은 제한적으로 표현한다. ([nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>), [raw.githubusercontent.com](<https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V17.md>))\n- AbortSignal.any()의 브라우저 지원은 Chrome·Edge·Safari에서 확인되지만 Firefox 기준은 미확정이다. — Firefox를 포함한 브라우저 baseline 결정에 영향을 준다. — Firefox는 feature detection 또는 fallback을 유지한다. ([raw.githubusercontent.com](<https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json>), [caniuse.com](<https://caniuse.com/wf-abortsignal-any>), [webkit.org](<https://webkit.org/blog/15063/webkit-features-in-safari-17-4/>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/124>))\n- AbortSignal.timeout()의 Chrome·Safari 기준은 확인되지만 Edge와 Firefox는 추가 검증이 필요하다. — 브라우저별 timeout 기능 의존성의 출시 기준이 달라진다. — 직접 검증 전까지 Edge와 Firefox를 확정 지원 대상으로 선언하지 않는다. ([chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/100>), [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json.>))\n- 감사 패킷의 verifier batch adoption이 blocked 상태다. — 개별 판정과 별개로 자동 인계 완료로 간주할 수 없다. — 최종 배포 전 수동 검토를 거친다.\n\n</details>\n\n</details>\n\n<details>\n<summary>조사 범위와 방법</summary>\n\n- 조사 유형: api\\_reference.\n- 조사 깊이: standard.\n- 조사 질문: 6.\n- 계획한 검증 항목: 14.\n- 보고서 형식: research\\_brief.\n- 조사 범위 충족도: 일부 4, 충분 2.\n- 방법: 질문을 계획하고 출처를 조사한 뒤, 주장을 정리하고 일부를 검증했습니다. 자동 감사 결과를 반영해 보고서를 작성했습니다.\n\n</details>\n\n<details>\n<summary>감사 요약</summary>\n\n- 주장: 확인됨 16, 일부 확인 2, 근거 부족 0, 출처 상충 0, 검증 불가 0.\n- 검증 항목: 전체 14, 충분 10, 일부 4, 누락·상충 0.\n- 조사 질문: 6.\n- 인용 대조(엔진): 전체 29개 중 23개 일치(검증 모델이 가져온 본문 0개, 엔진이 다시 가져온 본문 23개). 미확인 6개와 사유는 [근거 감사](audit.md)에 나옵니다.\n\n출처 검증: 엔진이 웹 인용 29개 중 23개를 출처 본문에서 찾았습니다(자세한 내용은 근거 감사 참고). 가져온 본문에서 인용을 찾지 못한 주장은 확인됨으로 표시하지 않습니다. 인용이 주장을 뒷받침하는지는 검증 모델이 판단합니다.\n\n</details>\n\n<details>\n<summary>출처 목록</summary>\n\n- **nodejs.org**: [nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>), [nodejs.org](<https://nodejs.org/en/blog/release/v20.3.0>), [nodejs.org](<https://nodejs.org/api/timers.html>)\n- **github.com**: [github.com](<https://github.com/nodejs/node/blob/main/doc/changelogs/CHANGELOG_V17.md>)\n- **raw.githubusercontent.com**: [raw.githubusercontent.com](<https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json>), [raw.githubusercontent.com](<https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V17.md>)\n- **caniuse.com**: [caniuse.com](<https://caniuse.com/wf-abortsignal-any>)\n- **developer.mozilla.org**: [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/124>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/100>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/any_static>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/timeout_static>)\n- **webkit.org**: [webkit.org](<https://webkit.org/blog/15063/webkit-features-in-safari-17-4/>)\n- **chromium.googlesource.com**: [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>), [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json.>)\n- **dom.spec.whatwg.org**: [dom.spec.whatwg.org](<https://dom.spec.whatwg.org/>)\n\n</details>\n\n<details>\n<summary>관련 자료</summary>\n\n- [근거 감사](audit.md) — 주장 판정, 검증 항목, 공백, 렌더링 진단.\n- [구조화된 출처 참조](refs.json) — 최종 작업에 사용한 출처 참조 목록.\n- [구조화된 보고서](control.json) — 최종 보고서 데이터와 완료 요약.\n\n</details>",
+  "auditMarkdown": "# Research audit\n\nThis artifact preserves the detailed claim/gap/source ledger behind `final-report.md`.\n\nSource verification: the engine found 23 of 29 quoted web passages on the cited pages (see Quote check in the audit); a claim whose quotes were not on their fetched page is not reported as verified; whether a found quote supports its claim is the verifiers' judgment.\n\n## Evidence level\n\n- Audited claims (18 total): 16 verified, 2 partially supported, 0 unsupported, 0 conflicting, 0 verification blocked.\n- Fact slots: 10 filled, 4 partial, 0 missing/conflicting, 14 total.\n- Outside the audited-claim denominator: 21 preserved unverified leads available to synthesis, 0 additional leads omitted by a schema cap, 5 coverage gaps.\n- The zero unsupported/conflicting/blocked counts apply only to the 18 audited claims; preserved leads and gaps remain separate.\n\n## Synthesis caveats\n\n- Node.js 최신 Global objects 문서의 \"Stable\" 표시는 섹션 수준이며 any와 timeout 각각의 안정화 전환 버전은 제시하지 않는다.\n- Firefox 124(any)와 Firefox 100(timeout)은 감사에서 로컬 파일과 원격 URL의 증거 식별자 충돌이 확인되어 partially\\_supported로 남아 있다.\n- Edge timeout 124는 Chrome 호환성 미러에서 추론되었고 직접적인 Edge 문구가 추출되지 않았다. Chrome·Safari 공식 릴리스 문서의 직접 대조도 남아 있다.\n- WHATWG와 MDN의 브라우저 timeout semantics는 확인되지만 Node.js의 active-time 대응과 내부 timer ref/unref 정책은 해결되지 않았다.\n- 감사 인계 상태에서는 연구 질문과 검증 후보의 대응이 완료되었지만 verifier batch adoption은 blocked로 남아 있다.\n\n## Claim verdict ledger\n\n| ID | Status | Claim/support | Caveat/source |\n|---|---|---|---|\n| claim-001 | verified | Added in: v20.3.0, v18.17.0 | [nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>); verify-core-claims, Node.js Global objects documentation |\n| claim-002 | partially\\_supported | Stability: 2 - Stable | 문서가 직접 뒷받침하는 값은 AbortSignal.any()의 도입 버전 v20.3.0 및 v18.17.0이며, 개별 안정화 버전은 명시되지 않는다. |\n| claim-003 | verified | Added in: v17.3.0, v16.14.0 | [nodejs.org](<https://nodejs.org/download/release/latest-v24.x/docs/api/globals.html>), [raw.githubusercontent.com](<https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V17.md>); verify-core-claims.claim-003, Node.js v24 API documentation, Node.js v17 CHANGELOG |\n| claim-004 | partially\\_supported | Stability: 2 - Stable | The source supports that AbortSignal.timeout() was added in Node.js v17.3.0 and v16.14.0, but does not verify a specific stable-transition version. |\n| claim-005 | verified | \"chrome\": \\{ \"version\\_added\": \"116\" \\} | [raw.githubusercontent.com](<https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json>); verify-core-claims.claim-005, MDN Browser Compatibility Data |\n| claim-006 | verified | \"edge\": \"mirror\" | [raw.githubusercontent.com](<https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json>), [caniuse.com](<https://caniuse.com/wf-abortsignal-any>); verify-core-claims.claim-006, MDN Browser Compatibility Data, Can I use |\n| claim-007 | verified | \"firefox\": \\{ \"version\\_added\": \"124\" \\} | [raw.githubusercontent.com](<https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/124>); verify-core-claims.claim-007, MDN Browser Compatibility Data, Mozilla/MDN Firefox 124 release notes |\n| claim-008 | verified | \"safari\": \\{ \"version\\_added\": \"17.4\" \\} | [raw.githubusercontent.com](<https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/AbortSignal.json>), [webkit.org](<https://webkit.org/blog/15063/webkit-features-in-safari-17-4/>); verify-core-claims.claim-008, MDN Browser Compatibility Data, WebKit |\n| claim-009 | verified | Chrome — \"version\\_added\": \"124\" | Chrome 103–123은 부분 구현이며, TimeoutError를 사용하는 지원 항목은 Chrome 124부터다. |\n| claim-010 | verified | \"edge\": \"mirror\" | Edge의 구체적인 지원 버전은 이 항목에 직접 기재되지 않으며 Chrome 데이터의 mirror 관계로 해석된다. |\n| claim-011 | verified | Firefox — \"version\\_added\": \"100\" | [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/100>); verify-core-claims.claim-011, MDN Browser Compatibility Data, Mozilla/MDN Firefox 100 release notes |\n| claim-012 | verified | Safari — \"version\\_added\": \"16\" | [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json.>), [chromium.googlesource.com](<https://chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json>); verify-core-claims.claim-012, MDN Browser Compatibility Data |\n| claim-013 | verified | AbortSignal.any() — For each signal of signals: if signal is aborted, then set resultSignal’s abort reason to signal’s abort reason and return resultSignal. | [dom.spec.whatwg.org](<https://dom.spec.whatwg.org/>), [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/any_static>); verify-core-claims.claim-013, WHATWG DOM Standard, MDN |\n| claim-014 | verified | MDN says aborting any()’s returned signal does not abort inputs or cancel their timeouts. | [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/any_static>); verify-core-claims.claim-014, MDN |\n| claim-015 | verified | WHATWG sets timeout()’s abort reason to a TimeoutError DOMException. | [dom.spec.whatwg.org](<https://dom.spec.whatwg.org/>); verify-core-claims.claim-015, WHATWG DOM Standard |\n| claim-016 | verified | MDN defines browser timeout() in active time; suspended workers or bfcache can pause it. | [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/timeout_static>); verify-core-claims.claim-016, MDN |\n| claim-017 | verified | MDN advises removing application-added abort listeners when the combined operation finishes. | [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/any_static>); verify-tail-claims, MDN |\n| claim-018 | verified | MDN says timeout() provides no way to cancel its timeout. | [developer.mozilla.org](<https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/timeout_static>); verify-tail-claims.claim-018, MDN |\n\n## Fact slot coverage\n\n| Slot | Status | Best value | Gap/impact |\n|---|---|---|---|\n| slot-001 | filled | Added in v20.3.0 and v18.17.0. | Critical Node.js compatibility baseline. |\n| slot-002 | partial | Global objects documentation is Stability 2 - Stable; method-specific stability history is not shown. | No method-level stability transition record was retrieved. |\n| slot-003 | filled | Added in v17.3.0 and backported to v16.14.0. | Critical Node.js compatibility baseline. |\n| slot-004 | partial | Global objects documentation is Stability 2 - Stable; method-specific promotion history is not shown. | No method-level Stability 2 promotion record was retrieved. |\n| slot-005 | filled | Chrome 116. | Browser compatibility matrix entry. |\n| slot-006 | filled | Edge 116 is listed as supported in the compatibility table. | Browser compatibility matrix entry. |\n| slot-007 | filled | Firefox 124. | Browser compatibility matrix entry. |\n| slot-008 | filled | Safari 17.4. | Browser compatibility matrix entry. |\n| slot-009 | filled | Full support at Chrome 124; Chrome 103–123 is partial. | Exact support threshold and exception behavior matter. |\n| slot-010 | partial | Edge is a mirror of Chrome compatibility data; 124 is inferred from that mirror. | Direct Edge version wording was not extracted. |\n| slot-011 | filled | Firefox 100. | Browser compatibility matrix entry. |\n| slot-012 | filled | Safari 16. | Browser compatibility matrix entry. |\n| slot-013 | filled | Already-aborted inputs determine the result reason during iteration; later aborts propagate their reason, but returned-signal abort does not cascade. | Controls reason handling and listener/resource cleanup. |\n| slot-014 | partial | WHATWG gives TimeoutError; browser MDN uses active time and has no cancellation API; Node docs state delay milliseconds. | Node-specific active-time mapping and internal timer ref/unref policy remain unresolved. |\n\n## Remaining gaps\n\nNo remaining gaps were reported.\n\n## Claims used in executive synthesis\n\n- **claim-001** (verified): Added in: v20.3.0, v18.17.0\n- **claim-003** (verified): Added in: v17.3.0, v16.14.0\n- **claim-005** (verified): \"chrome\": \\{ \"version\\_added\": \"116\" \\}\n- **claim-006** (verified): \"edge\": \"mirror\"\n- **claim-008** (verified): \"safari\": \\{ \"version\\_added\": \"17.4\" \\}\n- **claim-009** (verified): Chrome — \"version\\_added\": \"124\"\n- **claim-012** (verified): Safari — \"version\\_added\": \"16\"\n- **claim-013** (verified): AbortSignal.any() — For each signal of signals: if signal is aborted, then set resultSignal’s abort reason to signal’s abort reason and return resultSignal.\n- **claim-014** (verified): MDN says aborting any()’s returned signal does not abort inputs or cancel their timeouts.\n- **claim-015** (verified): WHATWG sets timeout()’s abort reason to a TimeoutError DOMException.\n- **claim-016** (verified): MDN defines browser timeout() in active time; suspended workers or bfcache can pause it.\n- **claim-017** (verified): MDN advises removing application-added abort listeners when the combined operation finishes.\n- **claim-002** (partially\\_supported): Stability: 2 - Stable\n- **claim-004** (partially\\_supported): Stability: 2 - Stable\n- **claim-007** (verified): \"firefox\": \\{ \"version\\_added\": \"124\" \\}\n- **claim-010** (verified): \"edge\": \"mirror\"\n- **claim-011** (verified): Firefox — \"version\\_added\": \"100\"\n- **claim-018** (verified): MDN says timeout() provides no way to cancel its timeout.\n\n## Quote check (engine)\n\nThe engine looked for each verifier quote in the page text the verifier's own tool returned for that URL, otherwise on the cited page fetched by the engine itself. No model was involved; verdicts above are unchanged.\n\n- Quotes: 29; found 23 (exact 14, after normalization 9, math notation 0); pages fetched 11; not checked 6.\n\n| Claim | Source | Quote | Why not checked |\n| --- | --- | --- | --- |\n| claim-006 | https&#58;//caniuse.com/wf-abortsignal-any | \\#\\#\\#\\# Edge 1. ❌ 12 - 115: Not supported 2. ✅ 116 - 154: Supported | not found on the page |\n| claim-008 | https&#58;//webkit.org/blog/15063/webkit-features-in-safari-17-4/ | Lastly, WebKit for Safari 17.4 adds support for the 【92†\\`AbortSignal.any()\\`†developer.mozilla.org】 | not found on the page |\n| claim-009 | https&#58;//chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json | \"chrome\": \\[ \\{ \"version\\_added\": \"124\" \\}, \\{ \"version\\_added\": \"103\", \"version\\_removed\": \"124\", \"partial\\_implementation\": true, \"notes\": \"Always aborts with an \\`AbortError\\` on timeout, not a \\`TimeoutError\\`.\"… | not found on the page |\n| claim-010 | https&#58;//chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json | \"edge\": \"mirror\", | not found on the page |\n| claim-011 | https&#58;//chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json | \"version\\_added\": \"100\" | not found on the page |\n| claim-012 | https&#58;//chromium.googlesource.com/external/github.com/mdn/browser-compat-data/%2B/8d6e771cb2ecd7b8b722f4beb1c8fd1e7cf3ec09/api/AbortSignal.json | \"safari\": \\{ \"version\\_added\": \"16\" \\}, | not found on the page |\n\n## Renderer diagnostics\n\n- Executive word count: 2124.\n- Rendered source URLs: 15/15.\n- Render warnings: 0.",
+  "wordCount": 2124,
   "sourceUrlCount": 15,
   "totalSourceUrlCount": 15,
   "sourceUrls": [
@@ -13432,16 +12461,16 @@
   ],
   "claimSummary": {
    "total": 18,
-   "verified": 14,
-   "partially_supported": 4,
+   "verified": 16,
+   "partially_supported": 2,
    "unsupported": 0,
    "conflicting": 0,
    "verification_blocked": 0
   },
   "factSlotSummary": {
    "total": 14,
-   "filled": 8,
-   "partial": 6,
+   "filled": 10,
+   "partial": 4,
    "missingOrConflicting": 0
   },
   "quoteCheck": {
@@ -13474,8 +12503,8 @@
    "renderedRecommendations": 4,
    "actionItems": 4,
    "renderedActionItems": 4,
-   "caveatsAndGaps": 37,
-   "renderedCaveatsAndGaps": 37,
+   "caveatsAndGaps": 35,
+   "renderedCaveatsAndGaps": 35,
    "factSlots": 14,
    "renderedFactSlots": 14,
    "sourceUrls": 15,

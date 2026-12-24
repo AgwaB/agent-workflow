@@ -20,8 +20,10 @@ const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
 // expected rejection. All other recordings still have to validate normally.
 const HISTORICAL_FINAL_AUDIT =
 	"research-deep-research-tiered-verification-opt-in-88c698/task-12/final-audit.main";
+// 2026-12-24: hash re-pinned after one recorded edit only: caveatNotes[1].gapIds emptied (its two
+// gaps no longer exist after the claim-gate URL-row fix; see test/helpers/support-replay.mjs).
 const HISTORICAL_FINAL_AUDIT_HASH =
-	"3a0e48be6721762e5dd2e7d6f8c8c0f40d2f50f1b3aff991900a1b238ce99424";
+	"1d1f5f18d3744c6c1958b3abd6401d7599157c3a2f10554207e6fe4ce1b3e24e";
 const HISTORICAL_FINAL_AUDIT_ISSUES = [
 	{ path: "$.synthesis.conclusion", message: "required property is missing" },
 	{ path: "$.synthesis.keyPoints", message: "required property is missing" },

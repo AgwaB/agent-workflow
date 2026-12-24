@@ -113,10 +113,7 @@
           "claim-007",
           "claim-011"
         ],
-        "gapIds": [
-          "gap-remaining-001",
-          "gap-remaining-002"
-        ]
+        "gapIds": []
       },
       {
         "note": "Edge timeout 124는 Chrome 호환성 미러에서 추론되었고 직접적인 Edge 문구가 추출되지 않았다. Chrome·Safari 공식 릴리스 문서의 직접 대조도 남아 있다.",

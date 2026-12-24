@@ -2,6 +2,7 @@ import localQuoteGate, {
 	isConservativeLocalLocator,
 	isLocalLocator,
 	localEvidenceRefs,
+	nonLocalFieldsOfUrlRow,
 } from "./local-quote-gate.mjs";
 
 import {
@@ -84,11 +85,13 @@ function looksLikeLocalSourceRef(value) {
 	return isConservativeLocalLocator(value);
 }
 
-function collectEvidenceRefs(claim) {
+function collectEvidenceRefs(claim, urlToSourceRef) {
 	const refs = new Set([...collectUrls(claim)]);
 	for (const row of Array.isArray(claim?.evidence) ? claim.evidence : []) {
 		if (!row || typeof row !== "object") continue;
-		const localRefs = new Set(localEvidenceRefs(row));
+		const localRefs = new Set(
+			localEvidenceRefs(row, isLocalLocator, workflowIdOptions(urlToSourceRef)),
+		);
 		for (const value of Object.values(row)) {
 			if (typeof value !== "string") continue;
 			if (
@@ -139,6 +142,69 @@ function collectWorkflowSourceRefs(value, refs = new Set()) {
 
 function isWorkflowSourceRef(value) {
 	return /^wsrc_[a-f0-9]{32}$/.test(String(value ?? "").trim());
+}
+
+// Research-stage source ids. normalize-input-packet names every research item
+// after the research source it came from (`<source>.fact-001`,
+// `<source>.source-003`, ...; the source name is the research stage alias,
+// e.g. `research-questions` or `research-questions.rq-003`) and keeps the
+// research stage's own item ids. A ref is a workflow source id when it is one
+// of those exact ids, or a known research source name followed by one
+// separator and a single plain token (`<source>/s22`, `<source>:source-014`).
+// The token may not contain a dot or a slash, so `<source>/notes.md` stays a
+// path. Without a packet nothing is recognized (fail closed).
+const WORKFLOW_ID_TOKEN_RE = /^[A-Za-z0-9_-]+$/u;
+
+function buildWorkflowSourceIdRecognizer(normalizeInputPacket) {
+	const packet = normalizeInputPacket?.packet;
+	const research = packet?.research;
+	const exact = new Set();
+	const sourceNames = new Set();
+	for (const key of [
+		"extractedFacts",
+		"claims",
+		"sources",
+		"evidenceGaps",
+		"questionBudgetLedger",
+	]) {
+		for (const item of Array.isArray(research?.[key]) ? research[key] : []) {
+			if (!item || typeof item !== "object") continue;
+			const sourceId =
+				typeof item.sourceId === "string" ? item.sourceId.trim() : "";
+			if (sourceId) sourceNames.add(sourceId);
+			for (const id of [item.id, item.originLocator]) {
+				if (typeof id === "string" && id.trim()) exact.add(id.trim());
+			}
+		}
+	}
+	const coverageRows = packet?.researchQuestionCoverage?.rows;
+	for (const row of Array.isArray(coverageRows) ? coverageRows : []) {
+		for (const sourceId of Array.isArray(row?.sourceIds) ? row.sourceIds : [])
+			if (typeof sourceId === "string" && sourceId.trim())
+				sourceNames.add(sourceId.trim());
+	}
+	const names = [...sourceNames].sort((a, b) => b.length - a.length);
+	return (value) => {
+		const text = typeof value === "string" ? value.trim() : "";
+		if (!text) return false;
+		if (exact.has(text)) return true;
+		const name = names.find(
+			(candidate) =>
+				text.length > candidate.length + 1 && text.startsWith(candidate),
+		);
+		if (!name) return false;
+		const separator = text[name.length];
+		const rest = text.slice(name.length + 1);
+		return "./:#".includes(separator) && WORKFLOW_ID_TOKEN_RE.test(rest);
+	};
+}
+
+// The URL lookup carries the research-stage id recognizer, so every caller
+// that classifies evidence rows sees the same workflow ids.
+function workflowIdOptions(urlToSourceRef) {
+	return typeof urlToSourceRef?.isWorkflowSourceId === "function"
+		? { isWorkflowSourceId: urlToSourceRef.isWorkflowSourceId }
+		: {};
 }
 
 function sourceUrlArray(value) {
@@ -227,6 +293,8 @@ async function buildUrlSourceRefLookup(normalizeInputPacket, context) {
 		for (const [index, url] of urls.entries())
 			addUrlSourceRef(urlToSourceRef, url, refs[index] ?? refs[0]);
 	}
+	urlToSourceRef.isWorkflowSourceId =
+		buildWorkflowSourceIdRecognizer(normalizeInputPacket);
 	return urlToSourceRef;
 }
 
@@ -245,7 +313,14 @@ function sourceRefsForUrls(urls, urlToSourceRef) {
 }
 
 function emptySourceIdentities() {
-	return { workflowRefs: new Set(), urlKeys: new Set(), localRefs: new Set() };
+	// urlNamedLocalRefs: the localRefs that are a typed path naming the same
+	// object's URL file. They match like any local ref but are no conflict.
+	return {
+		workflowRefs: new Set(),
+		urlKeys: new Set(),
+		localRefs: new Set(),
+		urlNamedLocalRefs: new Set(),
+	};
 }
 
 function normalizeLocalSourceRef(value) {
@@ -257,9 +332,14 @@ function normalizeLocalSourceRef(value) {
 	return text || null;
 }
 
-function addSourceIdentity(identities, value, urlToSourceRef) {
+// `urlRow`/`key`: set when the value comes from a field of an object that
+// carries an http(s) URL; fields that do not name a local file there
+// (nonLocalFieldsOfUrlRow) add no local identity; a typed path naming the URL
+// file is recorded as URL-named (coherent). URLs are always added.
+function addSourceIdentity(identities, value, urlToSourceRef, urlRow, key) {
 	if (Array.isArray(value)) {
-		for (const item of value) addSourceIdentity(identities, item, urlToSourceRef);
+		for (const item of value)
+			addSourceIdentity(identities, item, urlToSourceRef, urlRow, key);
 		return;
 	}
 	if (typeof value !== "string") return;
@@ -275,9 +355,25 @@ function addSourceIdentity(identities, value, urlToSourceRef) {
 		identities.workflowRefs.add(text);
 		return;
 	}
+	// A research-stage source id is never a file. One that is spelled like a
+	// path (and so was matched as a local identity before) stays matchable, as
+	// a workflow identity: the same id on a row and its candidate still meets.
+	// Ids that were never an identity are not made one here, so the meaning of
+	// evidence_source_mismatch does not change.
+	if (
+		(key === undefined || key === "sourceRef" || key === "sourceRefs") &&
+		urlToSourceRef?.isWorkflowSourceId?.(text) &&
+		(looksLikeLocalSourceRef(text) || isExplicitLocalUrl(text))
+	) {
+		identities.workflowRefs.add(text);
+		return;
+	}
+	if (urlRow?.isNonLocal(key, text)) return;
 	if (looksLikeLocalSourceRef(text) || isExplicitLocalUrl(text)) {
 		const local = normalizeLocalSourceRef(text);
 		if (local) identities.localRefs.add(local);
+		if (local && urlRow?.namesUrl(key, text))
+			identities.urlNamedLocalRefs.add(local);
 	}
 }
 
@@ -291,6 +387,7 @@ function collectSourceIdentitiesFromObject(value, identities, urlToSourceRef) {
 	const hasTypedLocalLocator = ["file", "path", "repoPath", "localPath"].some(
 		(key) => isConservativeLocalLocator(value[key]),
 	);
+	const urlRow = nonLocalFieldsOfUrlRow(value, workflowIdOptions(urlToSourceRef));
 	for (const key of [
 		"sourceRef",
 		"sourceRefs",
@@ -307,7 +404,7 @@ function collectSourceIdentitiesFromObject(value, identities, urlToSourceRef) {
 		// `source` is a human label when a typed local locator is present. Do
 		// not turn that label into a second filesystem identity.
 		if (key === "source" && hasTypedLocalLocator) continue;
-		addSourceIdentity(identities, value[key], urlToSourceRef);
+		addSourceIdentity(identities, value[key], urlToSourceRef, urlRow, key);
 	}
 	for (const key of ["sourceRead", "sourceCard", "sourceEvidence"])
 		collectSourceIdentitiesFromObject(value[key], identities, urlToSourceRef);
@@ -338,6 +435,10 @@ function candidateSourceIdentities(candidate, urlToSourceRef) {
 	const hasTypedLocalLocator = ["file", "path", "repoPath", "localPath"].some(
 		(key) => isConservativeLocalLocator(candidate[key]),
 	);
+	const urlRow = nonLocalFieldsOfUrlRow(
+		candidate,
+		workflowIdOptions(urlToSourceRef),
+	);
 	for (const key of [
 		"sourceRef",
 		"sourceRefs",
@@ -352,7 +453,7 @@ function candidateSourceIdentities(candidate, urlToSourceRef) {
 		"localPath",
 	]) {
 		if (key === "source" && hasTypedLocalLocator) continue;
-		addSourceIdentity(identities, candidate[key], urlToSourceRef);
+		addSourceIdentity(identities, candidate[key], urlToSourceRef, urlRow, key);
 	}
 	return identities;
 }
@@ -406,10 +507,13 @@ function sourceIdentityConsistency(value, urlToSourceRef, { allowMixedSources = 
 	const urls = explicitHttpUrls(value);
 	const identities = evidenceRowSourceIdentities(value, urlToSourceRef);
 	const mappedRefs = new Set(sourceRefsForUrls(urls, urlToSourceRef));
-	if (!allowMixedSources && identities.localRefs.size > 0 && urls.length > 0) {
+	const conflictingLocalRefs = [...identities.localRefs].filter(
+		(ref) => !identities.urlNamedLocalRefs.has(ref),
+	);
+	if (!allowMixedSources && conflictingLocalRefs.length > 0 && urls.length > 0) {
 		return {
 			reasonCode: "local_file_and_remote_url_conflict",
-			localRefs: [...identities.localRefs].sort(),
+			localRefs: conflictingLocalRefs.sort(),
 			remoteUrls: [...new Set(urls.flatMap(canonicalUrlKeys))].sort(),
 			reason:
 				"evidence row declared both a local file identity and a remote URL without a known coherent mapping",
@@ -1754,7 +1858,7 @@ export default async function claimEvidenceGate({
 	}) {
 		if (!claim || typeof claim !== "object") return;
 		gateSummary.total += 1;
-		const evidenceRefs = [...collectEvidenceRefs(claim)];
+		const evidenceRefs = [...collectEvidenceRefs(claim, urlToSourceRef)];
 		const localEvidenceRefs = new Set([
 			...collectLocalEvidenceRefs(claim),
 			...collectLocalEvidenceRefs(candidate),
@@ -1944,6 +2048,7 @@ export default async function claimEvidenceGate({
 				next.evidence,
 				context,
 				isLocalLocator,
+				workflowIdOptions(urlToSourceRef),
 			);
 			if (localRows.length > 0) next.localQuoteGate = localRows;
 			const failed = localRows.filter((row) => row.status !== "verified");

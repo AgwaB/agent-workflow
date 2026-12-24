@@ -16,6 +16,16 @@ export interface PiErrorRule extends ErrorClassificationRule {
 }
 
 export const PI_ERROR_RULES: readonly PiErrorRule[] = [
+	// Pi exits 1 while loading the anthropic-auth extension because it could not record its use of its
+	// state folder (a concurrent start; sibling workers started seconds before and after succeeded;
+	// live, 2026-12). Only this message: the extension's permanent variant ("… state folder: the holder
+	// file there is invalid.") and every other extension load error stay unmatched (`unknown`).
+	{
+		class: "transient",
+		match:
+			/Failed to load extension: anthropic-auth could not record its use of its state folder, so it refuses to use that folder\./,
+		evidence: "live",
+	},
 	// Context overflow is permanent for the same request.
 	{
 		class: "permanent",
