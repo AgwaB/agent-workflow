@@ -243,17 +243,82 @@ function referenceList(item, limit = 3, { table = false } = {}) {
 	return [markdownLinkList([...urls], limit), [...rest].slice(0, limit).join(", ")].filter(Boolean).join("; ");
 }
 
+// Ids the workflow gives its sources and facts: "research-questions.rq-901.fact-902", "rq-901/s2", "source-901". Text after
+// a full id is the reader's ("source-901 Plate 4"). Real names may look alike ("RQ-4", "rfc9110", "source-12.md").
+const SOURCE_ID = /^(?:(?:research-questions|verify-claims)(?:[.:/][\w-]+)+|rq-?\d+(?:[.:/-][A-Za-z][\w-]*)+|rq-\d{3}|source-rq-\d+(?:-\d+)*|(?:source|src|fact)-\d+(?:-\d+)*|wsrc_\w+)(?:\[\d+\])?$/;
+const SOURCE_ID_PREFIX = /^(?:(?:research-questions(?:[.:/][\w-]+)+|(?:source|src|fact)-\d{3})(?::\s+|\s+)(?=\S)|rq-?\d{3}-(?=\S+\s))/;
+const FILE_NAME = /\.[a-z][a-z0-9]{0,4}(?:[:#]L?\d[\dL,-]*)?$/i;
+
+/** What a reader can use of a source reference: a title, a path or a name, or "" when it was only the run's own id. */
+function readerReference(value, field) {
+	const text = cleanText(value).replace(/^(?:local:|local_repo[:\s])\s*/i, "");
+	if (LOCAL_FIELDS.test(field) || FILE_NAME.test(text)) return text;
+	// A sourceRef of one lower-case word ("tidal-notes", "tide-map:legend") is the label a worker gave its source, whose
+	// title and address are in other fields. A numbered name ("rfc9110", "iso-27001") can be looked up.
+	const label = /refs?$/i.test(field) && /^(?:[a-z]|\d+[a-z]+-)[\w.:-]*$/.test(text) && !/^[a-z]+[:-]?\d[\d.-]{2,}$/.test(text);
+	return label || SOURCE_ID.test(text) ? "" : text.replace(SOURCE_ID_PREFIX, "");
+}
+
+/** The report's source line: links whose labels differ, then file paths and titles. The ids stay in audit.md. */
+function readerSources(item) {
+	const urls = new Set();
+	const rest = new Set();
+	for (const [text, field] of references(item)) {
+		const url = URL_FIELDS.test(field) ? validHttpUrl(text) : null;
+		if (url) {
+			urls.add(url);
+			continue;
+		}
+		const reference = readerReference(text, field);
+		if (!reference) continue;
+		const locator = localLocator(reference, field);
+		rest.add(locator ? inlineCode(locator) : escapeMarkdownText(reference));
+	}
+	return [labelledLinks([...urls]), [...rest].join(", ")].filter(Boolean).join("; ");
+}
+
 function renderLocalLocator(locator) {
 	return inlineCode(locator);
 }
 
+function markdownLink(url, label) {
+	// Angle destinations already allow parentheses. Entities protect only
+	// Markdown syntax (including pipes when a link appears in a GFM table).
+	const destination = url.replace(/[&<>|]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "|": "&#124;" })[char]);
+	return `[${escapeMarkdownText(label)}](<${destination}>)`;
+}
+
 function markdownLinkList(urls, maxItems = 3) {
-	return urls.slice(0, maxItems).map((url) => {
-		// Angle destinations already allow parentheses. Entities protect only
-		// Markdown syntax (including pipes when a link appears in a GFM table).
-		const destination = url.replace(/[&<>|]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "|": "&#124;" })[char]);
-		return `[${escapeMarkdownText(hostOf(url))}](<${destination}>)`;
-	}).join(", ");
+	return urls.slice(0, maxItems).map((url) => markdownLink(url, hostOf(url))).join(", ");
+}
+
+/** A link shows its host; links to one host in the same list show as much of the address as tells them apart. */
+function labelledLinks(urls) {
+	const decoded = (text) => {
+		try {
+			return decodeURIComponent(text);
+		} catch {
+			return text;
+		}
+	};
+	const pathOf = (url) => new URL(url).pathname;
+	const forms = [
+		hostOf,
+		(url) => {
+			const parts = pathOf(url).split("/").filter(Boolean);
+			return `${hostOf(url)}/${parts.length > 1 ? "…/" : ""}${decoded(parts.at(-1) ?? "")}`;
+		},
+		(url) => `${hostOf(url)}${decoded(pathOf(url))}`,
+		(url) => decoded(url.replace(/^https?:\/\//i, "")),
+	].map((form) => {
+		const labels = urls.map(form);
+		const counts = new Map();
+		for (const label of labels) counts.set(label, (counts.get(label) ?? 0) + 1);
+		return labels.map((label) => (counts.get(label) === 1 ? label : undefined));
+	});
+	return urls
+		.map((url, index) => markdownLink(url, forms.find((labels) => labels[index])?.[index] ?? url))
+		.join(", ");
 }
 
 function itemText(item, fields, fallback = "") {
@@ -1341,19 +1406,19 @@ function claimToFinding(row) {
 
 function evidenceCitationText(row, ko = false, quoteFirst = false) {
 	if (!isRecord(row)) return "";
-	const source = row.file ?? row.repo ?? row.sourceRef ?? row.source ?? row.url;
+	const source = ["file", "repo", "sourceRef", "source", "url"].map((field) => readerReference(row[field], field)).find(Boolean);
 	const lineStart = Number(row.lineStart ?? row.line);
 	const lineEnd = Number(row.lineEnd ?? row.lineStart ?? row.line);
-	let location = cleanText(source);
+	let location = source ?? (ko ? "출처" : "source");
 	if (Number.isSafeInteger(lineStart) && lineStart > 0) {
 		const range = `${lineStart}-${Number.isSafeInteger(lineEnd) && lineEnd > 0 ? lineEnd : lineStart}`;
 		location += ko ? ` ${range}행` : ` lines ${range}`;
-	} else if (row.excerptLocation) {
+	} else if (row.excerptLocation && !location.endsWith(cleanText(row.excerptLocation))) {
 		location += ` ${cleanText(row.excerptLocation)}`;
 	}
 	const quote = typeof row.quote === "string" ? row.quote : "";
 	const exactQuote = quote ? escapeMarkdownText(quote, { quote: true }) : "";
-	const label = escapeMarkdownText(location || (ko ? "출처" : "source"));
+	const label = escapeMarkdownText(location);
 	if (quoteFirst) return [exactQuote, label].filter(Boolean).join(" — ");
 	return [label, exactQuote ? `quote ${exactQuote}` : ""]
 		.filter(Boolean)
@@ -1686,7 +1751,7 @@ function scaleValue(number, word) {
  * strength table); a gap without related areas shows its scope item. The packet
  * (final-audit-packet control) keeps the ids.
  */
-function withCoverageGapText(gap, slotById) {
+function withCoverageGapText(gap, slotById, korean) {
 	const ownText = ["gap", "finding", "claim", "note", "reason"].some(
 		(key) => typeof gap?.[key] === "string" && gap[key].trim(),
 	);
@@ -1697,14 +1762,53 @@ function withCoverageGapText(gap, slotById) {
 		.map((slot) => {
 			const area = cleanText(slot.readerArea ?? slot.label ?? slot.slotId);
 			// Parts are joined with "; ", so a part's own closing full stop is dropped.
-			const missing = cleanText(slot.readerGap ?? slot.gapReason).replace(
-				/[.。]$/u,
-				"",
-			);
+			const missing = withReaderSlotReasons(
+				cleanText(slot.readerGap ?? slot.gapReason),
+				korean,
+			).replace(/[.。]$/u, "");
 			return `${area}${missing ? `: ${missing}` : ""}`;
 		});
 	const text = parts.length ? parts.join("; ") : cleanText(gap?.scopeItem);
 	return text ? { ...gap, readerText: text } : gap;
+}
+
+// What final-audit-packet adds to a slot's gap reason after the audit, in reader words. The ids it names stay for
+// withoutKnownIds, which lists the claims and the contested values.
+function withReaderSlotReasons(text, korean) {
+	const t = (en, ko) => (korean ? ko : en);
+	return text
+		.replace(/no audited claim was available for this filled slot/g, t("no claim on this was checked", "이 항목에서 검증을 거친 주장이 없음"))
+		.replace(/no audited verified claim/g, t("no claim on this was confirmed", "이 항목에서 확인된 주장이 없음"))
+		.replace(/audited claim status is conflicting/g, t("the check found that sources disagree", "검증에서 출처가 서로 어긋남"))
+		.replace(/verifier correction on a claim it did not verify/g, t("the check corrected a claim it did not confirm", "확인되지 않은 주장에 대한 검증자의 정정"))
+		.replace(/bestValue replaced by ([\w-]+) \(it stated a rejected value\)/g, t("the collected value was a rejected one, so the confirmed claim ($1) replaces it", "정리한 값이 채택되지 않은 값이어서 확인된 주장의 값으로 바꿈($1)"))
+		.replace(/contested (?:date|number) for .+? not resolved by a verified claim/g, (contest) =>
+			`${t("sources give different values and no confirmed claim settles which is right", "출처마다 값이 다르고, 확인된 주장으로 어느 값이 맞는지 가리지 못함")} (${[...contest.matchAll(/\(([\w-]+)\)(?=;| not resolved)/g)].map(([, id]) => id).join(", ")})`)
+		.replace(/(?:contested )?(?:date|number) for [^;]+? settled to (.+?) by ([\w-]+(?:, [\w-]+)*) \(([\w-]+); other value\(s\): [^)]*\)/g,
+			t("sources gave different values ($3), and the confirmed claim ($2) settles it as $1", "출처마다 값이 달랐으나($3) 확인된 주장($2)에 따라 정함: $1"));
+}
+
+/**
+ * The ids this packet gave out. `names`: claims and leads by their text, slots, gaps and contested values by their
+ * subject. `omitted`: rows cut at a schema cap. `questions`: research questions, whose text the packet does not hold.
+ */
+function knownIds(packet, claims, slots, leads = asArray(packet.preservedClaims)) {
+	const names = new Map();
+	const add = (id, name) => {
+		if (id && name && !names.has(id)) names.set(id, name);
+	};
+	for (const row of [...claims, ...leads])
+		add(claimIdOf(row), cleanText(row?.readerText) || readableClaimText(row?.claim ?? row?.support));
+	for (const slot of slots) add(cleanText(slot?.slotId), cleanText(slot?.readerArea ?? slot?.label));
+	for (const row of asArray(packet.contestedSlots))
+		add(cleanText(row?.id), [cleanText(row?.entity) || names.get(row?.slotId), asArray(row?.values).map((entry) => cleanText(entry?.value)).join(" / ")].filter(Boolean).join(": "));
+	for (const gap of packetGapRows(packet))
+		add(gapIdOf(gap), names.get(gap.claimId) ?? (asArray(gap.relatedFactSlotIds).map((id) => names.get(id)).filter(Boolean).join("; ") || cleanText(gap.scopeItem)));
+	return {
+		names,
+		omitted: new Set(asArray(packet.normalizerDiagnostics?.sanitizer?.schemaCapDrops).flatMap((drop) => asArray(drop?.droppedIds))),
+		questions: new Set(asArray(packet.researchQuestionCoverage).map((row) => cleanText(row?.questionId))),
+	};
 }
 
 function withTranslation(item, translation) {
@@ -1752,14 +1856,18 @@ function composeResearchReport(
 				packet,
 				report.coverageSummary,
 			);
-		if (asArray(report.remainingGaps).length === 0 && gapRows.length > 0)
-			report.remainingGaps = gapRows;
+		if (asArray(report.remainingGaps).length === 0 && gapRows.length > 0) {
+			const slotById = mapById(asArray(packet.factSlotCoverage), (slot) => cleanText(slot?.slotId));
+			const korean = scriptOf(summaryText(report, control?.digest)) === "hangul";
+			report.remainingGaps = gapRows.map((gap) => withCoverageGapText(gap, slotById, korean));
+		}
 		if (
 			asArray(report.researchScopeCoverage).length === 0 &&
 			asArray(packet.researchScopeCoverage).length > 0
 		) {
 			report.researchScopeCoverage = packet.researchScopeCoverage;
 		}
+		report.knownIds = knownIds(packet, ledger, asArray(packet.factSlotCoverage));
 		return { report, packet, ledger, warnings };
 	}
 
@@ -1871,10 +1979,12 @@ function composeResearchReport(
 		withTranslation(slot, translations.factSlots.get(cleanText(slot?.slotId))),
 	);
 	const slotById = mapById(factSlotCoverage, (slot) => cleanText(slot?.slotId));
+	const summary = synthesisSummary(synthesis) ?? control?.digest;
+	const korean = scriptOf(summary) === "hangul";
 
 	return {
 		report: {
-			summary: synthesisSummary(synthesis) ?? control?.digest,
+			summary,
 			conclusion: synthesis.conclusion,
 			keyPoints: synthesis.keyPoints,
 			openQuestion: synthesis.openQuestion,
@@ -1904,7 +2014,8 @@ function composeResearchReport(
 				"decision notes",
 			),
 			researchScopeCoverage: asArray(packet.researchScopeCoverage),
-			remainingGaps: gapRows.map((gap) => withCoverageGapText(gap, slotById)),
+			remainingGaps: gapRows.map((gap) => withCoverageGapText(gap, slotById, korean)),
+			knownIds: knownIds(packet, translateClaims(ledger), factSlotCoverage, translateClaims(asArray(packet.preservedClaims))),
 			...(hasOwn(synthesis, "translations")
 				? {
 						readerTranslations: {
@@ -2096,7 +2207,7 @@ function renderMainFindings(report, ko) {
 		const confidence = cleanText(finding?.confidence);
 		const level = new Map([["high", ["High", "높음"]], ["medium", ["Medium", "보통"]], ["low", ["Low", "낮음"]]]).get(confidence.toLowerCase());
 		if (confidence) evidence.push("", `${ko ? "신뢰도" : "Confidence"}: ${level?.[ko ? 1 : 0] ?? escapeMarkdownText(confidence)}`);
-		const sources = referenceList(finding, Infinity);
+		const sources = readerSources(finding);
 		if (sources) evidence.push("", `${ko ? "출처" : "Sources"}: ${sources}`);
 		if (evidence.length) out.push(...fold(ko ? "근거 보기" : "Evidence", evidence), "");
 	}
@@ -2152,7 +2263,7 @@ function renderActions(report, ko) {
 	const out = [ko ? "## 할 일" : "## To do", ""];
 	const textWithStatus = (item, text) => `**${statusLabel(evidenceStatusOf(item), ko)}** ${text}`;
 	const sourceLine = (item) => {
-		const sources = referenceList(item, Infinity);
+		const sources = readerSources(item);
 		return sources ? `${ko ? "출처" : "Sources"}: ${sources}` : "";
 	};
 	for (const [index, { item, text, related }] of actions.entries()) {
@@ -2276,7 +2387,7 @@ function readerEvidenceQualifier(item, korean) {
 
 function readerLimits(report, contestedSlots, ko) {
 	return uniqueStrings([
-		...readerContestedLimits(contestedSlots, ko),
+		...readerContestedLimits(contestedSlots, ko, report.knownIds.names),
 		...uniqueStrings(asArray(report.caveatedFindings).map((item) => item?.readerNote), 4),
 	]);
 }
@@ -2298,13 +2409,13 @@ export function sourceVerificationStatement(quoteCheck, ko = false) {
 }
 
 // K1: a reader-facing line per contested value that no verified claim settled.
-function readerContestedLimits(contestedSlots, korean) {
+function readerContestedLimits(contestedSlots, korean, names = new Map()) {
 	return asArray(contestedSlots)
 		.filter((row) => row?.resolution?.status === "unresolved")
 		.slice(0, 4)
 		.map((row) => {
 			const values = asArray(row.values).map((entry) => entry?.value).filter(Boolean).join(" / ");
-			const subject = row.entity || row.slotId || "";
+			const subject = row.entity || names.get(row.slotId) || (korean ? "한 항목" : "one item");
 			return korean
 				? `${subject}에 대해 출처마다 다른 값(${values})이 나왔고, 검증된 근거로 어느 값이 맞는지 가리지 못했습니다.`
 				: `Sources gave different values for ${subject} (${values}); no verified evidence settled which is right.`;
@@ -2440,31 +2551,189 @@ const HELD_BACK_REASONS = {
 		"주장 문장이 인용된 출처 구절과 맞지 않음",
 	],
 	placeholder_source_hint: [
-		"the source page could not be read",
-		"출처 페이지를 읽지 못함",
+		"an automatic check took the quoted passage for an error or redirect page",
+		"자동 검사에서 인용된 구절이 오류나 이동 안내 페이지로 분류됨",
 	],
 	overclaimed_source_inference: [
-		"the claim went beyond what the source says",
-		"출처가 말한 것보다 넓게 주장함",
+		"an automatic wording check took it for a statement that goes beyond what the source says",
+		"자동 문구 검사에서 출처가 말한 것을 넘어선 주장으로 분류됨",
 	],
 	unsupported_normative_prerequisite: [
-		"the claim added a requirement the source does not state",
-		"출처에 없는 조건을 덧붙임",
+		"an automatic wording check took it for a requirement the source does not state",
+		"자동 문구 검사에서 출처에 없는 조건을 덧붙인 주장으로 분류됨",
 	],
 	unquoted_named_mitigation: [
 		"a named fix was not in the quoted passage",
 		"인용 구절에 없는 대책 이름을 씀",
 	],
 	synthesized_recommendation_claim: [
-		"it was a recommendation, not a sourced fact",
-		"출처의 사실이 아니라 권고임",
+		"an automatic wording check took it for a recommendation, not a sourced fact",
+		"자동 문구 검사에서 출처의 사실이 아니라 권고로 분류됨",
 	],
 	source_broader_than_evidence_claim: [
-		"it generalized beyond the evidence",
-		"근거보다 넓게 일반화함",
+		"an automatic wording check took it for a statement broader than the evidence",
+		"자동 문구 검사에서 근거보다 넓은 주장으로 분류됨",
 	],
 	missing_candidate_source: ["it had no source", "출처가 없음"],
+	missing_candidate_text: ["it had no claim text", "주장 문장이 없음"],
+	missing_candidate_id: ["it had no identifier", "식별 번호가 없음"],
+	duplicate_candidate_id: [
+		"its identifier was already used by another claim",
+		"다른 주장과 식별 번호가 겹침",
+	],
+	workflow_context_date_claim: [
+		"an automatic wording check took it for a note about when a source was read",
+		"자동 문구 검사에서 출처를 읽은 날짜에 관한 말로 분류됨",
+	],
+	meta_evidence_freshness_claim: [
+		"an automatic wording check took it for a note about how the research was done",
+		"자동 문구 검사에서 조사 과정에 관한 말로 분류됨",
+	],
+	evidence_gap_claim: [
+		"an automatic wording check took it for a statement that evidence is missing",
+		"자동 문구 검사에서 근거가 없다는 말로 분류됨",
+	],
 };
+
+const NO_OWNER = [
+	"Not used: it could not be established which check this result came from.",
+	"쓰지 않음: 어느 검증 작업에서 나온 결과인지 확인할 수 없습니다.",
+];
+const NO_CLAIM_ID = [
+	"Not used: a check result does not say which claim it is about.",
+	"쓰지 않음: 어느 주장에 대한 것인지 적혀 있지 않은 검증 결과입니다.",
+];
+
+// Why the audit left a claim unconfirmed, in reader words (English, Korean), by the gap's `evidenceState` code from
+// claim-evidence-gate. The engine's own sentence and the code are in audit.md.
+const GAP_REASONS = {
+	local_file_and_remote_url_conflict: [
+		"Not counted as verified: the evidence has a web address and a reference that reads as a local file, and it could not be confirmed that they are the same source.",
+		"확인됨으로 판정하지 않음: 근거에 웹 주소와 로컬 파일로 보이는 표기가 함께 있는데, 둘이 같은 출처인지 확인하지 못했습니다.",
+	],
+	evidence_source_identity_mismatch: [
+		"Not counted as verified: the source reference and the web address given for the evidence could not be matched to one source.",
+		"확인됨으로 판정하지 않음: 근거에 적힌 출처 표시와 웹 주소가 같은 출처인지 확인하지 못했습니다.",
+	],
+	evidence_source_mismatch: [
+		"Not counted as verified: the evidence used to check the claim does not match any source the claim cites.",
+		"확인됨으로 판정하지 않음: 검증에 쓴 근거의 출처가 주장이 인용한 출처 어느 것과도 맞지 않습니다.",
+	],
+	additional_evidence_source_requires_review: [
+		"Not counted as verified: some of the evidence comes from sources the claim does not cite, so a person has to review it.",
+		"확인됨으로 판정하지 않음: 근거 일부가 주장이 인용하지 않은 출처에서 나와 사람이 검토해야 합니다.",
+	],
+	refs_none_multi_claim_batch_without_explicit_source_hints: [
+		"Not counted as verified: several claims were checked together without naming the source of each, so the evidence cannot be tied to one claim.",
+		"확인됨으로 판정하지 않음: 출처를 밝히지 않은 주장 여러 개를 한꺼번에 검증해, 어느 근거가 어느 주장의 것인지 알 수 없습니다.",
+	],
+	missing_structured_evidence_rows: [
+		"Not counted as verified: the check returned no evidence entry.",
+		"확인됨으로 판정하지 않음: 검증 결과에 근거 항목이 하나도 없습니다.",
+	],
+	candidate_only_evidence_not_strong: [
+		"Not counted as verified: the evidence has only search-term matches, no confirmed quote.",
+		"확인됨으로 판정하지 않음: 검색어가 일치한 후보 구절만 있고, 확인된 인용문이 없습니다.",
+	],
+	evidence_rows_missing_source_or_quote: [
+		"Not counted as verified: no evidence entry has a quote together with a source that can be looked up (a web address, or a local file with the place in it).",
+		"확인됨으로 판정하지 않음: 찾아볼 수 있는 출처(웹 주소, 또는 파일 안의 위치까지 적힌 로컬 파일)와 인용문을 함께 갖춘 근거 항목이 없습니다.",
+	],
+	exact_quantitative_without_source_reference: [
+		"Not counted as verified: an exact figure is involved, but the check gave no source.",
+		"확인됨으로 판정하지 않음: 정확한 수치가 들어 있는데 검증 결과에 출처가 없습니다.",
+	],
+	web_quote_not_on_page: [
+		"Not counted as verified: the cited page was read, but the quoted text was not found on it.",
+		"확인됨으로 판정하지 않음: 인용한 페이지를 읽었지만 그 안에서 인용문을 찾지 못했습니다.",
+	],
+	local_quote_unreadable: [
+		"Not counted as verified: a quote could not be compared with the cited local file. The file or the cited lines could not be read, or the file is outside the run folder.",
+		"확인됨으로 판정하지 않음: 인용문을 로컬 파일과 대조하지 못했습니다. 파일이나 인용한 줄을 읽을 수 없거나, 파일이 실행 폴더 밖에 있습니다.",
+	],
+	local_quote_mismatch: [
+		"Not counted as verified: a quote does not match the cited local file or lines.",
+		"확인됨으로 판정하지 않음: 인용문이 인용한 로컬 파일이나 줄의 내용과 맞지 않습니다.",
+	],
+	insufficient_for_verified: [
+		"Not counted as verified: the evidence was not sufficient.",
+		"확인됨으로 판정하지 않음: 근거가 충분하지 않습니다.",
+	],
+	missing_verifier_result: [
+		"Not checked: there is no usable check result for this claim.",
+		"검증하지 못함: 이 주장에 대해 쓸 수 있는 검증 결과가 없습니다.",
+	],
+	duplicate_verifier_rows_conflicting: [
+		"Checked more than once with different results; the more cautious result is used.",
+		"여러 번 검증한 결과가 서로 달라, 그중 더 조심스러운 판정을 썼습니다.",
+	],
+	not_an_object: NO_CLAIM_ID,
+	non_string_claim_id: NO_CLAIM_ID,
+	blank_claim_id: NO_CLAIM_ID,
+	missing_claim_id: NO_CLAIM_ID,
+	unknown_claim_id: [
+		"Not used: a check result is about a claim that was not on the list to check.",
+		"쓰지 않음: 검증 대상에 없는 주장에 대한 검증 결과입니다.",
+	],
+	missing_materialized_verifier_owner: NO_OWNER,
+	verifier_source_status_identity_mismatch: NO_OWNER,
+	verifier_source_not_bound_to_exactly_one_materialized_owner: NO_OWNER,
+	missing_materialized_verifier_batch_owner: NO_OWNER,
+	verifier_batch_source_status_identity_mismatch: NO_OWNER,
+	verifier_batch_source_not_bound_to_exactly_one_materialized_owner: NO_OWNER,
+	unknown_verification_batch_id: NO_OWNER,
+	batch_result_id_not_in_source_batch: [
+		"Not used: the result came from a check that was not given this claim.",
+		"쓰지 않음: 이 주장을 맡지 않은 검증 작업에서 나온 결과입니다.",
+	],
+	no_verification_candidates: [
+		"Nothing was checked: no claim was left to check.",
+		"검증한 것이 없음: 검증 대상으로 남은 주장이 없습니다.",
+	],
+	slot_missing_from_coverage: [
+		"A planned item is missing from the collected results.",
+		"계획한 확인 항목이 조사 결과 정리에서 빠졌습니다.",
+	],
+};
+
+// Rows the sanitizer cut at a schema cap, by the list that was cut.
+const CAP_REASON = /^(\S+) exceeded schema maxItems (\d+); (\d+) row\(s\) omitted/;
+const CAP_NOTICES = {
+	"claimInventory.preservedClaims": [
+		(n, max) => `Not listed here: ${n} more unverified lead${n === 1 ? "" : "s"}, over the limit of ${max}.`,
+		(n, max) => `미확인 단서 ${n}개는 한도(${max}개)를 넘어 싣지 않았습니다.`,
+	],
+	"claimInventory.verificationCandidates": [
+		(n, max) => `Not checked: ${n} more claim${n === 1 ? "" : "s"}, over the limit of ${max}.`,
+		(n, max) => `주장 ${n}개는 한도(${max}개)를 넘어 검증하지 않았습니다.`,
+	],
+	factSlotCoverage: [
+		(n, max) => `Not listed here: ${n} more planned item${n === 1 ? "" : "s"}, over the limit of ${max}.`,
+		(n, max) => `확인 항목 ${n}개는 한도(${max}개)를 넘어 싣지 않았습니다.`,
+	],
+};
+
+/** The reader wording of a gap the engine wrote, or null for a gap in a model's own words. */
+function engineGapReason(item, ko) {
+	if (!isRecord(item)) return null;
+	const at = ko ? 1 : 0;
+	const held = heldBackReasons(item);
+	if (held)
+		return held.map((code) => HELD_BACK_REASONS[code]?.[at] ?? (ko ? "자동 검사에서 보류됨" : "an automatic check held it back")).join("; ");
+	const cap = CAP_REASON.exec(cleanText(item.reason));
+	if (cap)
+		return CAP_NOTICES[cap[1]]?.[at](Number(cap[3]), cap[2]) ??
+			(ko ? `항목 ${cap[3]}개는 한도(${cap[2]}개)를 넘어 싣지 않았습니다.` : `Not listed here: ${cap[3]} more, over the limit of ${cap[2]}.`);
+	const code = cleanText(item.evidenceState);
+	// The normalizer writes its coverage gaps itself; the audit stage's gaps are the engine's.
+	if (!code || item.kind === "Coverage gap" || ["gap", "finding", "note"].some((key) => cleanText(item[key]))) return null;
+	if (Object.hasOwn(GAP_REASONS, code)) return GAP_REASONS[code][at];
+	// A verdict in place of a reason code comes with a reason in plain words.
+	if (STATUS_LABELS.has(code) && cleanText(item.reason)) return null;
+	return item.kind || !cleanText(item.reason)
+		? (ko ? "자동 검사를 통과하지 못했습니다. 사유는 근거 감사(audit.md)에 있습니다." : "Not accepted by an automatic check; the evidence audit (audit.md) gives the reason.")
+		: null;
+}
 
 function heldBackReasons(item) {
 	const reason = cleanText(isRecord(item) ? item.reason : "");
@@ -2501,19 +2770,109 @@ const CAVEAT_LABELS_KO = new Map([
 	["Caveat", "주의"], ["Unverified lead", "미확인 단서"], ["Decision note", "결정 메모"],
 ]);
 
+// Code spans and addresses in escaped Markdown: an id inside one belongs to it.
+const CODE_OR_URL = /((?:\\`)+.*?(?:\\`)+|(?:https?&#58;\/\/|www&#46;)\S+)/i;
+
+/**
+ * Notes and gap texts name claims, slots, gaps and contested values by id. In the report each id becomes a number, and
+ * `notes` says what the number stands for. Only ids this packet gave out are replaced: the rest of the text may be about
+ * something that looks alike (a patent's "claim-101"). `aboutRun`: a note may also name steps of the run. Takes and
+ * returns escaped Markdown.
+ */
+function withoutKnownIds(escaped, { names, omitted, questions }, ko, aboutRun) {
+	const numbers = new Map();
+	const known = (id) => names.has(id) || omitted.has(id);
+	const mark = (id) => {
+		if (!names.has(id)) return /^slot-/.test(id) ? (ko ? "이 보고서에 없는 항목" : "an item not in this report") : (ko ? "이 보고서에 없는 주장" : "a claim not in this report");
+		// A slot and its gap have the same name, so they share a number.
+		const name = names.get(id);
+		if (!numbers.has(name)) numbers.set(name, numbers.size + 1);
+		return `\\[${numbers.get(name)}\\]`;
+	};
+	const replaceIds = (text) => text
+		// One id, or a run that may shorten the later ones: "claim-901~904", "claim-901·902", "slot-901, slot-902".
+		.replace(/(?<![\w./#=?&-])((?:[a-z]+-)+)(\d+)((?:\s*(?:\\~|[–·,/])\s*(?:\1)?\d{3}(?![\w%-]|\.\w))*)(?![\w-]|\.\w)/g, (_, prefix, first, run) => {
+			if (questions.has(prefix + first)) return `${ko ? "조사 질문" : "research question"} ${Number(first)}${replaceIds(run)}`;
+			if (!known(prefix + first)) return `${prefix}${first}${replaceIds(run)}`;
+			let last = Number(first);
+			return mark(prefix + first) + run.replace(/(\s*(\\~|[–·,/])\s*)(\D*)(\d{3})/g, (part, gap, separator, repeated, digits) => {
+				if (!known(prefix + digits)) return part;
+				if (/[~–]/.test(separator))
+					for (let n = last + 1; n < Number(digits); n++) {
+						const between = prefix + String(n).padStart(digits.length, "0");
+						if (names.has(between)) mark(between);
+					}
+				last = Number(digits);
+				return gap + mark(prefix + digits);
+			});
+		});
+	const text = escaped.split(CODE_OR_URL).map((part, index) => (index % 2 ? part : replaceIds(aboutRun ? withoutRunSteps(part, ko) : part))).join("");
+	return { text, notes: [...numbers].map(([name, n]) => `\\[${n}\\] ${escapeMarkdownText(name)}`) };
+}
+
+/** Run ids and step names in a note about the run itself: "plan.main (task-9) stopped" -> "the planning step stopped". */
+function withoutRunSteps(escaped, ko) {
+	const steps = { plan: ["the planning step", "계획 단계"], "research-questions": ["the research step", "조사 단계"] };
+	return escaped
+		.replace(/\s?\((?:(?:plan|research-questions)\.(?:main|item), )?task-\d+\)/g, "")
+		.replace(/(?<![\w./-])(plan|research-questions)\.(?:main|item)(?![\w-])/g, (_, step) => steps[step][ko ? 1 : 0])
+		.replace(/(?<![\w./-])workflow\\_[a-z0-9]{8}\\_[a-f0-9]{6}(?!\w)/g, ko ? "워크플로 실행" : "a workflow run");
+}
+
+/** What an engine gap is about: the claim's text or the planned item's name; "" for a gap about the whole run. */
+function gapSubject(item, names, ko) {
+	// A cap notice carries the path of the list that was cut in claimId.
+	if (CAP_REASON.test(cleanText(item.reason))) return "";
+	const claim = names.get(cleanText(item.claimId)) || readableClaimText(item.claim);
+	if (claim) return claim;
+	const about = uniqueStrings([item.slotId, ...asArray(item.relatedFactSlotIds)]).map((id) => names.get(id)).filter(Boolean).join("; ");
+	if (cleanText(item.claimId)) {
+		if (about) return `${ko ? "다음 항목에 관한 주장" : "A claim about"}: ${about}`;
+		return ko ? "내용이 기록되지 않은 주장" : "A claim whose text was not recorded";
+	}
+	return about || (cleanText(item.slotId) ? (ko ? "이름이 기록되지 않은 항목" : "An item whose name was not recorded") : "");
+}
+
+/** A gap, caveat, lead or decision note in the writer's own words, with what the ids in it stand for. */
+function caveatProse(kind, item, text, why, ids, ko) {
+	const undescribed = isRecord(item) && (!rawCaveatText(item) || /^Demoted by deterministic pre-verifier sanitizer/.test(text));
+	const body = undescribed
+		? (ko ? "설명이 기록되지 않은 항목" : "An item recorded without a description")
+		: withoutSanitizerNotes(text) || text;
+	const extra = kind === "Decision note" ? [item?.whyItMatters, item?.suggestedParentDecision].filter(Boolean).map(escapeMarkdownText) : [];
+	const prose = [`${body}${correctionSuffix(kind, item, ko)}`, ...(why ? [escapeMarkdownText(why)] : []), ...extra].join(" — ");
+	// Leads, unsupported and contested claims are about the subject of the research, never about the run.
+	return withoutKnownIds(prose, ids, ko, !["Unverified lead", "Unsupported", "Contested"].includes(kind));
+}
+
 function renderCaveats(report, ko) {
 	return caveatCategories(report).flatMap(({ kind, entries }) => {
-		let heldCount = 0;
-		const lines = entries.map(({ item, text }) => {
-			const reasons = heldBackReasons(item);
-			if (reasons) heldCount += 1;
-			const why = reasons?.map((code) => escapeMarkdownText(HELD_BACK_REASONS[code]?.[ko ? 1 : 0] ?? code)).join("; ");
-			const sources = referenceList(item, Infinity);
-			if (why && /^sanitized from verifier candidates:/i.test(text))
-				return `- ${why}${sources ? ` (${sources})` : ""}`;
-			const extra = kind === "Decision note" ? [item?.whyItMatters, item?.suggestedParentDecision].filter(Boolean).map(escapeMarkdownText) : [];
-			return `- ${withoutSanitizerNotes(text) || text}${correctionSuffix(kind, item, ko)}${why ? ` — ${why}` : ""}${extra.length ? ` — ${extra.join(" — ")}` : ""}${sources ? ` (${sources})` : ""}`;
-		});
+		const rows = [];
+		const byReason = new Map();
+		for (const { item, text } of entries) {
+			const sources = readerSources(item);
+			const suffix = sources ? ` (${sources})` : "";
+			const reason = engineGapReason(item, ko);
+			if (!reason || (heldBackReasons(item) && !/^sanitized from verifier candidates:/i.test(text))) {
+				const { text: line, notes } = caveatProse(kind, item, text, reason, report.knownIds, ko);
+				rows.push({ line: `${line}${suffix}`, nested: notes });
+				continue;
+			}
+			// One line per engine reason, with the findings it is about under it.
+			const group = byReason.get(reason) ?? { reason: escapeMarkdownText(reason), count: 0, nested: new Set() };
+			if (!group.count) {
+				byReason.set(reason, group);
+				rows.push(group);
+			}
+			group.count += 1;
+			const subject = escapeMarkdownText(gapSubject(item, report.knownIds.names, ko));
+			if (subject || sources) group.nested.add(subject ? `${subject}${suffix}` : sources);
+		}
+		const lines = rows.flatMap(({ line, reason, count, nested }) => [
+			`- ${line ?? `${reason}${count > 1 ? ` (${count})` : ""}`}`,
+			...[...nested].map((entry) => `  - ${entry}`),
+		]);
+		const heldCount = entries.filter(({ item }) => heldBackReasons(item)).length;
 		if (heldCount) lines.unshift(ko ? `검증 전 보류: ${heldCount}개.` : `Held back before verification: ${heldCount}.`, "");
 		return [...fold(`${ko ? CAVEAT_LABELS_KO.get(kind) : kind} (${entries.length})`, lines), ""];
 	});
@@ -2527,7 +2886,7 @@ function renderSourceIndex(sourceIndex, localSourceIndex, ko) {
 		grouped.get(host).push(url);
 	}
 	return [
-		...[...grouped].map(([host, urls]) => `- **${escapeMarkdownText(host)}**: ${markdownLinkList(urls, urls.length)}`),
+		...[...grouped].map(([host, urls]) => `- **${escapeMarkdownText(host)}**: ${labelledLinks(urls)}`),
 		...localSourceIndex.map((ref) => `- ${ko ? "로컬 출처" : "Local source"}: ${renderLocalLocator(ref)}`),
 	];
 }
@@ -3008,6 +3367,40 @@ function renderSourceAttributionAudit(warnings) {
 	];
 }
 
+/** A gap as the engine recorded it: its ids, its reason code and its own sentence. */
+function auditGapLine(gap) {
+	const ids = isRecord(gap) ? uniqueStrings([gapIdOf(gap), gap.claimId, gap.slotId, ...asArray(gap.relatedFactSlotIds)]) : [];
+	const code = cleanText(gap?.evidenceState);
+	return `- ${ids.length ? `**${ids.map((id) => escapeMarkdownText(id)).join(", ")}** — ` : ""}${code ? `${inlineCode(code)} — ` : ""}${caveatText(gap) || escapeMarkdownText(stringifyItem(gap))}`;
+}
+
+/** The decision notes as the synthesis wrote them; the report replaces the ids in them. */
+function auditDecisionNotes(report) {
+	const notes = asArray(report.parentDecisionNotes).map((item) =>
+		`- ${[item?.note, item?.whyItMatters, item?.suggestedParentDecision].filter(Boolean).map((text) => escapeMarkdownText(text)).join(" — ")}`);
+	return notes.length ? ["## Decision notes", "", ...notes, ""] : [];
+}
+
+/** The unverified leads by id, and the source labels of the run that the report leaves out. */
+function renderAuditReferences(packet) {
+	const labels = (row) => uniqueStrings([
+		...asArray(row?.sourceRefs),
+		...asArray(row?.evidence).flatMap((entry) => [entry?.sourceRef, entry?.source]),
+		...asArray(row?.sourceUrls),
+	]).filter((text) => !validHttpUrl(text) && readerReference(text, "sourceRef") !== cleanText(text));
+	const leads = asArray(packet.preservedClaims);
+	const rows = [
+		...asArray(packet.claimVerdictLedger).map((row) => [claimIdOf(row), labels(row)]),
+		...leads.map((row) => [claimIdOf(row), labels(row)]),
+		...asArray(packet.factSlotCoverage).map((row) => [cleanText(row?.slotId), labels(row)]),
+		...packetGapRows(packet).map((row) => [gapIdOf(row), labels(row)]),
+	].filter(([id, refs]) => id && refs.length > 0);
+	return [
+		...(leads.length ? ["", "## Unverified leads", "", ...leads.map((row) => `- **${escapeMarkdownText(claimIdOf(row) || "lead")}**: ${escapeMarkdownText(readableClaimText(row?.claim ?? row?.whyItMatters))}`)] : []),
+		...(rows.length ? ["", "## Source references", "", "| ID | Source labels in this run |", "|---|---|", ...rows.map(([id, refs]) => `| ${escapeTableCell(id)} | ${refs.map((ref) => escapeTableCell(ref)).join(", ")} |`)] : []),
+	];
+}
+
 function renderAuditMarkdown(
 	control,
 	packetSource,
@@ -3042,6 +3435,7 @@ function renderAuditMarkdown(
 		"",
 		...asArray(rendered.report.caveatedFindings).map(item => `- ${caveatText(item)}`),
 		"",
+		...auditDecisionNotes(rendered.report),
 		"## Claim verdict ledger",
 		"",
 	];
@@ -3094,12 +3488,13 @@ function renderAuditMarkdown(
 		out.push("No fact-slot ledger was provided.");
 	}
 	out.push("", "## Remaining gaps", "");
-	if (gaps.length > 0) {
-		for (const gap of gaps)
-			out.push(`- ${caveatText(gap) || escapeMarkdownText(stringifyItem(gap))}`);
-	} else {
-		out.push("No remaining gaps were reported.");
-	}
+	if (gaps.length > 0) out.push(...gaps.map(auditGapLine));
+	else out.push("No remaining gaps were reported.");
+	const coverageGaps = asArray(packet.coverageGaps);
+	if (coverageGaps.length > 0) out.push("", "## Coverage gaps", "", ...coverageGaps.map(auditGapLine));
+	for (const drop of asArray(packet.normalizerDiagnostics?.sanitizer?.schemaCapDrops))
+		out.push("", `Omitted from ${escapeMarkdownText(drop?.path)} by its cap of ${escapeMarkdownText(drop?.maxItems)}: ${asArray(drop?.droppedIds).map((id) => escapeMarkdownText(id)).join(", ")}.`);
+	out.push(...renderAuditReferences(packet));
 	out.push(...renderContestedSlotsAudit(asArray(packet.contestedSlots)));
 	if (claims.length > 0 && ledger.length > 0) {
 		out.push("", "## Claims used in executive synthesis", "");

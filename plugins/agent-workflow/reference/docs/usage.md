@@ -201,6 +201,8 @@ reads do not substitute for the required projections.
 Reports use the task's requested language (otherwise its language), retaining verdict tokens,
 identifiers, paths, code and evidence quotes. Impact-review's completion summary lists at most four
 action rows, blocking first, and counts the remainder; the full report retains every row.
+The deep-research report names claims by their text and says in plain words why one was not confirmed; its
+`audit.md` keeps the claim, gap and source ids, the reason codes and the engine's own sentences.
 
 ### Skills and agents
 

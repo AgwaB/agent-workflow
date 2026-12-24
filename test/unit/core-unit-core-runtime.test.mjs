@@ -3357,10 +3357,13 @@ test("deep-research renderer joins synthesis overlay against packet ledgers", as
 	assert.match(result.executiveMarkdown, /\*\*Not checked\*\*/);
 	assert.doesNotMatch(result.executiveMarkdown, /Blocked packet claim/);
 	assert.match(result.executiveMarkdown, /Need a dated primary source/);
+	// The gap has no text and its slot is not in the packet: the report says so without ids, the audit keeps them.
 	assert.match(
 		result.executiveMarkdown,
-		/Coverage gap .*gap-coverage-001 .*related slots: slot-002/,
+		/- An item recorded without a description \(workflows\/deep-research\/spec\.json\)/,
 	);
+	assert.doesNotMatch(result.executiveMarkdown, /gap-coverage-001|slot-002/);
+	assert.match(result.auditMarkdown, /- \*\*gap-coverage-001, slot-002\*\* — /);
 	assert.doesNotMatch(
 		result.executiveMarkdown,
 		/- \*\*Gap:\*\* workflows\/deep-research\/spec\.json/,
