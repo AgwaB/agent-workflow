@@ -58,3 +58,30 @@ for (const [file, stages] of [
 		}
 	});
 }
+
+for (const [file, stages] of [
+	["spec.json", ["research-questions", "verify-claims"]],
+	[
+		"tiered-verification.spec.json",
+		["research-questions", "verify-core-claims", "verify-tail-claims"],
+	],
+]) {
+	test(`research and verification stages are not capped below the run: ${file}`, async () => {
+		const specPath = join(cwd, "workflows/deep-research", file);
+		const loaded = await loadWorkflowSpec(specPath, cwd);
+		const compiled = await compileWorkflow(loaded.spec, {
+			cwd,
+			specPath,
+			task: runtimeTask,
+		});
+		for (const stageId of stages) {
+			const template = compiled.tasks.find((task) => task.stageId === stageId);
+			assert.ok(template, stageId);
+			const stageCap = template.stageMaxConcurrency ?? Infinity;
+			assert.ok(
+				stageCap >= compiled.maxConcurrency,
+				`${stageId} runs ${stageCap} workers of the run's ${compiled.maxConcurrency}`,
+			);
+		}
+	});
+}

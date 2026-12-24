@@ -1668,7 +1668,7 @@ own variables (`CODEX_HOME`, `ANTHROPIC_API_KEY`, …); see [executors.md](execu
 | Variable | What it does | Default |
 |---|---|---|
 | `AGENT_WORKFLOW_MAX_CONCURRENT_LAUNCHES` | Positive cap on concurrent worker launches per process (launch gate). | `max(2, floor(cores / 2))` |
-| `AGENT_WORKFLOW_MAX_LIVE_MODEL_WORKERS` | Optional positive ceiling on live model workers. | unset (no ceiling) |
+| `AGENT_WORKFLOW_MAX_LIVE_MODEL_WORKERS` | Optional positive ceiling on live model workers per process. Runs driven by one process share it; each detached run has its own process and its own ceiling. | unset (no ceiling) |
 | `AGENT_WORKFLOW_TRANSIENT_MODEL_FAILURE_RETRIES` | Retries of a task after a transient model/executor failure (non-negative). | `5` |
 | `AGENT_WORKFLOW_ARTIFACT_OUTPUT_RETRIES` | Retries of a task whose output fails the output contract (non-negative). | `2` |
 | `AGENT_WORKFLOW_PROVIDER_PAUSE_MAX_MINUTES` | Most minutes one run waits in a provider pause (overload circuit breaker, [Provider rate-limit waits](#provider-rate-limit-waits)); `0` turns the pause off, an invalid value uses the default. | `120` |
@@ -1678,8 +1678,14 @@ own variables (`CODEX_HOME`, `ANTHROPIC_API_KEY`, …); see [executors.md](execu
 | `AGENT_WORKFLOW_EVENT_READ_CACHE_MAX` | Entries in the run-event read cache (`0` disables it). | `64` |
 | `AGENT_WORKFLOW_LAUNCH_SLOT_RELEASE_DELAY_MS` | Delay before a launch slot is released after a launch. | `3000` (`250` with `AGENT_WORKFLOW_EXPERIMENTAL_LAUNCH_RAMP`) |
 
-Lower retries or higher concurrency trade reliability or quality for speed; they are not
-recommended defaults.
+Lowering the retry variables or raising `AGENT_WORKFLOW_MAX_CONCURRENT_LAUNCHES` trades reliability or
+quality for speed; neither is a recommended default.
+
+How many workers one run may have at once comes from its spec: `defaults.maxConcurrency` for the run (16
+when unset, never more than 16) and `maxConcurrency` on a stage, which can only lower it for that stage.
+The research and verification stages of `deep-research` may use all 16. If that is too much for your
+machine or your account's rate limits, set `AGENT_WORKFLOW_MAX_LIVE_MODEL_WORKERS`, which limits every
+stage, or lower `maxConcurrency` on one stage in [your own copy of the workflow](#where-workflows-are-found).
 
 ### Worktree runtime artifacts
 
