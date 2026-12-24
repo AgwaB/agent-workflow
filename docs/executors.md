@@ -382,9 +382,10 @@ mcp_servers.<user server>.enabled = false
 Isolated attempts run with a **private `CODEX_HOME`** under the attempt's log directory that links
 (never copies) the user's `auth.json` (with its `auth.lock`, under which Codex saves a refresh only when the stored
 token is still the one it refreshed), `config.toml` and `rules/` and carries no `AGENTS.md`, skills,
-plugins, memories or history; it is removed when the app-server exits, and only when every directory below the
-state directory is a plain directory (never through a symlink); one that cannot be prepared fails the attempt
-rather than running in the user's home. A request that keeps a session (`sessionId`) keeps the Codex thread,
+plugins, memories or history; it is removed when the app-server exits (when the worker process ended first, by the
+first Codex launch at least 10 min after the attempt ended), and only when every directory below the state directory
+is a plain directory (never through a symlink); one that cannot be prepared fails the attempt rather than running in
+the user's home. A request that keeps a session (`sessionId`) keeps the Codex thread,
 but under isolation that thread lives in the attempt's private home and ends with it. A `resumeSessionId` that
 would otherwise run in a private home is refused before launch with `CAPABILITY_MISSING`, since a resumed thread
 can only run in the user's home; resume with `isolation.inherit`. Where isolated attempts use the user's home
