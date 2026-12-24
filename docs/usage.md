@@ -168,6 +168,16 @@ Deep-research uses the CLI's `web_search` and `fetch_content` mappings and the
 [web quote check](#support-helpers). The check accepts exact and formatting-folded quotes, with
 symbol-spacing tolerance only for math; without it, source verification is model-reported.
 
+Deep-research counts a claim quoted from a local file as verified only when the quote is in that file. It opens
+files in the run folder, and outside it only files your task names one by one: by absolute path, by `~/` path, or
+in a brace list (`~/notes/{a,b}.md`). Put a path with spaces in quotes or backticks. Naming a folder does not
+open its files, and a run started by another run's controller opens none outside the run folder. Symbolic links
+are not followed, except one the system keeps in `/` (`/tmp` on macOS). Outside the run folder, hidden files and
+files in hidden folders (a path segment starting with a dot, such as `~/.tool/config.toml`) are never opened, even
+when the task names them. This check records only whether the quote matched. The report shows a quote that
+matched, and also a quote the check never reached, for example when the verifier did not mark the claim as
+verified.
+
 Deep-research compares structured research observations by code: when workers report different dates
 or numbers for the same fact slot and entity, the slot is contested (`slotConflicts` in the
 normalizer's input packet); numbers are compared only when written with the same unit words ("1 MB" and

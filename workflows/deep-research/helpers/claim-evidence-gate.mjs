@@ -15,6 +15,7 @@ import {
 	canonicalVerificationStatus,
 } from "./verification-ontology.mjs";
 import { findSource } from "./source-access.mjs";
+import { taskNamedFiles } from "./task-named-files.mjs";
 
 // Deterministic claim audit for deep-research.
 //
@@ -1605,6 +1606,7 @@ export default async function claimEvidenceGate({
 		normalizeInputPacket,
 		context,
 	);
+	const namedFile = await taskNamedFiles(context);
 	const rawVerificationCandidates = asArray(
 		normalized?.claimInventory?.verificationCandidates,
 	);
@@ -2094,7 +2096,7 @@ export default async function claimEvidenceGate({
 				next.evidence,
 				context,
 				isLocalLocator,
-				workflowIdOptions(urlToSourceRef),
+				{ ...workflowIdOptions(urlToSourceRef), namedFile },
 			);
 			if (localRows.length > 0) next.localQuoteGate = localRows;
 			const failed = localRows.filter((row) => row.status !== "verified");

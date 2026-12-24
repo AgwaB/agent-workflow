@@ -316,19 +316,34 @@ export function localEvidenceRefs(
   return refs;
 }
 
-async function readLocalText(cwd, file, signal) {
-  signal?.throwIfAborted();
+// Where a cited path is read: inside the run folder, or a file outside it that
+// the user's task names (`namedFile`, see task-named-files.mjs).
+async function locateFile(cwd, file, namedFile) {
   const root = await realpath(resolve(cwd));
   const target = resolve(root, file);
   const rel = relative(root, target);
-  if (!rel || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel))
-    throw new Error("path escapes workflow cwd");
+  const outside =
+    !rel || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel);
+  const named =
+    outside || file.startsWith("~/") ? await namedFile?.(file) : null;
+  if (named) return named;
+  if (outside) throw new Error("path escapes workflow cwd");
+  return { root, target };
+}
+
+async function readLocalText(cwd, file, signal, namedFile) {
+  signal?.throwIfAborted();
+  const { root, target } = await locateFile(cwd, file, namedFile);
   let path = root;
-  for (const part of rel.split(sep)) {
+  let info;
+  for (const part of relative(root, target).split(sep)) {
     path = resolve(path, part);
-    if ((await lstat(path)).isSymbolicLink())
-      throw new Error("symlinked evidence path");
+    info = await lstat(path);
+    if (info.isSymbolicLink()) throw new Error("symlinked evidence path");
   }
+  // Checked before opening too: a device can react to being opened.
+  if (!info.isFile())
+    throw new Error("not a bounded regular file inside workflow cwd");
   const handle = await open(
     target,
     constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
@@ -465,7 +480,12 @@ export default async function localQuoteGate(
           try {
             cache.set(
               file,
-              await readLocalText(context.cwd, file, context.signal),
+              await readLocalText(
+                context.cwd,
+                file,
+                context.signal,
+                options.namedFile,
+              ),
             );
           } catch (error) {
             if (error?.code === "ENOENT" || error?.code === "ENOTDIR") continue;
@@ -477,7 +497,12 @@ export default async function localQuoteGate(
         if (!cache.has(file))
           cache.set(
             file,
-            await readLocalText(context.cwd, file, context.signal),
+            await readLocalText(
+              context.cwd,
+              file,
+              context.signal,
+              options.namedFile,
+            ),
           );
         const text = cache.get(file);
         const lines = text.split("\n");
