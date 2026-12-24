@@ -1,8 +1,12 @@
 import localQuoteGate, {
+	TYPED_LOCAL_ALIASES,
+	existsInRunFolder,
 	isConservativeLocalLocator,
 	isLocalLocator,
 	localEvidenceRefs,
+	localFileIdentity,
 	nonLocalFieldsOfUrlRow,
+	parseLocalRef,
 } from "./local-quote-gate.mjs";
 
 import {
@@ -202,9 +206,10 @@ function buildWorkflowSourceIdRecognizer(normalizeInputPacket) {
 // The URL lookup carries the research-stage id recognizer, so every caller
 // that classifies evidence rows sees the same workflow ids.
 function workflowIdOptions(urlToSourceRef) {
-	return typeof urlToSourceRef?.isWorkflowSourceId === "function"
-		? { isWorkflowSourceId: urlToSourceRef.isWorkflowSourceId }
-		: {};
+	return {
+		cwd: urlToSourceRef?.cwd,
+		isWorkflowSourceId: urlToSourceRef?.isWorkflowSourceId,
+	};
 }
 
 function sourceUrlArray(value) {
@@ -295,6 +300,7 @@ async function buildUrlSourceRefLookup(normalizeInputPacket, context) {
 	}
 	urlToSourceRef.isWorkflowSourceId =
 		buildWorkflowSourceIdRecognizer(normalizeInputPacket);
+	urlToSourceRef.cwd = context?.cwd;
 	return urlToSourceRef;
 }
 
@@ -315,21 +321,26 @@ function sourceRefsForUrls(urls, urlToSourceRef) {
 function emptySourceIdentities() {
 	// urlNamedLocalRefs: the localRefs that are a typed path naming the same
 	// object's URL file. They match like any local ref but are no conflict.
+	// plainLocalRefs: the localRefs written as the bare path. localTexts: every
+	// local-looking value as written, also one that is no local identity.
 	return {
 		workflowRefs: new Set(),
 		urlKeys: new Set(),
 		localRefs: new Set(),
 		urlNamedLocalRefs: new Set(),
+		plainLocalRefs: new Set(),
+		localTexts: new Set(),
 	};
 }
 
-function normalizeLocalSourceRef(value) {
-	const text = String(value ?? "")
-		.trim()
-		.replace(/^(?:file|repo):/i, "")
-		.replace(/#L\d+(?:-L?\d+)?$/i, "")
-		.replace(/^\.\//u, "");
-	return text || null;
+// The ref is the bare path, without a line suffix or a `local:` prefix.
+function isPlainPath(text, path) {
+	return (
+		text
+			.replace(/^(?:file|repo):/i, "")
+			.replace(/#L\d+(?:-L?\d+)?$/i, "")
+			.replace(/^\.\//u, "") === path
+	);
 }
 
 // `urlRow`/`key`: set when the value comes from a field of an object that
@@ -355,26 +366,48 @@ function addSourceIdentity(identities, value, urlToSourceRef, urlRow, key) {
 		identities.workflowRefs.add(text);
 		return;
 	}
+	const isSourceRef =
+		key === undefined || key === "sourceRef" || key === "sourceRefs";
 	// A research-stage source id is never a file. One that is spelled like a
 	// path (and so was matched as a local identity before) stays matchable, as
 	// a workflow identity: the same id on a row and its candidate still meets.
 	// Ids that were never an identity are not made one here, so the meaning of
 	// evidence_source_mismatch does not change.
 	if (
-		(key === undefined || key === "sourceRef" || key === "sourceRefs") &&
+		isSourceRef &&
 		urlToSourceRef?.isWorkflowSourceId?.(text) &&
 		(looksLikeLocalSourceRef(text) || isExplicitLocalUrl(text))
 	) {
 		identities.workflowRefs.add(text);
 		return;
 	}
-	if (urlRow?.isNonLocal(key, text)) return;
-	if (looksLikeLocalSourceRef(text) || isExplicitLocalUrl(text)) {
-		const local = normalizeLocalSourceRef(text);
-		if (local) identities.localRefs.add(local);
-		if (local && urlRow?.namesUrl(key, text))
-			identities.urlNamedLocalRefs.add(local);
+	const local = localFileIdentity(text, urlToSourceRef?.cwd);
+	const named = looksLikeLocalSourceRef(parseLocalRef(text).path);
+	const isTyped = TYPED_LOCAL_ALIASES.includes(key);
+	const isCandidate = identities.possibleLocalRefs !== undefined;
+	// A candidate's bare name with a line ("README.md:12") may be the evidence
+	// row's file, but is no source by itself: it can only match one.
+	if (
+		isCandidate &&
+		(isSourceRef || isTyped) &&
+		named &&
+		!looksLikeLocalSourceRef(text)
+	) {
+		identities.possibleLocalRefs.add(local);
+		return;
 	}
+	const isLocal =
+		looksLikeLocalSourceRef(text) ||
+		isExplicitLocalUrl(text) ||
+		(named && isTyped);
+	if (isLocal && key !== "source") identities.localTexts.add(text);
+	if (urlRow?.isNonLocal(key, text)) return;
+	// The URL, not the path or repo that describes it, is what a row cites.
+	if (!isCandidate && urlRow?.describesUrl(key, text)) return;
+	if (!isLocal || !local) return;
+	identities.localRefs.add(local);
+	if (isPlainPath(text, local)) identities.plainLocalRefs.add(local);
+	if (urlRow?.namesUrl(key, text)) identities.urlNamedLocalRefs.add(local);
 }
 
 function collectSourceIdentitiesFromObject(value, identities, urlToSourceRef) {
@@ -413,6 +446,7 @@ function collectSourceIdentitiesFromObject(value, identities, urlToSourceRef) {
 
 function candidateSourceIdentities(candidate, urlToSourceRef) {
 	const identities = emptySourceIdentities();
+	identities.possibleLocalRefs = new Set();
 	if (!candidate || typeof candidate !== "object") return identities;
 	for (const ref of Array.isArray(candidate.sourceRefs)
 		? candidate.sourceRefs
@@ -556,19 +590,25 @@ function hasSourceIdentities(identities) {
 	);
 }
 
-function identityIntersection(left, right) {
-	const matched = { workflowRefs: [], urlKeys: [], localRefs: [] };
-	for (const key of Object.keys(matched)) {
-		for (const value of left[key]) {
-			if (right[key].has(value)) matched[key].push(value);
-		}
+function rowMatchesCandidate(row, candidate, cwd) {
+	for (const key of ["workflowRefs", "urlKeys"])
+		for (const value of row[key]) if (candidate[key].has(value)) return true;
+	for (const ref of row.localRefs) {
+		// A path that names the row's URL is not read when the run folder has no
+		// such file: it only meets the same bare path, and only as the one local
+		// thing the row names.
+		const unread =
+			row.urlNamedLocalRefs.has(ref) && !existsInRunFolder(ref, cwd);
+		if (
+			unread
+				? row.localTexts.size === 1 &&
+					row.plainLocalRefs.has(ref) &&
+					candidate.plainLocalRefs.has(ref)
+				: candidate.localRefs.has(ref) || candidate.possibleLocalRefs.has(ref)
+		)
+			return true;
 	}
-	return matched;
-}
-
-function hasIdentityIntersection(left, right) {
-	const matched = identityIntersection(left, right);
-	return Object.values(matched).some((values) => values.length > 0);
+	return false;
 }
 
 function sourceIdentityHosts(identities) {
@@ -685,7 +725,7 @@ function evaluateSourceCompatibility({
 	);
 	const strongRows = (
 		Array.isArray(claim?.evidence) ? claim.evidence : []
-	).filter(hasStrongEvidenceRow);
+	).filter((row) => hasStrongEvidenceRow(row, urlToSourceRef.cwd));
 	if (refsNoneMultiClaimBlocked && !hasSourceIdentities(candidateIdentities)) {
 		return {
 			decision: "downgrade",
@@ -717,7 +757,9 @@ function evaluateSourceCompatibility({
 		}
 		const rowIdentities = evidenceRowSourceIdentities(row, urlToSourceRef);
 		const rowSummary = summarizeSourceIdentities(rowIdentities);
-		if (hasIdentityIntersection(rowIdentities, candidateIdentities)) {
+		if (
+			rowMatchesCandidate(rowIdentities, candidateIdentities, urlToSourceRef.cwd)
+		) {
 			compatibleRows.push({ index, sources: rowSummary });
 		} else {
 			unmatchedRows.push({ index, sources: rowSummary });
@@ -816,13 +858,14 @@ function webQuoteOutcomeForClaim(check, claimId) {
 // reference (HTTP URL or local repository file path) and a quote/excerpt. Unlike
 // a keyword scan over the serialized claim, this cannot be satisfied by merely
 // mentioning a URL/path in prose.
-function hasFetchedEvidence(claim) {
+function hasFetchedEvidence(claim, cwd) {
 	return (
-		Array.isArray(claim?.evidence) && claim.evidence.some(hasStrongEvidenceRow)
+		Array.isArray(claim?.evidence) &&
+		claim.evidence.some((row) => hasStrongEvidenceRow(row, cwd))
 	);
 }
 
-function hasStrongEvidenceRow(row) {
+function hasStrongEvidenceRow(row, cwd) {
 	if (!row || typeof row !== "object") return false;
 	const refs = [
 		row.url,
@@ -837,9 +880,12 @@ function hasStrongEvidenceRow(row) {
 	const hasExternalRef = refs.some(
 		(value) => /^https?:\/\//i.test(value) || isWorkflowSourceRef(value),
 	);
-	const hasLocalRef = localEvidenceRefs(row).length > 0;
+	const localRefs = localEvidenceRefs(row);
 	const hasLocatedLocalRef =
-		hasLocalRef && (refs.some(hasLineFragment) || hasLocalEvidenceLocation(row));
+		localRefs.length > 0 &&
+		(refs.some(hasLineFragment) ||
+			localRefs.some((ref) => parseLocalRef(ref, cwd).lines !== undefined) ||
+			hasLocalEvidenceLocation(row));
 	const sourceRef = hasExternalRef || hasLocatedLocalRef;
 	const quote = typeof row.quote === "string" && row.quote.trim().length > 0;
 	if (!sourceRef || !quote) return false;
@@ -1865,7 +1911,7 @@ export default async function claimEvidenceGate({
 		]);
 		const workflowSourceRefs = new Set([...collectWorkflowSourceRefs(claim)]);
 		const exactQuantitative = hasExactQuantitativeClaim(claim);
-		const fetched = hasFetchedEvidence(claim);
+		const fetched = hasFetchedEvidence(claim, context.cwd);
 		let next = {
 			...claim,
 			...(claimId ? { id: claimId } : {}),
