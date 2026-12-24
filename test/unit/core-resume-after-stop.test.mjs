@@ -4,12 +4,17 @@
 // interrupted the run. `resume` then waits a bounded time for the lease instead of refusing at once,
 // and refuses with an actionable message (run id, "try again in a few seconds") when the lease is not
 // released in time. It never takes a live lease (B3): the lease here is held by a live owner.
+// A launch or resume whose first scheduling pass loses the lease reports the run and keeps driving it.
 import assert from "node:assert/strict";
+import { rmSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { workflowFixtureDescriptor } from "../helpers/workflow-executor-fixture.mjs";
+import {
+	readFixtureLog,
+	workflowFixtureDescriptor,
+} from "../helpers/workflow-executor-fixture.mjs";
 
 const core = await import("../../dist/core/index.js");
 const engine = await import("../../dist/core/engine.js");
@@ -69,12 +74,14 @@ async function project(config = {}) {
 			}),
 		),
 	);
-	return { cwd, specPath, id };
+	return { cwd, specPath, id, effectLog: join(root, `${id}-effects.jsonl`) };
 }
 
 /** A run interrupted by `stop` whose own supervisor has let go of the lease. */
 async function stoppedRun() {
-	const { cwd, specPath, id } = await project({ stepDelayMs: 1_500 });
+	const { cwd, specPath, id, effectLog } = await project({
+		stepDelayMs: 1_500,
+	});
 	const started = await engine.runWorkflowSpec(specPath, cwd, {
 		task: "slow",
 		executor: id,
@@ -82,7 +89,7 @@ async function stoppedRun() {
 	const stopped = await engine.stopRun(cwd, started.runId);
 	assert.equal(stopped.run.status, "interrupted");
 	await waitForLeaseFree(cwd, started.runId);
-	return { cwd, runId: started.runId };
+	return { cwd, runId: started.runId, effectLog };
 }
 
 async function waitForLeaseFree(cwd, runId) {
@@ -114,6 +121,120 @@ async function holdLease(cwd, runId) {
 	assert.equal(await Promise.race([ready, held]), true);
 	return { held, release };
 }
+
+/**
+ * `onPass` runs inside the second run lease taken from now on: the first scheduling pass of a launch
+ * (after the initialization) or of a resume (after the reset).
+ */
+function atFirstPass(onPass) {
+	let leases = 0;
+	store.setRunLeaseTestHooksForTests({
+		onBeforeHeartbeat({ cwd, runId, name, initial }) {
+			if (name !== "run" || !initial) return;
+			leases += 1;
+			if (leases === 2)
+				onPass(join(store.workflowRunDir(cwd, runId), "supervisor.lock"));
+		},
+	});
+}
+
+/** The first pass loses the lease to a live holder, which keeps it over the watcher's first pass too. */
+function loseFirstPass() {
+	let lock;
+	let watcherPasses = 0;
+	atFirstPass((lockFile) => {
+		lock = lockFile;
+		writeFileSync(
+			lock,
+			`other-driver\n${process.pid}\n${new Date().toISOString()}\n`,
+		);
+	});
+	engine.setSupervisorTickForTests({
+		hook: async () => {
+			watcherPasses += 1;
+			if (watcherPasses === 2) rmSync(lock);
+		},
+	});
+	return { lost: () => lock !== undefined };
+}
+
+function clearLeaseHooks() {
+	store.setRunLeaseTestHooksForTests(undefined);
+	engine.setSupervisorTickForTests(undefined);
+}
+
+/** Reads the record only, so nothing but the run's own watcher can move it. */
+async function completedByWatcher(cwd, runId) {
+	const deadline = Date.now() + 30_000;
+	for (;;) {
+		const run = await store.readRunRecord(cwd, runId);
+		if (run.status !== "running" || Date.now() > deadline) {
+			assert.equal(run.status, "completed");
+			return;
+		}
+		await new Promise((resolve) => setTimeout(resolve, 50));
+	}
+}
+
+const submitCount = (effectLog) =>
+	readFixtureLog(effectLog).filter((entry) => entry.type === "submit").length;
+
+test("a launch whose first pass loses the lease returns the running run and drives it", async () => {
+	const { cwd, specPath, id, effectLog } = await project();
+	const lease = loseFirstPass();
+	try {
+		const started = await engine.runWorkflowSpec(specPath, cwd, {
+			task: "launch handover",
+			executor: id,
+		});
+		assert.equal(lease.lost(), true);
+		assert.equal(started.status, "running");
+		await completedByWatcher(cwd, started.runId);
+		assert.equal(submitCount(effectLog), 1);
+	} finally {
+		clearLeaseHooks();
+	}
+});
+
+test("a resume whose first pass loses the lease returns the running run and drives it", async () => {
+	const { cwd, runId, effectLog } = await stoppedRun();
+	await engine.settleRunWork(cwd, runId);
+	const submitsBefore = submitCount(effectLog);
+	const lease = loseFirstPass();
+	try {
+		const resumed = await engine.resumeRun(cwd, runId);
+		assert.equal(lease.lost(), true);
+		assert.equal(resumed.run.status, "running");
+		assert.equal(resumed.resetTaskIds.length, 1);
+		await completedByWatcher(cwd, runId);
+		assert.equal(submitCount(effectLog), submitsBefore + 1);
+	} finally {
+		clearLeaseHooks();
+	}
+});
+
+test("any other error of the first pass still fails the launch or resume", async () => {
+	const fail = () => {
+		throw new Error("no space left on device");
+	};
+	const { cwd, specPath, id } = await project();
+	const stopped = await stoppedRun();
+	await engine.settleRunWork(stopped.cwd, stopped.runId);
+	try {
+		atFirstPass(fail);
+		await assert.rejects(
+			engine.runWorkflowSpec(specPath, cwd, { task: "fails", executor: id }),
+			/no space left on device/,
+		);
+		atFirstPass(fail);
+		await assert.rejects(
+			engine.resumeRun(stopped.cwd, stopped.runId),
+			/no space left on device/,
+		);
+	} finally {
+		clearLeaseHooks();
+	}
+});
 
 test("resume right after stop waits for the stopped supervisor's lease, then resumes", async () => {
 	// The holder lets go once resume is waiting for it (the deadline only guards a hang).

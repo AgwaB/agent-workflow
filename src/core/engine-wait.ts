@@ -80,6 +80,19 @@ export function isRefreshPollAggregateError(
 	return error instanceof AggregateError;
 }
 
+/**
+ * The run lease went to another supervisor (for example, the process stalled past LEASE_STALE_MS
+ * before this holder's first heartbeat was published). The run is not affected: as a busy lease.
+ */
+export function isLostRunLeaseError(error: unknown): boolean {
+	return (
+		error instanceof Error &&
+		/^(Lost supervisor lease|Could not restore reclaimed lock)\b/.test(
+			error.message,
+		)
+	);
+}
+
 export async function refreshRunOrRecordPollError(
 	cwd: string,
 	runIdOrPrefix: string,
@@ -88,6 +101,8 @@ export async function refreshRunOrRecordPollError(
 	try {
 		return await refreshRun(cwd, runIdOrPrefix);
 	} catch (error) {
+		if (isLostRunLeaseError(error))
+			return await readRunRecord(cwd, runIdOrPrefix);
 		if (!isRefreshPollAggregateError(error)) throw error;
 		const run = fallbackRun ?? (await readRunRecord(cwd, runIdOrPrefix));
 		await recordSupervisorError(cwd, run.runId, error);
