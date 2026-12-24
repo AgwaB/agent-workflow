@@ -13,7 +13,12 @@ import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { isAbsolute, join, normalize, relative, resolve, sep } from "node:path";
 import { structuredDatesIn } from "./slot-conflicts.mjs";
 import { canonicalVerificationStatus } from "./verification-ontology.mjs";
-import { findSource, asArray, stringOf } from "./source-access.mjs";
+import {
+	findSource,
+	asArray,
+	relayedPlanFailure,
+	stringOf,
+} from "./source-access.mjs";
 
 function isRecord(value) {
 	return Boolean(value && typeof value === "object" && !Array.isArray(value));
@@ -3187,6 +3192,9 @@ export default async function renderExecutive({
 			error instanceof Error ? error.message : String(error),
 		);
 	}
+	const noPlan = !control && relayedPlanFailure(context, "final-audit-packet");
+	if (noPlan)
+		return { ...blockedSourceResult(noPlan), digest: noPlan, status: "failed" };
 	const modernControl = validStoredSynthesis(control);
 	const legacyControl = validLegacyFinalAudit(control);
 	let controlBlocker = "";

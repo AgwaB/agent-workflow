@@ -1,5 +1,11 @@
 import { detectSlotConflicts } from "./slot-conflicts.mjs";
-import { findSource, asArray, asObject, stringOf } from "./source-access.mjs";
+import {
+	findSource,
+	asArray,
+	asObject,
+	planFailure,
+	stringOf,
+} from "./source-access.mjs";
 // Deterministic compact input packet for deep-research normalize-claims.
 //
 // This helper performs mechanical context hygiene before the normalizer LLM:
@@ -601,6 +607,8 @@ function buildPrecisionGuard({ claims, planSlots }) {
 export default async function normalizeInputPacket({ sources, context } = {}) {
 	const plan = asObject(findSource(sources, "plan"));
 	const research = researchSources(sources);
+	const noPlan = planFailure(context);
+	if (noPlan && research.length === 0) throw new Error(noPlan);
 	const extractedFacts = [];
 	const claims = [];
 	const sourceCards = [];

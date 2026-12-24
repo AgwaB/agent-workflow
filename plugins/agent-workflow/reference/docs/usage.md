@@ -188,6 +188,11 @@ verify but corrected (`partially_supported` or `unsupported` with `correctionOrC
 `partial`, with the correction in the gap reason, even when other claims on the slot are verified; the audit's
 claim ledger shows the correction.
 
+When the `plan` stage of deep-research does not complete, no later stage calls a model: the run ends without a
+report, its final stage says `Nothing was researched: the plan stage did not complete (<why>)`, and `resume` reruns
+the plan and everything after it. Research questions that fail or find nothing after a completed plan do not stop
+the later stages.
+
 Research synthesis requires a header and all twenty-four indexed pages at `maxChars: 16000`, including
 empty tails, exactly once. Pages are bounded in UTF-16 units and UTF-8 bytes, with 384,000 aggregate
 page units plus a bounded header. Oversized rows or bank exhaustion block explicitly; larger/root
@@ -380,8 +385,9 @@ launches still wait for their result; agents can wait through `workflow_wait` (M
 Run states: `running`, `completed`, `failed`, `interrupted` (stopped, or a worker was revoked) and
 `blocked` (needs a person: an unprovable executor state, an exhausted required-read or output repair,
 an access blocker, or a foreach whose items cannot be expanded: any blocked task makes the run
-`blocked`, ahead of `failed`). A support stage that declared itself blocked counts as resumable when one of
-its sources is resumable (a renderer blocked by a failed audit reruns after the audit); with every
+`blocked`, ahead of `failed`). `failed` comes ahead of `interrupted`: a deep-research run whose `plan` worker was
+revoked without a `stop` ends `failed`, because the code stages after it fail, and `resume` continues it as usual.
+A support stage that declared itself blocked counts as resumable when one of its sources is resumable (a renderer blocked by a failed audit reruns after the audit); with every
 source completed it stays a blocker. `resume` resets failed, interrupted and resumable blocked tasks and keeps
 completed task artifacts, except stages that declare `inputPolicy.invalidateOnDependencyResume`
 (the bundled deep-review, deep-research and spec-review consumers do): those rerun, with everything after them,
