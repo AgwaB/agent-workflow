@@ -38,6 +38,7 @@ import {
 	transientFailureAttemptPath,
 	spentLaunchAttempts,
 	transientModelRateLimitBackoffMs,
+	usageReadingRetryWait,
 } from "./retry-policy.js";
 import { fromStatePath, isTerminalTaskStatus, nowIso } from "./store.js";
 import {
@@ -412,6 +413,11 @@ export async function materializeTerminalWorkerResult(
 			snapshotMetadata: snapshot.metadata,
 		});
 		await recordSharedModelRateLimitBackoff(task, rateLimitBackoffMs);
+		const usageReadingWait = usageReadingRetryWait({
+			attempt: spentLaunchAttempts(task) + 1,
+			failureKind: statusInfo.failureKind,
+			stderrText,
+		});
 		await writeJson(
 			transientFailureAttemptPath(resultFile, retryAttempt),
 			workflowResult,
@@ -421,8 +427,8 @@ export async function materializeTerminalWorkerResult(
 				rateLimitBackoffMs === undefined
 					? (statusInfo.failureKind ?? "model")
 					: "model_rate_limit",
-			message: errorMessage ?? "executor run failed before producing output",
-			backoffMs: rateLimitBackoffMs,
+			message: `${errorMessage ?? "executor run failed before producing output"}${usageReadingWait ? `: ${usageReadingWait.waitingFor}` : ""}`,
+			backoffMs: rateLimitBackoffMs ?? usageReadingWait?.backoffMs,
 		});
 		await recordTerminalParentWorkerChildEvent(run, task, snapshot);
 		return changed;

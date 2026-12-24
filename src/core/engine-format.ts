@@ -766,7 +766,14 @@ function formatTaskHuman(
 
 function formatWaitingReason(task: WorkflowTaskRunRecord): string {
 	const nextEligibleAt = task.launchRetry?.nextEligibleAt;
-	if (nextEligibleAt) return `retry at ${friendlyTimestamp(nextEligibleAt)}`;
+	if (nextEligibleAt) {
+		// Not a rate limit: say what the task waits for.
+		const why =
+			task.launchRetry?.reason === "transient"
+				? ` (${task.launchRetry.message})`
+				: "";
+		return `retry at ${friendlyTimestamp(nextEligibleAt)}${why}`;
+	}
 	return (
 		task.lastMessage ||
 		task.launchRetry?.message ||

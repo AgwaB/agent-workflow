@@ -250,6 +250,7 @@ answer or fail the completed task.
 | OAuth expired/refresh | auth | source: `errors.ts` |
 | `(404)`, `model_not_found`, `does not exist` | config | source: `errors.ts` |
 | `"code": 429`, `RESOURCE_EXHAUSTED` | rate_limit | live, Pi 1.1.0 |
+| `Sticky-balanced routing is waiting for current OAuth quota snapshots` (only this message: anthropic-auth has no current usage reading yet; its refusals for a spent quota stay `rate_limit`). Retried within seconds, then after 1, 2, 4 and 5 minutes; only that task waits | transient | live |
 | `(429)`, rate limit, quota, usage limit | rate_limit | source: `errors.ts` |
 | `"code": 5xx`, `Internal Server Error`, `Internal error encountered` | transient | live, Pi 1.1.0 |
 | `(500/502/503/504/529)`, overloaded, ECONNRESET, ETIMEDOUT, fetch failed, terminated | transient | source: `errors.ts` |

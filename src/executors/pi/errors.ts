@@ -77,6 +77,17 @@ export const PI_ERROR_RULES: readonly PiErrorRule[] = [
 		evidence: "live",
 	},
 	{ class: "rate_limit", match: /\(429\)/, evidence: "source" },
+	// anthropic-auth has no recent usage reading to pick an account for a new session: another process
+	// is reading it, or the last read failed. It says nothing about the quota left and gives no retry
+	// hint; another worker of the same model got its answer 2-4 s later (live, 2026-12). Only this message:
+	// "quota" must keep matching below, because the extension's refusals for a spent quota (HTTP 412)
+	// name neither a rate limit nor a usage limit.
+	{
+		class: "transient",
+		match:
+			/Sticky-balanced routing is waiting for current OAuth quota snapshots/,
+		evidence: "live",
+	},
 	{
 		class: "rate_limit",
 		match: /rate[_ -]?limit|quota|usage limit/i,
