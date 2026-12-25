@@ -1,5 +1,6 @@
 import localQuoteGate, {
 	TYPED_LOCAL_ALIASES,
+	comparedLocalFile,
 	existsInRunFolder,
 	isConservativeLocalLocator,
 	isLocalLocator,
@@ -375,6 +376,7 @@ function emptySourceIdentities() {
 	// object's URL file. They match like any local ref but are no conflict.
 	// plainLocalRefs: the localRefs written as the bare path. localTexts: every
 	// local-looking value as written, also one that is no local identity.
+	// localFiles: the file each local ref means, in whatever spelling.
 	// workflowIds: what every research-stage id names, and whether it is an
 	// identity.
 	return {
@@ -385,6 +387,7 @@ function emptySourceIdentities() {
 		urlNamedLocalRefs: new Set(),
 		plainLocalRefs: new Set(),
 		localTexts: new Set(),
+		localFiles: new Map(),
 	};
 }
 
@@ -453,6 +456,7 @@ function addSourceIdentity(identities, value, urlToSourceRef, urlRow, key) {
 		!looksLikeLocalSourceRef(text)
 	) {
 		identities.possibleLocalRefs.add(local);
+		identities.localFiles.set(local, comparedLocalFile(text, urlToSourceRef?.cwd));
 		return;
 	}
 	const isLocal =
@@ -465,6 +469,7 @@ function addSourceIdentity(identities, value, urlToSourceRef, urlRow, key) {
 	if (!isCandidate && urlRow?.describesUrl(key, text)) return;
 	if (!isLocal || !local) return;
 	identities.localRefs.add(local);
+	identities.localFiles.set(local, comparedLocalFile(text, urlToSourceRef?.cwd));
 	if (isPlainPath(text, local)) identities.plainLocalRefs.add(local);
 	if (urlRow?.namesUrl(key, text)) identities.urlNamedLocalRefs.add(local);
 }
@@ -656,6 +661,7 @@ function rowMatchesCandidate(row, candidate, cwd) {
 		const other = candidate.workflowIds.get(id);
 		if (other !== undefined && (isIdentity || other)) return true;
 	}
+	const candidateFiles = new Set(candidate.localFiles.values());
 	for (const ref of row.localRefs) {
 		// A path that names the row's URL is not read when the run folder has no
 		// such file: it only meets the same bare path, and only as the one local
@@ -667,7 +673,9 @@ function rowMatchesCandidate(row, candidate, cwd) {
 				? row.localTexts.size === 1 &&
 					row.plainLocalRefs.has(ref) &&
 					candidate.plainLocalRefs.has(ref)
-				: candidate.localRefs.has(ref) || candidate.possibleLocalRefs.has(ref)
+				: candidate.localRefs.has(ref) ||
+					candidate.possibleLocalRefs.has(ref) ||
+					candidateFiles.has(row.localFiles.get(ref))
 		)
 			return true;
 	}

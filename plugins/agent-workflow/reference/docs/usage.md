@@ -183,7 +183,7 @@ Deep-research compares structured research observations by code: when workers re
 or numbers for the same fact slot and entity, the slot is contested (`slotConflicts` in the
 normalizer's input packet); numbers are compared only when written with the same unit words ("1 MB" and
 "1024 KB" are not; approximation words such as "about" do not count as units). Dates are compared only
-between observations that report one: the fact type names a date (`date`, `publication_date`), or the type is
+between observations that report one: the fact type names a date (`date`, `releaseDate`, `발행일`), or the type is
 not numeric and the whole value is a date that agrees with `dateOrYear`. The `dateOrYear` of any other
 observation is taken as the date of its source and does not contest a slot, except beside a local document
 (below). A reported date is read from `dateOrYear`, unless every date found in the text is a different one: then
