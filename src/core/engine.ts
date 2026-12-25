@@ -3535,7 +3535,11 @@ export async function resumeRun(
 		(await scheduleRun(cwd, current.runId, undefined, options).catch(
 			busyIfRunLeaseLost,
 		)) ?? (await readRunRecord(cwd, current.runId));
-	if (shouldWatchRun(scheduled)) watchRun(cwd, scheduled.runId, options);
+	if (shouldWatchRun(scheduled)) {
+		// The watcher from before the resume may be about to end with the state it read then.
+		unwatchRun(cwd, scheduled.runId);
+		watchRun(cwd, scheduled.runId, options);
+	}
 	return { run: scheduled, resetTaskIds };
 }
 
@@ -3629,6 +3633,9 @@ export function watchRun(
 	if (supervisorTimers.has(key)) return;
 
 	const timer = setInterval(() => {
+		// A stop does not wait for the ticks under way, and a resume watches the run again: a tick that
+		// ends after its own watcher must leave the next one alone.
+		const unwatched = () => supervisorTimers.get(key) !== timer;
 		const tick = (async () => {
 			const previousMtime = supervisorRunMtimes.get(key);
 			const beforeMtime = await readRunMtimeMs(cwd, runId);
@@ -3636,6 +3643,7 @@ export function watchRun(
 				(await refreshRun(cwd, runId).catch(busyIfRunLeaseLost)) ??
 				(await readRunRecord(cwd, runId));
 			const afterMtime = await readRunMtimeMs(cwd, runId);
+			if (unwatched()) return;
 			const currentMtime = afterMtime ?? beforeMtime;
 			if (currentMtime !== undefined)
 				supervisorRunMtimes.set(key, currentMtime);
@@ -3656,6 +3664,7 @@ export function watchRun(
 						undefined,
 						options,
 					).catch(busyIfRunLeaseLost);
+					if (unwatched()) return;
 					// Another holder had the lease, so no pass ran: it stays due on the next tick.
 					if (!scheduled) supervisorPassDue.add(key);
 				}
@@ -3666,6 +3675,7 @@ export function watchRun(
 			supervisorErrorCounts.delete(key);
 			unwatchRun(cwd, runId);
 		})().catch((error) => {
+			if (unwatched()) return;
 			if (isMissingRunError(error)) {
 				unwatchRun(cwd, runId);
 				return;
@@ -3675,7 +3685,7 @@ export function watchRun(
 			return recordSupervisorError(cwd, runId, error)
 				.catch(() => undefined)
 				.finally(() => {
-					if (failures >= MAX_SUPERVISOR_CONSECUTIVE_ERRORS)
+					if (failures >= MAX_SUPERVISOR_CONSECUTIVE_ERRORS && !unwatched())
 						unwatchRun(cwd, runId);
 				});
 		});

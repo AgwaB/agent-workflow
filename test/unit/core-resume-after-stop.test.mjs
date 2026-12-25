@@ -6,10 +6,11 @@
 // released in time. It never takes a live lease (B3): the lease here is held by a live owner.
 // A launch or resume whose first scheduling pass loses the lease reports the run and keeps driving it.
 // The watcher tries a pass again when it found the lease held, also when its next tick overlaps that pass.
-// Lost leases never end the watch.
+// Lost leases never end the watch, and a tick of the watcher from before a stop does not end the next one.
 import assert from "node:assert/strict";
 import { rmSync, writeFileSync } from "node:fs";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import fsp, { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
@@ -316,6 +317,102 @@ test("the watcher still gives up when three ticks in a row fail with another err
 		clearLeaseHooks();
 	}
 });
+
+/**
+ * Stops (or `end`s) and resumes a run while ticks of its first watcher are under way, and lets them end after
+ * that. `onTickStat(call, real, at)` answers the reads of the run's file date that a tick starts and ends with.
+ */
+async function resumeUnderOldTicks(
+	onTickStat,
+	{ config = {}, end = engine.stopRun } = {},
+) {
+	const { cwd, specPath, id, effectLog } = await project(
+		{ stepDelayMs: 500, cancelPromptly: true, ...config },
+		TWO_STAGES,
+	);
+	const at = {
+		underWay: Promise.withResolvers(),
+		stopped: Promise.withResolvers(),
+		ending: Promise.withResolvers(),
+		resumed: Promise.withResolvers(),
+	};
+	const stat = fsp.stat;
+	let calls = 0;
+	engine.setSupervisorTickForTests({ pollIntervalMs: 100 });
+	try {
+		const { runId } = await engine.runWorkflowSpec(specPath, cwd, {
+			task: "old ticks",
+			executor: id,
+		});
+		fsp.stat = (...args) => {
+			// The writers of the record read its date, too.
+			if (!new Error().stack.includes("readRunMtimeMs")) return stat(...args);
+			calls += 1;
+			return onTickStat(calls, () => stat(...args), at);
+		};
+		syncBuiltinESMExports();
+		await at.underWay.promise;
+		await end(cwd, runId);
+		const submitsBefore = submitCount(effectLog);
+		at.isStopped = true;
+		at.stopped.resolve();
+		await at.ending.promise;
+		await engine.resumeRun(cwd, runId);
+		at.resumed.resolve();
+		await completedByWatcher(cwd, runId);
+		const started = readFixtureLog(effectLog)
+			.filter((entry) => entry.type === "submit")
+			.slice(submitsBefore)
+			.map((entry) => entry.attemptKey.split(":")[2]);
+		assert.equal(new Set(started).size, started.length, "no task ran twice");
+	} finally {
+		at.resumed.resolve();
+		fsp.stat = stat;
+		syncBuiltinESMExports();
+		clearLeaseHooks();
+	}
+}
+
+test("a tick that read the stopped run does not end the watch of the resumed run", () =>
+	resumeUnderOldTicks(async (_call, real, at) => {
+		if (at.isStopped) {
+			at.ending.resolve();
+			await at.resumed.promise;
+			return real();
+		}
+		// No tick reads the run before the stop, so none competes with it for the lease either.
+		const date = await real();
+		at.underWay.resolve();
+		await at.stopped.promise;
+		return date;
+	}));
+
+/** Three ticks fail once the run was resumed. */
+async function failAfterResume(call, real, at) {
+	if (call === 3) {
+		at.underWay.resolve();
+		at.ending.resolve();
+	}
+	await at.resumed.promise;
+	if (call <= 3) throw new Error("i/o error");
+	return real();
+}
+
+test("ticks from before a stop that fail do not end the watch of the resumed run", () =>
+	resumeUnderOldTicks(failAfterResume));
+
+test("ticks from before a resume do not end its watch when the run had failed on its own", () =>
+	resumeUnderOldTicks(failAfterResume, {
+		config: {
+			failures: { "task-1": [{ class: "permanent", message: "refused" }] },
+		},
+		end: async (cwd, runId) => {
+			// No tick has ended, so the first watcher is still there.
+			const run = await engine.waitForRun(cwd, runId, 60_000);
+			assert.equal(run.status, "failed");
+			assert.equal(engine.isRunWatched(cwd, runId), true);
+		},
+	}));
 
 test("a pass that found the lease held is repeated, an unchanged run gets no further pass", async () => {
 	const { cwd, specPath, id } = await project({}, TWO_STAGES);
