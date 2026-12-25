@@ -417,6 +417,8 @@ export function setForeachMaterializationPersistenceHookForTests(
 
 const supervisorTimers = new Map<string, ReturnType<typeof setInterval>>();
 const supervisorRunMtimes = new Map<string, number>();
+// Runs whose last scheduling attempt found the lease held: the next tick tries again.
+const supervisorPassDue = new Set<string>();
 const supervisorErrorCounts = new Map<string, number>();
 // A supervisor tick is an async chain that outlives the interval callback that started it.
 const supervisorTicksInFlight = new Map<string, Set<Promise<void>>>();
@@ -3567,6 +3569,7 @@ function unwatchRun(cwd: string, runId: string): void {
 	if (existing) clearInterval(existing);
 	supervisorTimers.delete(key);
 	supervisorRunMtimes.delete(key);
+	supervisorPassDue.delete(key);
 	supervisorErrorCounts.delete(key);
 }
 
@@ -3630,7 +3633,10 @@ export function watchRun(
 				supervisorRunMtimes.set(key, currentMtime);
 
 			if (hasActiveSchedulerWork(refreshed)) {
+				// Taken before the attempt, so a tick that overlaps this one cannot undo what it leaves due.
+				const passDue = supervisorPassDue.delete(key);
 				const unchanged =
+					!passDue &&
 					previousMtime !== undefined &&
 					currentMtime !== undefined &&
 					currentMtime <= previousMtime;
@@ -3643,7 +3649,7 @@ export function watchRun(
 						options,
 					).catch(busyIfRunLeaseLost);
 					// Another holder had the lease, so no pass ran: it stays due on the next tick.
-					if (!scheduled) supervisorRunMtimes.delete(key);
+					if (!scheduled) supervisorPassDue.add(key);
 				}
 				supervisorErrorCounts.delete(key);
 				return;
