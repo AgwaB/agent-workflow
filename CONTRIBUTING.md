@@ -74,6 +74,8 @@ The unit and E2E suites do not start real executor CLIs or make model calls. Liv
 
 GitHub CI independently runs validation, E2E, and a package dry run across its supported OS and Node.js matrix. Local checks do not replace CI. If you cannot run an applicable check, say so in the pull request and explain why.
 
+Sometimes GitHub has no free macOS machine and cancels a CI job that never started. If nothing else in the run failed, the `CI rerun` workflow starts that job again, up to three times over about four hours, so the same run can turn green later.
+
 ## Write commits
 
 Use a concise conventional-commit subject, for example:

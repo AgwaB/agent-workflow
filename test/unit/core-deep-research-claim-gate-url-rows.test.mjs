@@ -10,6 +10,7 @@ import test from "node:test";
 
 import claimGate from "../../workflows/deep-research/helpers/claim-evidence-gate.mjs";
 import * as localQuoteGateModule from "../../workflows/deep-research/helpers/local-quote-gate.mjs";
+import normalizeInputPacket from "../../workflows/deep-research/helpers/normalize-input-packet.mjs";
 
 // Namespace lookup so each test reports on its own against an older helper.
 const pathNamesUrl = (...args) => localQuoteGateModule.pathNamesUrl?.(...args);
@@ -344,4 +345,251 @@ test("a label is not evidence identity, and other downgrade reasons keep their m
 		},
 	);
 	assert.equal(reason(notOnPage), "web_quote_not_on_page");
+});
+
+// rq-001 is the stage's first question: its source has the stage's own name.
+// rq-004 has two outputs and rq-005 has none. In rq-003 the first source calls
+// itself source-014, so its place and its own id differ.
+const QUESTIONS_PACKET = {
+	packet: {
+		research: {
+			sources: [
+				{
+					originLocator: "research-questions.source-001",
+					sourceId: "research-questions",
+					sourceRef: "source-001",
+				},
+				{
+					originLocator: "research-questions.rq-003.source-001",
+					sourceId: "research-questions.rq-003",
+					sourceRef: "source-014",
+				},
+			],
+		},
+		researchQuestionCoverage: {
+			rows: [
+				{ questionId: "rq-001", sourceIds: ["research-questions"] },
+				{ questionId: "rq-003", sourceIds: ["research-questions.rq-003"] },
+				{
+					questionId: "rq-004",
+					sourceIds: ["research-questions.rq-004", "research-questions.rq-006"],
+				},
+				{ questionId: "rq-005", sourceIds: [] },
+			],
+		},
+	},
+};
+
+const SEPARATORS = ["/", ".", ":", "#"];
+
+test("a source id with only the question id is not a local file", async (t) => {
+	const refs = [
+		...SEPARATORS.flatMap((separator) => [
+			`rq-003${separator}source-014`,
+			`research-questions.rq-003${separator}source-014`,
+			`rq-001${separator}source-001`,
+			`research-questions.rq-001${separator}source-001`,
+		]),
+		"rq-004/source-001",
+		// The packet leaves sources out, so an unknown tail is no path either.
+		"rq-003/source-999",
+		"rq-003/Vendor docs",
+	];
+	for (const sourceRef of refs) {
+		const claim = await audit(
+			t,
+			{ url: URL_A, sourceRef, lineStart: 1, quote: "the fact" },
+			{ candidate: { sourceUrls: [URL_A] }, packet: QUESTIONS_PACKET },
+		);
+		assert.equal(verdict(claim), "verified", sourceRef);
+		assert.equal(claim.localQuoteGate, undefined, sourceRef);
+		assert.deepEqual(claim.sourceUrls, [URL_A], sourceRef);
+	}
+});
+
+test("what only looks like a source id is still a local file", async (t) => {
+	const conflict = async (sourceRef, files) =>
+		assert.equal(
+			reason(
+				await audit(
+					t,
+					{ url: URL_A, sourceRef, lineStart: 1, quote: "the fact" },
+					{
+						candidate: { sourceUrls: [URL_A] },
+						packet: QUESTIONS_PACKET,
+						files,
+					},
+				),
+			),
+			"local_file_and_remote_url_conflict",
+			sourceRef,
+		);
+	for (const sourceRef of [
+		"rq-099/source-014",
+		"rq-005/source-014",
+		"rq-0031/source-014",
+		"docs/rq-003/source-014",
+		"rq-003/notes.md",
+		"rq-003/docs/source-014",
+		"src/a.ts",
+	])
+		await conflict(sourceRef);
+	for (const sourceRef of [
+		"rq-003/source-014",
+		"rq-003.source-014",
+		"research-questions.rq-003/source-014",
+	])
+		await conflict(sourceRef, { [sourceRef]: "the fact\n" });
+});
+
+// The URLs differ, so only the ids can match.
+const auditPair = (t, rowRef, candidateRef, packet) =>
+	audit(
+		t,
+		{ url: OTHER_URL, sourceRef: rowRef, quote: "the fact" },
+		{ candidate: { sourceRefs: [candidateRef], sourceUrls: [URL_A] }, packet },
+	);
+
+test("a row and its candidate meet in every spelling of one source id", async (t) => {
+	const pair = (rowRef, candidateRef) =>
+		auditPair(t, rowRef, candidateRef, QUESTIONS_PACKET);
+	const path = "rq-003/source-014";
+	for (const other of [
+		...SEPARATORS.flatMap((separator) => [
+			`rq-003${separator}source-014`,
+			`research-questions.rq-003${separator}source-014`,
+		]),
+		"research-questions.rq-003.source-001",
+	]) {
+		assert.equal(verdict(await pair(path, other)), "verified", other);
+		assert.equal(verdict(await pair(other, path)), "verified", other);
+	}
+	for (const [rowRef, candidateRef] of [
+		["rq-001/source-001", "research-questions/source-001"],
+		["rq-003/Vendor docs", "research-questions.rq-003/Vendor docs"],
+	])
+		assert.equal(verdict(await pair(rowRef, candidateRef)), "verified", rowRef);
+	for (const other of [
+		"rq-001/source-014",
+		"rq-003/source-001",
+		"source-014",
+		"rq-004/source-014",
+	]) {
+		assert.equal(reason(await pair(path, other)), "evidence_source_mismatch");
+		assert.equal(reason(await pair(other, path)), "evidence_source_mismatch");
+	}
+	assert.equal(
+		reason(await pair("rq-004/source-1", "research-questions.rq-004/source-1")),
+		"evidence_source_mismatch",
+	);
+	// An id that is not spelled like a path is no identity: it can only meet one
+	// that is, so the same id on both sides does not make up for another page.
+	for (const separator of [":", "#"]) {
+		const ref = `rq-003${separator}source-014`;
+		assert.equal(reason(await pair(ref, ref)), "evidence_source_mismatch", ref);
+	}
+});
+
+test("two sources of one question do not meet through a source's own id", async (t) => {
+	const packet = await normalizeInputPacket({
+		sources: {
+			plan: { researchQuestions: [{ id: "rq-003" }] },
+			"research-questions.rq-003": {
+				questionId: "rq-003",
+				extractedFacts: [{ value: "a fact" }],
+				sources: [
+					{ sourceRef: "vendor docs", sourceUrl: URL_A },
+					{ sourceRef: "vendor docs", sourceUrl: OTHER_URL },
+					{ sourceUrl: URL_A },
+					{ sourceRef: "source-003", sourceUrl: OTHER_URL },
+					{ sourceRef: "fact-001", sourceUrl: OTHER_URL },
+				],
+			},
+		},
+	});
+	const name = (tail) => `research-questions.rq-003.${tail}`;
+	for (const [one, other] of [
+		// Two sources call themselves "vendor docs".
+		[name("source-001"), name("source-002")],
+		["rq-003.source-001", name("source-002")],
+		["rq-003/vendor docs", name("source-001")],
+		// The third source has no own id; the fourth calls itself "source-003".
+		[name("source-003"), name("source-004")],
+		[name("source-003"), "rq-003/source-003"],
+		// The fifth calls itself like a fact.
+		[name("fact-001"), name("source-005")],
+		[name("fact-001"), "rq-003/fact-001"],
+	])
+		for (const [rowRef, candidateRef] of [
+			[one, other],
+			[other, one],
+		])
+			assert.equal(
+				reason(await auditPair(t, rowRef, candidateRef, packet)),
+				"evidence_source_mismatch",
+				`${rowRef} ~ ${candidateRef}`,
+			);
+	// Each still meets itself, and an own id nothing else has still counts.
+	for (const [rowRef, candidateRef] of [
+		["rq-003.source-001", name("source-001")],
+		["rq-003.source-003", name("source-003")],
+		["rq-003/source-003", name("source-004")],
+	])
+		assert.equal(
+			verdict(await auditPair(t, rowRef, candidateRef, packet)),
+			"verified",
+			`${rowRef} ~ ${candidateRef}`,
+		);
+});
+
+test("a source id without a URL proves nothing in either spelling", async (t) => {
+	for (const sourceRef of [
+		"rq-003/source-014",
+		"research-questions.rq-003/source-014",
+	]) {
+		const claim = await audit(
+			t,
+			{ sourceRef, lineStart: 1, quote: "the fact" },
+			{ candidate: { sourceRefs: [sourceRef] }, packet: QUESTIONS_PACKET },
+		);
+		assert.equal(reason(claim), "local_quote_unreadable", sourceRef);
+	}
+});
+
+test("an id that two rows of the packet have joins neither", async (t) => {
+	const name = (tail) => `research-questions.rq-003.${tail}`;
+	const one = { sourceRef: "s1", sourceUrl: URL_A };
+	// The second row's own text, the ref that cites it, and the name of the first.
+	for (const [rows, rowRef, first] of [
+		[{ claims: [{}, { id: "claim-001" }] }, "rq-003/claim-001", "claim-001"],
+		[
+			{ claims: [{}, { id: "rq-003/claim-001" }] },
+			"rq-003/claim-001",
+			"claim-001",
+		],
+		[{ sources: [one, { id: "s1" }] }, "rq-003/s1", "source-001"],
+		[{ sources: [one, { sourceRefs: ["s1"] }] }, "rq-003/s1", "source-001"],
+		[{ sources: [one, { sourceRef: "rq-003/s1" }] }, "rq-003/s1", "source-001"],
+		[
+			{ sources: [one, { sourceRef: "rq-003.source-001" }] },
+			"rq-003.source-001",
+			"source-001",
+		],
+	]) {
+		const packet = await normalizeInputPacket({
+			sources: {
+				plan: { researchQuestions: [{ id: "rq-003" }] },
+				"research-questions.rq-003": { questionId: "rq-003", ...rows },
+			},
+		});
+		for (const refs of [
+			[rowRef, name(first)],
+			[name(first), rowRef],
+		])
+			assert.equal(
+				reason(await auditPair(t, ...refs, packet)),
+				"evidence_source_mismatch",
+				JSON.stringify(rows),
+			);
+	}
 });

@@ -154,17 +154,24 @@ function isWorkflowSourceRef(value) {
 // `<source>.source-003`, ...; the source name is the research stage alias,
 // e.g. `research-questions` or `research-questions.rq-003`) and keeps the
 // research stage's own item ids. A ref is a workflow source id when it is one
-// of those exact ids, or a known research source name followed by one
-// separator and a single plain token (`<source>/s22`, `<source>:source-014`).
-// The token may not contain a dot or a slash, so `<source>/notes.md` stays a
-// path. Without a packet nothing is recognized (fail closed).
-const WORKFLOW_ID_TOKEN_RE = /^[A-Za-z0-9_-]+$/u;
+// of those exact ids, or a known research source name, or the id of the
+// question it answers, followed by one separator and a tail (`<source>/s22`,
+// `<source>:source-014`, `rq-003/source-014`, `rq-003/Vendor docs`). The tail
+// may not contain a separator, so `<source>/notes.md` stays a path, and a file
+// that exists in the run folder is that file. A tail that is not in the packet
+// is accepted: the packet leaves sources out. Without a packet nothing is
+// recognized (fail closed).
+const WORKFLOW_ID_SEPARATORS = new Set("./:#");
+const WORKFLOW_ID_TAIL_RE = /^[^./:#]+$/u;
 
-function buildWorkflowSourceIdRecognizer(normalizeInputPacket) {
+// The returned function gives what a ref names: the packet row it means, a text
+// when it means none or more than one, and null when it is no such id.
+function buildWorkflowSourceIds(normalizeInputPacket, cwd) {
 	const packet = normalizeInputPacket?.packet;
 	const research = packet?.research;
 	const exact = new Set();
-	const sourceNames = new Set();
+	const sourceNames = new Map();
+	const rows = [];
 	for (const key of [
 		"extractedFacts",
 		"claims",
@@ -176,31 +183,72 @@ function buildWorkflowSourceIdRecognizer(normalizeInputPacket) {
 			if (!item || typeof item !== "object") continue;
 			const sourceId =
 				typeof item.sourceId === "string" ? item.sourceId.trim() : "";
-			if (sourceId) sourceNames.add(sourceId);
+			if (sourceId) sourceNames.set(sourceId, sourceId);
 			for (const id of [item.id, item.originLocator]) {
 				if (typeof id === "string" && id.trim()) exact.add(id.trim());
 			}
+			if (sourceId) rows.push({ item, sourceId, isSource: key === "sources" });
 		}
 	}
 	const coverageRows = packet?.researchQuestionCoverage?.rows;
 	for (const row of Array.isArray(coverageRows) ? coverageRows : []) {
-		for (const sourceId of Array.isArray(row?.sourceIds) ? row.sourceIds : [])
-			if (typeof sourceId === "string" && sourceId.trim())
-				sourceNames.add(sourceId.trim());
+		const sourceIds = compactStrings(
+			Array.isArray(row?.sourceIds) ? row.sourceIds : [],
+		);
+		for (const sourceId of sourceIds) sourceNames.set(sourceId, sourceId);
+		const [questionId] = compactStrings([row?.questionId]);
+		if (!questionId || sourceIds.length === 0) continue;
+		// With two outputs for one question its id does not say which one.
+		const sourceId = sourceIds.length === 1 ? sourceIds[0] : questionId;
+		for (const name of [questionId, `research-questions.${questionId}`])
+			if (!sourceNames.has(name)) sourceNames.set(name, sourceId);
 	}
-	const names = [...sourceNames].sort((a, b) => b.length - a.length);
-	return (value) => {
-		const text = typeof value === "string" ? value.trim() : "";
-		if (!text) return false;
-		if (exact.has(text)) return true;
+	const names = [...sourceNames.keys()].sort((a, b) => b.length - a.length);
+	// `<name><separator><tail>` as an id and, with a dot, as a packet name.
+	const parse = (text) => {
 		const name = names.find(
 			(candidate) =>
-				text.length > candidate.length + 1 && text.startsWith(candidate),
+				text.startsWith(candidate) &&
+				WORKFLOW_ID_SEPARATORS.has(text[candidate.length]),
 		);
-		if (!name) return false;
-		const separator = text[name.length];
-		const rest = text.slice(name.length + 1);
-		return "./:#".includes(separator) && WORKFLOW_ID_TOKEN_RE.test(rest);
+		const tail = name === undefined ? "" : text.slice(name.length + 1);
+		if (!WORKFLOW_ID_TAIL_RE.test(tail)) return null;
+		const sourceId = sourceNames.get(name);
+		return {
+			id: `${sourceId}/${tail}`,
+			packetName: text[name.length] === "." ? `${sourceId}.${tail}` : null,
+		};
+	};
+	// The rows each ref can mean. A source's originLocator only counts its
+	// place; its own id has another number at times. Own ids are the model's
+	// text, so two rows can have the same one, or one that reads like the name
+	// of another row.
+	const rowsByRef = new Map();
+	const addRow = (ref, item) => {
+		if (ref) rowsByRef.set(ref, (rowsByRef.get(ref) ?? new Set()).add(item));
+	};
+	for (const { item, sourceId, isSource } of rows) {
+		if (isSource) addRow(item.originLocator, item);
+		const texts = isSource
+			? [item.sourceRef, item.sourceRefs, item.id]
+			: [item.originLocator, item.id];
+		for (const text of compactStrings(texts.flat())) {
+			const ref = WORKFLOW_ID_TAIL_RE.test(text)
+				? { id: `${sourceId}/${text}` }
+				: parse(text);
+			addRow(ref?.id, item);
+			addRow(ref?.packetName, item);
+		}
+	}
+	return (value) => {
+		const text = typeof value === "string" ? value.trim() : "";
+		if (!text || existsInRunFolder(text, cwd)) return null;
+		const ref = parse(text);
+		if (!ref) return exact.has(text) ? text : null;
+		const meant = rowsByRef.get(ref.packetName) ?? rowsByRef.get(ref.id);
+		if (!meant) return ref.id;
+		// An ambiguous ref only meets the same text.
+		return meant.size === 1 ? [...meant][0] : text;
 	};
 }
 
@@ -209,7 +257,8 @@ function buildWorkflowSourceIdRecognizer(normalizeInputPacket) {
 function workflowIdOptions(urlToSourceRef) {
 	return {
 		cwd: urlToSourceRef?.cwd,
-		isWorkflowSourceId: urlToSourceRef?.isWorkflowSourceId,
+		isWorkflowSourceId: (value) =>
+			Boolean(urlToSourceRef?.workflowSourceId?.(value)),
 	};
 }
 
@@ -299,8 +348,10 @@ async function buildUrlSourceRefLookup(normalizeInputPacket, context) {
 		for (const [index, url] of urls.entries())
 			addUrlSourceRef(urlToSourceRef, url, refs[index] ?? refs[0]);
 	}
-	urlToSourceRef.isWorkflowSourceId =
-		buildWorkflowSourceIdRecognizer(normalizeInputPacket);
+	urlToSourceRef.workflowSourceId = buildWorkflowSourceIds(
+		normalizeInputPacket,
+		context?.cwd,
+	);
 	urlToSourceRef.cwd = context?.cwd;
 	return urlToSourceRef;
 }
@@ -324,8 +375,11 @@ function emptySourceIdentities() {
 	// object's URL file. They match like any local ref but are no conflict.
 	// plainLocalRefs: the localRefs written as the bare path. localTexts: every
 	// local-looking value as written, also one that is no local identity.
+	// workflowIds: what every research-stage id names, and whether it is an
+	// identity.
 	return {
 		workflowRefs: new Set(),
+		workflowIds: new Map(),
 		urlKeys: new Set(),
 		localRefs: new Set(),
 		urlNamedLocalRefs: new Set(),
@@ -371,16 +425,20 @@ function addSourceIdentity(identities, value, urlToSourceRef, urlRow, key) {
 		key === undefined || key === "sourceRef" || key === "sourceRefs";
 	// A research-stage source id is never a file. One that is spelled like a
 	// path (and so was matched as a local identity before) stays matchable, as
-	// a workflow identity: the same id on a row and its candidate still meets.
-	// Ids that were never an identity are not made one here, so the meaning of
-	// evidence_source_mismatch does not change.
-	if (
-		isSourceRef &&
-		urlToSourceRef?.isWorkflowSourceId?.(text) &&
-		(looksLikeLocalSourceRef(text) || isExplicitLocalUrl(text))
-	) {
-		identities.workflowRefs.add(text);
-		return;
+	// a workflow identity: the same id on a row and its candidate still meets,
+	// also in another spelling. Ids that were never an identity are not made one
+	// here, so the meaning of evidence_source_mismatch does not change.
+	const workflowId = isSourceRef && urlToSourceRef?.workflowSourceId?.(text);
+	if (workflowId) {
+		const isIdentity = looksLikeLocalSourceRef(text) || isExplicitLocalUrl(text);
+		identities.workflowIds.set(
+			workflowId,
+			isIdentity || identities.workflowIds.get(workflowId) === true,
+		);
+		if (isIdentity) {
+			identities.workflowRefs.add(text);
+			return;
+		}
 	}
 	const local = localFileIdentity(text, urlToSourceRef?.cwd);
 	const named = looksLikeLocalSourceRef(parseLocalRef(text).path);
@@ -594,6 +652,10 @@ function hasSourceIdentities(identities) {
 function rowMatchesCandidate(row, candidate, cwd) {
 	for (const key of ["workflowRefs", "urlKeys"])
 		for (const value of row[key]) if (candidate[key].has(value)) return true;
+	for (const [id, isIdentity] of row.workflowIds) {
+		const other = candidate.workflowIds.get(id);
+		if (other !== undefined && (isIdentity || other)) return true;
+	}
 	for (const ref of row.localRefs) {
 		// A path that names the row's URL is not read when the run folder has no
 		// such file: it only meets the same bare path, and only as the one local
