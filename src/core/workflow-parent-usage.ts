@@ -51,6 +51,13 @@ const ACCUMULATED_USAGE_KEYS = [
 	"reasoningTokens",
 	"costUsd",
 ] as const satisfies readonly (keyof WorkflowTaskUsageValues)[];
+/** What a total is the sum of; a source that counts cached tokens as input leaves out the last two. */
+const TOTAL_TOKEN_KEYS = [
+	"inputTokens",
+	"outputTokens",
+	"cacheReadInputTokens",
+	"cacheCreationInputTokens",
+] as const satisfies readonly (keyof WorkflowTaskUsageValues)[];
 const TERMINAL_INDEX_STATUSES = new Set([
 	"completed",
 	"failed",
@@ -86,6 +93,10 @@ interface TrackedRun {
 	pendingWrite: Promise<void>;
 	/** Keep operations until acknowledged; never retain raw assistant messages. */
 	operations: Array<() => Promise<void>>;
+	/** The last operation that opens the record again: tracking began. */
+	reopen?: () => Promise<void>;
+	/** Receipts of the messages it was given usage of, written or not. */
+	receipts?: Set<string>;
 	directoryIdentity?: { dev: number; ino: number };
 	removed?: boolean;
 	/** Its wrap-up message is assigned: it takes no later message, unless tracking begins again. */
@@ -276,11 +287,11 @@ export function beginParentUsageTracking(
 	};
 	entry.wrappedUp = false;
 	trackedRuns.set(key, entry);
-	entry.operations.push(() =>
+	entry.reopen = () =>
 		mutate(entry, (record) => {
 			delete record.completedAt;
-		}),
-	);
+		});
+	entry.operations.push(entry.reopen);
 	void drain(entry);
 }
 
@@ -320,13 +331,16 @@ async function takesMessage(
 	settled: boolean | undefined,
 	receipt: string,
 ): Promise<boolean | "counted"> {
+	// A write that waits for its retry leaves the record closed; a queued begin does not.
+	const reopens =
+		entry.reopen !== undefined && entry.operations.includes(entry.reopen);
 	try {
 		if (!(await stillTrackedGeneration(entry))) return false;
 		const record = await readOwnRecord(entry);
 		if (record === "foreign") return false;
 		if (record?.messageIds?.includes(receipt)) return "counted";
-		// Another process of this session counted the wrap-up (a queued begin would reopen the record).
-		return !(record?.completedAt && settled && entry.operations.length === 0);
+		// Another process of this session counted the wrap-up.
+		return !(record?.completedAt && settled && !reopens);
 	} catch {
 		return true;
 	}
@@ -339,13 +353,28 @@ function usagePart(
 	count: number,
 ): WorkflowTaskUsageValues {
 	const part: WorkflowTaskUsageValues = {};
+	// The first run also takes the tokens that do not divide.
+	const share = (value: number): number => {
+		const equal = Math.floor(value / count);
+		return index > 0 ? equal : value - equal * (count - 1);
+	};
 	for (const key of ACCUMULATED_USAGE_KEYS) {
 		const value = values[key];
-		if (typeof value !== "number") continue;
-		const share = key === "costUsd" ? value / count : Math.floor(value / count);
-		// The first run also takes the tokens that do not divide.
-		part[key] =
-			key === "costUsd" || index > 0 ? share : value - share * (count - 1);
+		if (typeof value === "number")
+			part[key] = key === "costUsd" ? value / count : share(value);
+	}
+	// The part's total is the sum of its counts. What a total holds beyond them (all of it when the
+	// source reports only a total) is divided like a count.
+	const total = values.totalTokens;
+	if (typeof total !== "number") return part;
+	for (const used of [4, 2]) {
+		const keys = TOTAL_TOKEN_KEYS.slice(0, used);
+		const sum = (of: WorkflowTaskUsageValues): number =>
+			keys.reduce((tokens, key) => tokens + (of[key] ?? 0), 0);
+		const rest = total - sum(values);
+		if (rest < 0) continue;
+		part.totalTokens = sum(part) + share(rest);
+		break;
 	}
 	return part;
 }
@@ -404,7 +433,11 @@ async function assignMessage(
 			return { entry, settled, takes };
 		}),
 	);
-	const takers = states.some(({ takes }) => takes === "counted")
+	// Reported again: the runs that got it keep it, also when their first write still waits.
+	const repeated =
+		tracked.some((entry) => !entry.removed && entry.receipts?.has(receipt)) ||
+		states.some(({ takes }) => takes === "counted");
+	const takers = repeated
 		? []
 		: states.filter(({ takes }) => takes).map(({ entry }) => entry);
 	for (const { entry, settled } of states) {
@@ -425,13 +458,16 @@ function queueMessage(
 	shared: boolean,
 ): void {
 	let terminal = settled;
+	if (part) (entry.receipts ??= new Set()).add(receipt);
 	entry.operations.push(async () => {
 		if (terminal === undefined) {
 			terminal = await runSettledForParentUsage(entry.cwd, entry.runId);
 			if (terminal) entry.wrappedUp = true;
 		}
 		await mutate(entry, (record) => {
-			if (record.completedAt && terminal) return;
+			// Another process counted the wrap-up. A part of a shared message still counts: the other runs
+			// hold only theirs.
+			if (record.completedAt && terminal && !(part && shared)) return;
 			if (part && !record.messageIds?.includes(receipt)) {
 				for (const key of ACCUMULATED_USAGE_KEYS) {
 					const value = part[key];

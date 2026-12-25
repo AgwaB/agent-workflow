@@ -13,7 +13,10 @@ const usage = await import("../../dist/core/workflow-parent-usage.js");
 const store = await import("../../dist/core/store.js");
 
 const roots = [];
-afterEach(() => usage.resetParentUsageTrackingForTests());
+afterEach(() => {
+	usage.resetParentUsageTrackingForTests();
+	store.setRunLeaseTestHooksForTests();
+});
 after(async () => {
 	for (const root of roots)
 		await rm(root, { recursive: true, force: true, maxRetries: 5 });
@@ -58,6 +61,32 @@ async function project(...runIds) {
 
 const record = (cwd, runId) =>
 	JSON.parse(readFileSync(join(runDir(cwd, runId), "parent-usage.json")));
+
+/** Every write of this run's record fails while `work` runs. */
+async function withFailingWrites(runId, work) {
+	store.setRunLeaseTestHooksForTests({
+		onBeforeAtomicRename: ({ file }) => {
+			if (file.endsWith(join(runId, "parent-usage.json")))
+				throw new Error("injected write failure");
+		},
+	});
+	try {
+		return await work();
+	} finally {
+		store.setRunLeaseTestHooksForTests();
+	}
+}
+
+/** Another process of the session writes the run's wrap-up. */
+function closeElsewhere(cwd, runId) {
+	writeFileSync(
+		join(runDir(cwd, runId), "parent-usage.json"),
+		JSON.stringify({
+			...record(cwd, runId),
+			completedAt: new Date().toISOString(),
+		}),
+	);
+}
 
 const KEYS = [
 	"inputTokens",
@@ -240,4 +269,178 @@ test("tracking begins again after the run settled and went on: later messages co
 	assertAddsUp([again], sent);
 	assert.equal(again.assistantMessages, 4);
 	assert.ok(again.completedAt);
+});
+
+/** Two tracked runs, `workflow_closed` with every write of its record failing in `sendFailing`. */
+async function closedAndOpen() {
+	const runIds = ["workflow_closed", "workflow_open"];
+	const cwd = await project(...runIds);
+	for (const runId of runIds)
+		usage.beginParentUsageTracking(cwd, runId, "session-a");
+	await usage.flushParentUsageTracking(cwd, "session-a");
+	const send = (message) =>
+		usage.recordParentSessionUsage(cwd, message, "session-a");
+	return {
+		cwd,
+		send,
+		sendFailing: (message) =>
+			withFailingWrites("workflow_closed", () =>
+				assert.rejects(send(message), /injected/),
+			),
+		assertCounted(expected, messages) {
+			const records = runIds.map((runId) => record(cwd, runId));
+			assert.deepEqual(
+				records.map((r) => [r.assistantMessages, r.sharedMessages ?? 0]),
+				expected,
+			);
+			assertAddsUp(records, messages);
+			assert.ok(records[0].completedAt);
+		},
+	};
+}
+
+// 2026-12-26: a failed write was taken for a queued begin, so the closed run got a part and dropped it.
+test("a run that another process closed takes no part, also with a failed write still waiting", async () => {
+	const { cwd, send, sendFailing, assertCounted } = await closedAndOpen();
+	const sent = [assistant(), assistant()];
+	await sendFailing(sent[0]);
+	writeRun(cwd, "workflow_closed", "completed");
+	closeElsewhere(cwd, "workflow_closed");
+	await send(sent[1]);
+	assertCounted(
+		[
+			[1, 1],
+			[2, 1],
+		],
+		sent,
+	);
+});
+
+test("a part assigned before another process closed the run still counts", async () => {
+	const { cwd, sendFailing, assertCounted } = await closedAndOpen();
+	const wrapUp = assistant();
+	writeRun(cwd, "workflow_closed", "completed");
+	await sendFailing(wrapUp);
+	closeElsewhere(cwd, "workflow_closed");
+	await usage.flushParentUsageTracking(cwd, "session-a");
+	assertCounted(
+		[
+			[1, 1],
+			[1, 1],
+		],
+		[wrapUp],
+	);
+});
+
+test("a run whose tracking begins again takes its part while the begin waits for its retry", async () => {
+	const { cwd, send, sendFailing, assertCounted } = await closedAndOpen();
+	const sent = [assistant(), assistant()];
+	writeRun(cwd, "workflow_closed", "completed");
+	await send(sent[0]);
+	assert.ok(record(cwd, "workflow_closed").completedAt);
+	await withFailingWrites("workflow_closed", async () => {
+		usage.beginParentUsageTracking(cwd, "workflow_closed", "session-a");
+		await assert.rejects(
+			usage.flushParentUsageTracking(cwd, "session-a"),
+			/injected/,
+		);
+	});
+	await sendFailing(sent[1]);
+	await usage.flushParentUsageTracking(cwd, "session-a");
+	assertCounted(
+		[
+			[2, 2],
+			[2, 2],
+		],
+		sent,
+	);
+});
+
+// 2026-12-26: only the record on disk told that a run has the message, so a run that joined before the
+// first write got a part of it, too.
+for (const status of ["running", "completed"])
+	test(`a message reported again before its first write counts once (run ${status}, another run joins)`, async () => {
+		const cwd = await project("workflow_first", "workflow_joins");
+		const message = assistant();
+		const send = () =>
+			usage.recordParentSessionUsage(cwd, message, "session-a");
+		usage.beginParentUsageTracking(cwd, "workflow_first", "session-a");
+		await usage.flushParentUsageTracking(cwd, "session-a");
+		writeRun(cwd, "workflow_first", status);
+		await withFailingWrites("workflow_first", () =>
+			assert.rejects(send(), /injected/),
+		);
+		usage.beginParentUsageTracking(cwd, "workflow_joins", "session-a");
+		await send();
+		const records = ["workflow_first", "workflow_joins"].map((runId) =>
+			record(cwd, runId),
+		);
+		assert.deepEqual(
+			records.map((r) => r.assistantMessages),
+			[1, 0],
+		);
+		assertAddsUp(records, [message]);
+		assert.equal(!!records[0].completedAt, status === "completed");
+	});
+
+/** What each of `count` runs that share these messages records of their usage. */
+async function divided(count, ...usages) {
+	const runIds = Array.from({ length: count }, (_, i) => `workflow_${i}`);
+	const cwd = await project(...runIds);
+	for (const runId of runIds)
+		usage.beginParentUsageTracking(cwd, runId, "session-a");
+	for (const values of usages) {
+		stamp += 1;
+		await usage.recordParentSessionUsage(
+			cwd,
+			{ role: "assistant", content: [], usage: values, timestamp: stamp },
+			"session-a",
+		);
+	}
+	return runIds.map((runId) => record(cwd, runId));
+}
+
+// 2026-12-26: the total was divided on its own: {input 1, output 1, total 2} gave one run {1, 1, total 1}.
+test("a run's part of a shared message adds up to its own total", async () => {
+	const sent = [
+		{ input: 1, output: 1, totalTokens: 2 },
+		{ input: 5, output: 7, cacheRead: 11, cacheWrite: 2, totalTokens: 25 },
+	];
+	for (const count of [2, 3]) {
+		const records = await divided(count, ...sent);
+		for (const r of records)
+			assert.equal(
+				r.inputTokens +
+					r.outputTokens +
+					(r.cacheReadInputTokens ?? 0) +
+					(r.cacheCreationInputTokens ?? 0),
+				r.totalTokens,
+			);
+		assert.equal(
+			records.reduce((total, r) => total + r.totalTokens, 0),
+			27,
+		);
+	}
+});
+
+test("a total that is not the sum of all counts is divided completely, too", async () => {
+	const totals = async (values) =>
+		(await divided(2, values)).map((r) => r.totalTokens);
+	// The source reports only a total.
+	assert.deepEqual(await totals({ totalTokens: 7 }), [4, 3]);
+	// It counts cached tokens as input: input and output are the total.
+	assert.deepEqual(
+		await totals({ input: 5, output: 1, cacheRead: 3, totalTokens: 6 }),
+		[4, 2],
+	);
+	// It counts tokens that it reports nowhere else.
+	assert.deepEqual(
+		await totals({ input: 1, output: 1, totalTokens: 5 }),
+		[4, 1],
+	);
+	// Less than its own counts: divided by itself.
+	assert.deepEqual(
+		await totals({ input: 5, output: 1, totalTokens: 3 }),
+		[2, 1],
+	);
 });
