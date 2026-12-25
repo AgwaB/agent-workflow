@@ -1,0 +1,46 @@
+name: CI rerun
+
+# GitHub cancels a job that waited 15 minutes for a hosted machine, and the CI run ends red although nothing ran and
+# failed (macOS, 7 of 10 attempts on 2026-12-23 and 24). This starts only such jobs again, at most three times, after a
+# pause; tools/release/ci-rerun.mjs holds the rule, the pauses and the bound.
+#
+# It also runs for pull requests from forks. That is safe: this file and the script come from the default branch, never
+# from the pull request; the only thing taken from the event is the run's number; and all it can do is repeat jobs of
+# that same run, which keep the rights they had.
+on:
+  workflow_run:
+    workflows:
+      - CI
+    types:
+      - completed
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Number of the CI run to check, from its URL
+        required: true
+        type: string
+
+permissions:
+  actions: write
+
+# One at a time per CI run: a second start waits, then sees the attempt that the first one started.
+concurrency:
+  group: ci-rerun-${{ inputs.run_id || github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  rerun:
+    name: Start again what got no machine
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    # Longer than the longest pause.
+    timeout-minutes: 135
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
+
+      - run: node tools/release/ci-rerun.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id || github.event.workflow_run.id }}
