@@ -45,7 +45,8 @@ after(() => {
 	rmSync(root, { recursive: true, force: true });
 });
 
-// `record` is the run record on disk; null writes none.
+// `record` is the run record on disk; null writes none. `candidate` is the
+// candidate's source ref, by default the one of the evidence.
 async function audit(task, evidence, overrides = {}) {
 	const { quote = QUOTE, context = {}, sources = {}, status } = overrides;
 	const row =
@@ -70,7 +71,7 @@ async function audit(task, evidence, overrides = {}) {
 							id: "claim-1",
 							claim: "the notes state the fact",
 							factSlotIds: ["slot-1"],
-							sourceRefs: [row.file],
+							sourceRefs: [overrides.candidate ?? row.file],
 						},
 					],
 				},
@@ -94,8 +95,8 @@ async function audit(task, evidence, overrides = {}) {
 	};
 }
 
-async function assertRead(task, cited, label = task) {
-	const { status, local } = await audit(task, cited);
+async function assertRead(task, cited, label = task, overrides = {}) {
+	const { status, local } = await audit(task, cited, overrides);
 	assert.equal(local?.reason, undefined, label);
 	assert.equal(status, "verified", label);
 	assert.deepEqual(
@@ -474,6 +475,158 @@ test("a link the system keeps in `/` is the same path on both sides", async (t) 
 	await assertRead(`Read ${other}`, notes);
 	await assertRead(`Read ${notes}`, other);
 	await assertRead(`Read ${other}`, other);
+});
+
+// Every pair is one file: the candidate has one spelling, the evidence the other.
+async function assertOneFile(task, pairs, context = {}) {
+	for (const [candidate, cited] of pairs)
+		await assertRead(task, cited, `${candidate} | ${cited}`, {
+			candidate,
+			context,
+		});
+}
+const bothWays = (a, b) => [
+	[a, b],
+	[b, a],
+];
+
+test("a claim and its evidence may spell one file in two ways", async () => {
+	const home = put("home/docs/notes.md");
+	await assertOneFile("Read ~/docs/notes.md and check it.", [
+		...bothWays("~/docs/notes.md", home),
+		...bothWays("~/docs/notes.md:2", `local_repo:${home}:2`),
+		...bothWays("~/docs/sub/.././notes.md", home),
+		["../home/docs/notes.md", "~/docs/notes.md"],
+	]);
+	await assertOneFile(`Read ${home}`, bothWays("~/docs/notes.md", home));
+	// In the run folder: the evidence's own spelling must still be one the check
+	// opens, so `~/` there needs the task's name as before.
+	const inside = put("home/proj/in.md");
+	const context = { cwd: dirname(inside) };
+	await assertOneFile(
+		"Read ~/proj/in.md",
+		bothWays("~/proj/in.md", "in.md"),
+		context,
+	);
+	await assertOneFile(
+		"Read ~/proj/in.md",
+		bothWays("~/proj/in.md", inside),
+		context,
+	);
+	await assertOneFile("Check it.", [["~/proj/in.md", "in.md"]], context);
+	await assertOneFile(
+		"Check it.",
+		[
+			["~/proj/in.md", "in.md:2"],
+			["in.md:2", inside],
+		],
+		context,
+	);
+	// The run folder itself, given through a link.
+	symlinkSync(cwd, join(root, "run-link"));
+	await assertOneFile(
+		"Check it.",
+		[
+			[join(cwd, "inside.md"), "inside.md"],
+			[join(root, "run-link/inside.md"), join(cwd, "inside.md")],
+		],
+		{ cwd: join(root, "run-link") },
+	);
+});
+
+test("a link the system keeps in `/` is one spelling of the file for a claim and its evidence", async (t) => {
+	const alias = join(tmpdir(), basename(root));
+	if (alias.split("/")[1] === root.split("/")[1])
+		return t.skip("no such link on this system");
+	const other = join(alias, "out/notes.md");
+	for (const task of [`Read ${notes}`, `Read ${other}`])
+		await assertOneFile(task, bothWays(other, notes));
+	await assertOneFile("Check it.", [
+		[join(alias, "project/inside.md"), "inside.md"],
+	]);
+	await assertOneFile(
+		"Check it.",
+		[
+			[join(cwd, "inside.md"), "inside.md"],
+			["inside.md", join(cwd, "inside.md")],
+		],
+		{ cwd: join(alias, "project") },
+	);
+});
+
+test("two files stay two for a claim and its evidence, however alike their paths are", async () => {
+	const home = put("home/docs/notes.md");
+	const twin = put("home2/docs/notes.md");
+	const shorter = put("home/notes.md");
+	const own = put("project/~/docs/own.md");
+	const homeOwn = put("home/docs/own.md");
+	symlinkSync(home, join(out, "to-home.md"));
+	symlinkSync(join(root, "home/docs"), join(out, "to-docs"));
+	symlinkSync(join(cwd, "inside.md"), join(cwd, "to-inside.md"));
+	for (const [a, b] of [
+		["~/docs/notes.md", twin],
+		["~home2/docs/notes.md", twin],
+		["~/docs/../notes.md", home],
+		["~/docs/notes.md", shorter],
+		["~/docs/notes.md", "docs/notes.md"],
+		// Letter case: another file where the volume tells them apart.
+		["~/docs/NOTES.md", home],
+		["~/Docs/notes.md", home],
+		// Only a link in `/` is followed.
+		[join(out, "to-home.md"), "~/docs/notes.md"],
+		[join(out, "to-docs/notes.md"), home],
+		["to-inside.md", "inside.md"],
+		// A folder of the run folder that is really named `~`.
+		["~/docs/own.md", homeOwn],
+		[own, homeOwn],
+		[join(cwd, "~/docs/notes.md"), home],
+	])
+		for (const [candidate, cited] of bothWays(a, b)) {
+			const task = `Read ~/docs/notes.md, ${home}, ${twin}, ${shorter} and ${homeOwn}`;
+			const label = `${candidate} | ${cited}`;
+			const { status, code, local } = await audit(task, cited, { candidate });
+			assert.equal(status, "partially_supported", label);
+			assert.equal(code, "evidence_source_mismatch", label);
+			assert.equal(local, undefined, label);
+		}
+});
+
+test("a second spelling opens no file that one spelling does not open", async () => {
+	const home = put("home/docs/notes.md");
+	const config = put("home/.tool/config.toml");
+	symlinkSync(home, join(root, "home/docs/link.md"));
+	for (const [task, full, whyFull, whyHome] of [
+		["Read ~/docs/other.md", home, OUTSIDE, "ENOENT"],
+		["Read ~/docs", home, OUTSIDE, "ENOENT"],
+		["Read ~/docs/", home, OUTSIDE, "ENOENT"],
+		["Read ~/.tool/config.toml", config, OUTSIDE, "ENOENT"],
+		[
+			"Read ~/docs/link.md",
+			join(root, "home/docs/link.md"),
+			"symlinked evidence path",
+			"symlinked evidence path",
+		],
+	]) {
+		const short = full.replace(process.env.HOME, "~");
+		await assertRefused(task, full, { why: whyFull, candidate: short });
+		await assertRefused(task, short, { why: whyHome, candidate: full });
+	}
+	// The run folder's own file, cited as `~/` without the task's name.
+	const inside = put("home/proj/in.md");
+	await assertRefused("Check it.", "~/proj/in.md", {
+		why: "ENOENT",
+		candidate: "in.md",
+		context: { cwd: dirname(inside) },
+	});
+	for (const [candidate, cited, why] of [
+		["~/docs/notes.md", home, OUTSIDE],
+		[home, "~/docs/notes.md", "ENOENT"],
+	])
+		await assertRefused("Read ~/docs/notes.md", cited, {
+			why,
+			candidate,
+			record: { runId: RUN_ID, parentRunId: "workflow_x_1" },
+		});
 });
 
 test("files inside the run folder need no name", async () => {

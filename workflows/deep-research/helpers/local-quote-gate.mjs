@@ -2,9 +2,10 @@
 // A quote may be an exact substring of a declared numeric range. Legacy
 // textual excerpt locations have no range grammar, so their quote is checked
 // against the bounded file and explicitly recorded with matchScope=file.
-import { constants, existsSync } from "node:fs";
+import { constants, existsSync, realpathSync } from "node:fs";
 import { lstat, open, realpath } from "node:fs/promises";
-import { isAbsolute, normalize, relative, resolve, sep } from "node:path";
+import { homedir } from "node:os";
+import { isAbsolute, join, normalize, relative, resolve, sep } from "node:path";
 
 const MAX_BYTES = 4 * 1024 * 1024;
 
@@ -70,6 +71,28 @@ export function localFileIdentity(value, cwd) {
   if (!path) return null;
   if (!cwd) return normalize(path);
   return pathInRunFolder(path, cwd) ?? resolve(cwd, path);
+}
+
+// The file a local ref means, only to compare a candidate with its evidence:
+// what may be opened never depends on it. As in task-named-files.mjs, `~/` is
+// the home folder and only a link the system keeps in `/` (`/tmp` on macOS) is
+// followed; the run folder is one under its real path, too. Letter case counts.
+export function comparedLocalFile(value, cwd) {
+  const identity = localFileIdentity(value, cwd);
+  if (!identity || !cwd) return identity;
+  const { path } = parseLocalRef(value, cwd);
+  // The run folder can have a folder that is really named `~`.
+  const inHome = path.startsWith("~/") && !existsInRunFolder(path, cwd);
+  try {
+    const full = inHome ? homedir() + path.slice(1) : identity;
+    if (!isAbsolute(full)) return identity;
+    const [first, ...rest] = resolve(full).split(sep).filter(Boolean);
+    if (rest.length === 0) return resolve(full);
+    const file = join(realpathSync.native(join(sep, first)), ...rest);
+    return pathInRunFolder(file, realpathSync.native(cwd)) ?? file;
+  } catch {
+    return identity;
+  }
 }
 
 // A bare name whose "extension" starts with a digit ("sdk-docs-1.5.2") may be a
