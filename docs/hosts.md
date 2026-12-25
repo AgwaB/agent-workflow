@@ -249,7 +249,7 @@ MCP annotations: list/status/inspect/logs/validate/show/roles/agents/doctor are 
 
 1. Use `workflow_list` when the name is uncertain; never guess workflow names.
 2. Launch with `workflow_run {workflow, task}` or `workflow_dynamic {task}`. Report the run id and the `Dashboard:` link in your own message before waiting; some clients fold tool results.
-3. Follow the launch result's next step. Interactive Claude Code and Codex sessions can receive completion automatically. Otherwise call `workflow_wait {runId}`; leave `timeoutMs` out to use the host's maximum wait. Repeat while `stillRunning` is true. `terminal: true` means finished; `actionRequired: true` means blocked: report it and use `workflow_inspect`.
+3. Follow the launch result's next step. Interactive Claude Code and Codex sessions can receive completion automatically. Otherwise call `workflow_wait {runId}`; leave `timeoutMs` out to use the host's maximum wait. Repeat while `stillRunning` is true, unless the wait's own next step says to end the turn (the result then arrives by itself). `terminal: true` means finished; `actionRequired: true` means blocked: report it and use `workflow_inspect`.
 4. Quote the authoritative result preview and report paths. A result headed `Workflow finished — verdict: X (report ready)` (`verdictGate: true`, footer `verdict=X`) is a non-passing domain verdict with a report, not a workflow failure. Other failed runs are reported as failures.
 5. If you stop waiting, give the run id, what it is waiting for, and any `nextRetry` time/reason. The user can ask again, check `agent-workflow status <runId>`, or follow the dashboard link.
 6. `workflow_resume` and `workflow_supervise` start model calls and incur cost; use them only on request.
@@ -307,7 +307,7 @@ See [blocked actions](usage.md#blocked-actions) for the counting and attribution
 The Claude Code plugin declares `experimental.monitors` → `run-completion` for interactive sessions, not `-p`. A private session-scoped completion helper emits each output line to wake the idle session. Verified with Claude Code 2.1.318. No public helper command is required.
 
 Session links in `.agent-workflow/notify-check/session-<id>.<run>.link` in the
-[state directory](usage.md#where-run-state-lives) scope delivery to the launching session. Launch guidance relies on the monitor only when the session link exists and its monitor stamp is younger than 20 s; otherwise it reports the settled status or directs a wait.
+[state directory](usage.md#where-run-state-lives) scope delivery to the launching session. Launch guidance relies on the monitor only when the session link exists and its monitor stamp is younger than 20 s; otherwise it reports the settled status or directs a wait. A `workflow_wait` that times out follows the same rule: it says to end the turn only when this server also watches the run or started its live supervisor.
 
 The monitor resolves the project path with `realpath` and a SHA-256 tool, finds its state directory
 via `$AGENT_WORKFLOW_HOME/projects/*-<hash>` (default home `~/.agent-workflow`), and checks every
@@ -542,7 +542,7 @@ Results contain handler text in `content` and handler data plus `outcome`/`ok` i
 
 An identical active launch returns `details.outcome: "existing"`, its `runId`/`duplicateOf`, and `waitWith`, including for detached runs. `forceNew: true` starts another.
 
-`aw_wait` streams progress through `onUpdate` and returns `terminal`, `actionRequired`, `stillRunning`, `semanticStatus`, bounded authoritative `preview`, `reportArtifacts` and `taskSummary`. It waits until settled/action required or timeout (default 30 min, max 4 h); `stillRunning` means the timeout came first.
+`aw_wait` streams progress through `onUpdate` and returns `terminal`, `actionRequired`, `stillRunning`, `semanticStatus`, bounded authoritative `preview`, `reportArtifacts` and `taskSummary`. It waits until settled/action required or timeout (default 30 min, max 4 h); `stillRunning` means the timeout came first; the text then says what this process knows keeps driving the run (its own watcher or the detached supervisor it started; otherwise it says to wait again) and whether the completion message starts a model turn. For a run the user started with `/aw run` it does not, so the text says to wait again if the result is still needed.
 
 `awaitTerminal: true` on a launch returns the wait result with launch details under `details.launch`. It is mutually exclusive with `detach`; launch `timeoutMs` requires it. Cancelling the call stops only the wait. A settled awaited result is not delivered again as a completion message; timeout/cancel leaves the run tracked for later delivery.
 
@@ -662,9 +662,11 @@ In TUI, `/aw auto` uses a cancellable comparison loader; Escape during compariso
 
 ### Parent-session usage
 
-Runs launched, resumed or returned as existing in this session track parent assistant usage in `<run dir>/parent-usage.json`, including print mode. Assistant messages while active contribute usage; the first after settlement counts once as wrap-up. Session start resumes counting owned active runs; shutdown flushes it.
+Runs launched, resumed, returned as existing or waited for with `aw_wait` in this session track parent assistant usage in `<run dir>/parent-usage.json`, including print mode. Every assistant message while the run is active contributes usage, also when it is about other work; the first after settlement counts once as wrap-up. A run that settled and was continued outside the session (a shell `resume`) counts again from the next `aw_wait`. Session start resumes counting owned active runs; shutdown flushes it.
 
-The sidecar contains numbers, timestamps, session id and message hashes, never message content. Other sessions' runs are not written. Status and inspect expose totals as `parentUsage` and show whether counting is ongoing. MCP hosts cannot collect parent usage because the server cannot observe it.
+A message is counted once in total: when several runs are tracked, its cost and tokens are divided equally among them, so the runs of a session add up. `sharedMessages` says how many of a run's `assistantMessages` were divided. Records of earlier versions hold the whole message in each overlapping run and are not rewritten.
+
+The sidecar contains numbers, timestamps, session id and message hashes, never message content. Other sessions' runs are not written. Status and inspect expose totals as `parentUsage`, and say what they count, how many messages were shared and whether counting is ongoing. MCP hosts cannot collect parent usage because the server cannot observe it.
 
 ### Process roles
 

@@ -851,6 +851,17 @@ function serviceEntryPath(): string {
 	);
 }
 
+/** The detached supervisors this process started, by run directory. */
+const detachedSupervisors = new Map<string, number>();
+
+/** Pid of the detached supervisor this process started for the run, if any (it may have exited). */
+export function detachedSupervisorPid(
+	cwd: string,
+	runId: string,
+): number | undefined {
+	return detachedSupervisors.get(workflowRunDir(cwd, runId));
+}
+
 /**
  * Spawn the private supervisor detached from this process. Its output goes to
  * `<run dir>/supervise.log`. AGENT_WORKFLOW_CONTAIN_DETACHED_SUPERVISOR=1 keeps it in this
@@ -886,6 +897,7 @@ export function spawnDetachedSupervisor(
 			throw new Error(`Could not spawn ${process.execPath} in ${cwd}`);
 		}
 		child.unref();
+		detachedSupervisors.set(workflowRunDir(cwd, runId), child.pid);
 		return { pid: child.pid, logPath };
 	} finally {
 		closeSync(fd);

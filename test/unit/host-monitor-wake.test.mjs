@@ -7,7 +7,14 @@ import { stateDir } from "../helpers/state-dir.mjs";
 // instead of calling workflow_wait. `--run` follows one run and exits once it has settled.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import {
+	mkdir,
+	mkdtemp,
+	readFile,
+	realpath,
+	rm,
+	writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
@@ -15,6 +22,9 @@ import { after, before, test } from "node:test";
 const service = await import("../../dist/hosts/cli/service.js");
 const mcpTools = await import("../../dist/mcp/host-server/tools.js");
 const notify = await import("../../dist/hosts/notify-check.js");
+const hostApi = await import("../../dist/hosts/api.js");
+const launch = await import("../../dist/hosts/launch.js");
+const store = await import("../../dist/core/store.js");
 const plugins = await import("../../tools/release/plugins.mjs");
 const SESSION = "6f391173-db3f-4427-95fa-b09adc22b84f";
 const OTHER = "0a1b2c3d-0000-4000-8000-000000000000";
@@ -302,6 +312,104 @@ test("a launch's next step: end the turn when this Claude Code session's monitor
 		WAIT,
 	);
 	assert.match(await text("codex", { CLAUDE_CODE_SESSION_ID: SESSION }), WAIT);
+});
+
+// 2026-12-25: the wait's own next step said "there is no completion push to this chat" in a session that
+// the monitor or the Codex queue reports to, and asked for a wait nobody needs.
+test("a wait that ran out in a session that gets the result by itself: end the turn, else wait again", async () => {
+	const cwd = await project();
+	const runId = "workflow_waited";
+	await writeRun(cwd, runId, "running");
+	const dir = store.workflowRunDir(cwd, runId);
+	const run = JSON.parse(await readFile(join(dir, "run.json"), "utf8"));
+	await writeFile(
+		join(dir, "run.json"),
+		JSON.stringify({ ...run, launch: { source: "mcp:codex" } }),
+	);
+	// The supervisor stays: it cannot schedule this stand-in workflow. Neither can a wait, so it is faked.
+	await writeFile(join(dir, "compiled.json"), "{}");
+	const api = {
+		...hostApi,
+		waitAction: async () => ({
+			action: "wait",
+			ok: true,
+			outcome: "running",
+			data: { runId, status: "running", stillRunning: true },
+			text: "Workflow still running",
+		}),
+	};
+	const wait = async (host, env = {}, meta = undefined) =>
+		(
+			await mcpTools
+				.createHostMcpService({
+					root: cwd,
+					host,
+					env: { ...process.env, CLAUDE_CODE_SESSION_ID: SESSION, ...env },
+					api,
+				})
+				.call(
+					"workflow_wait",
+					{ runId, timeoutMs: 1_000 },
+					{
+						protocolVersion: "2025-06-18",
+						clientCapabilities: {},
+						signal: new AbortController().signal,
+						sendRequest: async () => ({}),
+						sendNotification: async () => undefined,
+						...(meta ? { meta } : {}),
+					},
+				)
+		).content[0].text;
+	const PUSHED = new RegExp(
+		`Next: end your turn; the line "agent-workflow: workflow … \\(run ${runId}\\) finished — …" arrives in this session when the run has finished\\. Call workflow_wait \\{"runId":"${runId}"\\} again only if the user asked you to wait here\\.`,
+	);
+	const AGAIN =
+		/Next: call workflow_wait \{"runId":"workflow_waited"\} again\..*there may be no completion push to this chat\.$/;
+	const thread = (trigger) => ({
+		"x-codex-turn-metadata": { thread_id: SESSION, turn_trigger: trigger },
+	});
+	const codex = (trigger, env) => wait("codex", env, thread(trigger));
+	const { pid } = launch.spawnDetachedSupervisor(cwd, runId, {
+		...process.env,
+		AGENT_WORKFLOW_HOST_WAKE: "0",
+	});
+	try {
+		// Not linked to the session.
+		assert.match(await codex("user"), AGAIN);
+		await notify.recordRunHostSession(cwd, runId, SESSION);
+		// Codex: the detached supervisor this server started queues the result into the linked thread.
+		assert.match(await codex("user"), PUSHED);
+		assert.match(await codex("exec"), AGAIN);
+		assert.match(await codex("user", { AGENT_WORKFLOW_HOST_WAKE: "0" }), AGAIN);
+		// Claude Code: only a live monitor reports it.
+		assert.match(await wait("claude-code"), AGAIN);
+		await notify.notifyCheck(cwd, { host: "claude-code", session: SESSION });
+		assert.match(await wait("claude-code"), PUSHED);
+		assert.match(
+			await wait("claude-code", { CLAUDE_CODE_SESSION_ID: OTHER }),
+			AGAIN,
+		);
+		assert.match(await wait("generic"), AGAIN);
+	} finally {
+		process.kill(pid, "SIGKILL");
+	}
+	// Nothing drives the run any more: it would not finish without a wait. The fresh heartbeat of another
+	// live process is no proof: a wait that has ended in another host leaves one.
+	const deadline = Date.now() + 10_000;
+	while (Date.now() < deadline && PUSHED.test(await codex("user")))
+		await new Promise((done) => setTimeout(done, 50));
+	await writeFile(
+		join(dir, "supervisor.json"),
+		JSON.stringify({
+			schemaVersion: 1,
+			ownerId: `${process.ppid}-test`,
+			pid: process.ppid,
+			updatedAt: new Date().toISOString(),
+		}),
+	);
+	await notify.notifyCheck(cwd, { host: "claude-code", session: SESSION });
+	assert.match(await codex("user"), AGAIN);
+	assert.match(await wait("claude-code"), AGAIN);
 });
 
 // 2026-11-05 (live: a Claude Code session killed with SIGKILL left its monitor running under launchd):

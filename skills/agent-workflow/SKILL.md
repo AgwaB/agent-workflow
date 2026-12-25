@@ -70,9 +70,9 @@ Use whichever form your tool list shows.
    queues the result into the thread), end your turn and do not call `workflow_wait`; the line
    `agent-workflow: workflow … finished — …` arrives as a notification or a queued message and wakes you: then tell the user the verdict, the `runId` and the link. Otherwise (print
    mode, other hosts): call `workflow_wait {runId}`. While the result says `stillRunning: true`, call `workflow_wait`
-   again with the same `runId`; between calls give the user at most a one-line progress note. Do not
+   again with the same `runId`, unless its next step says to end your turn (the result then comes to this session by itself, as above); between calls give the user at most a one-line progress note. Do not
    poll with shell `sleep`, and do not start other edits on files the run is reading.
-   You get **no completion push**: the run reports only through `workflow_wait`/`workflow_status`.
+   Without such a next step you get **no completion push**: the run reports only through `workflow_wait`/`workflow_status`.
    If it is still running when you stop waiting (for example a long rate-limit backoff: the wait
    result then has `nextRetry` with the retry time and reason), tell the user the `runId`, what the
    run is waiting for (the retry time and reason, or its running tasks), that they can ask you

@@ -37,6 +37,7 @@ import {
 	outcomeForRunStatus,
 	result,
 } from "../../hosts/types.js";
+import { detachedSupervisorPid } from "../../hosts/launch.js";
 import { codexLaunchNotifierCanWake } from "../../hosts/launch-delivery.js";
 import {
 	awaitHostSessionMonitor,
@@ -48,6 +49,7 @@ import {
 	runHostSessions,
 } from "../../hosts/notify-check.js";
 import { codexTurnSession, hostWakeEnabled } from "../../hosts/host-wake.js";
+import { runDriver } from "../../hosts/runs.js";
 import { WORKFLOW_DASHBOARD_TOOL } from "../visible-names.js";
 export { WORKFLOW_DASHBOARD_TOOL } from "../visible-names.js";
 import type {
@@ -198,9 +200,9 @@ export function hostMcpInstructions(
 		"Call protocol:",
 		`1. ${WORKFLOW_LIST_TOOL} when the workflow name is uncertain; never guess workflow names.`,
 		`2. ${WORKFLOW_RUN_TOOL} {workflow, task} (or ${WORKFLOW_DYNAMIC_TOOL} {task}) starts a run (detached: it keeps going between calls) and returns its runId and a "Dashboard:" link at once. Put both in your next message, the link verbatim: some apps fold tool results, so your message is what the user sees.`,
-		`3. ${WORKFLOW_WAIT_TOOL} {runId} waits at most ${waitBound(waitSliceMs)} per call; call it again while stillRunning is true. terminal=true: finished; actionRequired=true: blocked, report it and use ${WORKFLOW_INSPECT_TOOL}.`,
+		`3. ${WORKFLOW_WAIT_TOOL} {runId} waits at most ${waitBound(waitSliceMs)} per call; call it again while stillRunning is true, unless its next step says to end your turn. terminal=true: finished; actionRequired=true: blocked, report it and use ${WORKFLOW_INSPECT_TOOL}.`,
 		'4. When it finished, quote the result preview and the report paths verbatim (do not re-summarize the report) and give the Dashboard link again. "Workflow finished — verdict: X (report ready)" (verdictGate=true) is the workflow\'s result with a non-passing verdict, not a failure.',
-		`5. There is no completion push. If you stop waiting while it runs (for example a rate-limit backoff, nextRetry), tell the user the runId, what it waits for, the Dashboard link, and that they can ask you again or run \`agent-workflow status <runId>\`. A line containing "agent-workflow: workflow … finished — …" in a later turn (maybe prefixed by a hook) comes from the completion check: relay it with the report path.`,
+		`5. There is no completion push, unless a next step says that the result comes to this session by itself. If you stop waiting while it runs (for example a rate-limit backoff, nextRetry), tell the user the runId, what it waits for, the Dashboard link, and that they can ask you again or run \`agent-workflow status <runId>\`. A line containing "agent-workflow: workflow … finished — …" in a later turn (maybe prefixed by a hook) comes from the completion check: relay it with the report path.`,
 		`${WORKFLOW_STATUS_TOOL} lists runs or shows one; ${WORKFLOW_LOGS_TOOL} shows a redacted tail of task output; ${WORKFLOW_STOP_TOOL} interrupts a run (cancelling ${WORKFLOW_WAIT_TOOL} only stops waiting); ${WORKFLOW_VALIDATE_TOOL} checks a spec. ${WORKFLOW_SHOW_TOOL}, ${WORKFLOW_ROLES_TOOL}, ${WORKFLOW_AGENTS_TOOL}, ${WORKFLOW_DOCTOR_TOOL} are read-only. ${WORKFLOW_RESUME_TOOL} continues a failed, interrupted or blocked run and ${WORKFLOW_SUPERVISE_TOOL} supervises a running one: both start model calls, so only when the user asks.`,
 		`Choosing a workflow: when the user asks you to pick one for a task, call ${WORKFLOW_AUTO_TOOL} {task}: it classifies once and starts the top recommendation without asking.`,
 		`Changes that need the user's confirmation in an MCP dialog (refused with the terminal command without dialogs): ${CONFIRMED_CHANGES.join("; ")}. ${WORKFLOW_PRUNE_TOOL} without dryRun=false only previews.`,
@@ -210,6 +212,10 @@ export function hostMcpInstructions(
 }
 
 export const HOST_MCP_INSTRUCTIONS = hostMcpInstructions();
+
+const REPEAT_WAIT =
+	"repeat while stillRunning is true, unless its next step says to end your turn";
+const AFTER_LAUNCH = `call ${WORKFLOW_WAIT_TOOL} {runId} and repeat while stillRunning is true, or end your turn if the run's result comes to this session by itself`;
 
 const CWD_PROPERTY = {
 	cwd: {
@@ -322,7 +328,7 @@ export const HOST_MCP_TOOLS: readonly HostMcpToolDefinition[] = [
 	{
 		name: WORKFLOW_RUN_TOOL,
 		title: "Run agent-workflow workflow",
-		description: `Start a named agent-workflow run from an explicit user request (only when the user asks to run/use a workflow and both the workflow and a concrete task are known). Returns once the run is launched, with its runId; then call ${WORKFLOW_WAIT_TOOL} {runId} and repeat while stillRunning is true. Preserve the user's language, file references, constraints and requested depth in task. Set executor, profile, permissionMode or inputs only when the user asks. Detached by default.`,
+		description: `Start a named agent-workflow run from an explicit user request (only when the user asks to run/use a workflow and both the workflow and a concrete task are known). Returns once the run is launched, with its runId; then follow its next step: ${AFTER_LAUNCH}. Preserve the user's language, file references, constraints and requested depth in task. Set executor, profile, permissionMode or inputs only when the user asks. Detached by default.`,
 		inputSchema: {
 			type: "object",
 			additionalProperties: false,
@@ -351,7 +357,7 @@ export const HOST_MCP_TOOLS: readonly HostMcpToolDefinition[] = [
 	{
 		name: WORKFLOW_DYNAMIC_TOOL,
 		title: "Run agent-workflow dynamic workflow",
-		description: `Start a spec-less direct dynamic agent-workflow run, only when the user explicitly asks for a dynamic workflow and gives a concrete task (if the user names a workflow such as deep-review, use ${WORKFLOW_RUN_TOOL}). Returns once launched; then call ${WORKFLOW_WAIT_TOOL} {runId} and repeat while stillRunning is true. Detached by default.`,
+		description: `Start a spec-less direct dynamic agent-workflow run, only when the user explicitly asks for a dynamic workflow and gives a concrete task (if the user names a workflow such as deep-review, use ${WORKFLOW_RUN_TOOL}). Returns once launched; then follow its next step: ${AFTER_LAUNCH}. Detached by default.`,
 		inputSchema: {
 			type: "object",
 			additionalProperties: false,
@@ -519,7 +525,7 @@ export const HOST_MCP_TOOLS: readonly HostMcpToolDefinition[] = [
 	{
 		name: WORKFLOW_RESUME_TOOL,
 		title: "Resume agent-workflow run",
-		description: `Resume a failed, interrupted or blocked agent-workflow run: resets its failed, interrupted and resumable blocked tasks and continues the run. This starts new model calls on the run's executors (cost), so call it only when the user asks to resume or continue the run. Detached by default; then call ${WORKFLOW_WAIT_TOOL} {runId} and repeat while stillRunning is true.`,
+		description: `Resume a failed, interrupted or blocked agent-workflow run: resets its failed, interrupted and resumable blocked tasks and continues the run. This starts new model calls on the run's executors (cost), so call it only when the user asks to resume or continue the run. Detached by default; then call ${WORKFLOW_WAIT_TOOL} {runId} and ${REPEAT_WAIT}.`,
 		inputSchema: {
 			type: "object",
 			additionalProperties: false,
@@ -821,7 +827,7 @@ export const HOST_MCP_TOOLS: readonly HostMcpToolDefinition[] = [
 	{
 		name: WORKFLOW_AUTO_TOOL,
 		title: "Choose and run an agent-workflow workflow",
-		description: `Classify a task once and start the top recommendation without consent or choice dialogs. Use only when the user asks you to choose a workflow; if they name one, use ${WORKFLOW_RUN_TOOL}. Classifier failure starts nothing. Launches are detached by default; then use ${WORKFLOW_WAIT_TOOL}.`,
+		description: `Classify a task once and start the top recommendation without consent or choice dialogs. Use only when the user asks you to choose a workflow; if they name one, use ${WORKFLOW_RUN_TOOL}. Classifier failure starts nothing. Launches are detached by default; then follow the result's next step.`,
 		inputSchema: {
 			type: "object",
 			additionalProperties: false,
@@ -957,7 +963,7 @@ function longWaitAdvice(waitSliceMs: number, host?: HostMcpHost): string {
 }
 
 function waitToolDescription(waitSliceMs: number, host?: HostMcpHost): string {
-	return `Drive and wait for an agent-workflow run for at most ${waitBound(waitSliceMs)} per call.${longWaitAdvice(waitSliceMs, host)} Returns terminal, actionRequired, stillRunning, the status, a bounded result preview and the report artifact paths. If stillRunning is true, call ${WORKFLOW_WAIT_TOOL} again with the same runId. If actionRequired is true, report the blocker and use ${WORKFLOW_INSPECT_TOOL}. When terminal, quote the preview and the report paths rather than paraphrasing them. Do not poll run files; cancelling this call cancels only the wait.`;
+	return `Drive and wait for an agent-workflow run for at most ${waitBound(waitSliceMs)} per call.${longWaitAdvice(waitSliceMs, host)} Returns terminal, actionRequired, stillRunning, the status, a bounded result preview and the report artifact paths. If stillRunning is true, follow the next step in the result: call ${WORKFLOW_WAIT_TOOL} again with the same runId, or end your turn if the run's result comes to this session by itself. If actionRequired is true, report the blocker and use ${WORKFLOW_INSPECT_TOOL}. When terminal, quote the preview and the report paths rather than paraphrasing them. Do not poll run files; cancelling this call cancels only the wait.`;
 }
 
 function waitToolInputSchema(waitSliceMs: number): Record<string, unknown> {
@@ -1527,13 +1533,20 @@ function launchNext(
 	return undefined;
 }
 
-function waitNext(data: WaitData, waitHint = ""): string {
+function waitNext(
+	data: WaitData,
+	waitHint = "",
+	/** The session gets the result by itself (a completion monitor or a queued message). */
+	pushed = false,
+): string {
 	const state = `[${WORKFLOW_WAIT_TOOL}] runId=${data.runId} status=${data.status} terminal=${data.terminal} actionRequired=${data.actionRequired} stillRunning=${data.stillRunning}${blockedActionsLabel(data.blockedActions, true)}`;
+	if (data.stillRunning && pushed)
+		return `${state}${data.nextRetry ? ` nextRetryAt=${data.nextRetry.at}` : ""}\nNext: end your turn; the line "agent-workflow: workflow … (run ${data.runId}) finished — …" arrives in this session when the run has finished. Call ${WORKFLOW_WAIT_TOOL} {"runId":"${data.runId}"} again only if the user asked you to wait here.${waitHint}`;
 	if (data.stillRunning) {
 		const waitingFor = data.nextRetry
 			? `a scheduled retry at ${data.nextRetry.at}${data.nextRetry.reason ? ` (${data.nextRetry.reason})` : ""}`
 			: "its running tasks";
-		return `${state}${data.nextRetry ? ` nextRetryAt=${data.nextRetry.at}` : ""}\nNext: call ${WORKFLOW_WAIT_TOOL} {"runId":"${data.runId}"} again.${waitHint} If you stop waiting, tell the user the run ${data.runId} is still running and waiting for ${waitingFor}, and that they can ask you again for the result or check it with agent-workflow status ${data.runId} in a terminal: there is no completion push to this chat.`;
+		return `${state}${data.nextRetry ? ` nextRetryAt=${data.nextRetry.at}` : ""}\nNext: call ${WORKFLOW_WAIT_TOOL} {"runId":"${data.runId}"} again.${waitHint} If you stop waiting, tell the user the run ${data.runId} is still running and waiting for ${waitingFor}, and that they can ask you again for the result or check it with agent-workflow status ${data.runId} in a terminal: there may be no completion push to this chat.`;
 	}
 	if (data.actionRequired)
 		return `${state}\nNext: report the blocker; ${WORKFLOW_INSPECT_TOOL} {"runId":"${data.runId}","failures":true} shows the failed tasks. When the user asks to continue, ${WORKFLOW_RESUME_TOOL} {"runId":"${data.runId}"} resumes it (new model calls; CLI: agent-workflow resume ${data.runId}).`;
@@ -1627,6 +1640,35 @@ export function createHostMcpService(
 				: "wait";
 		}
 		return "wait";
+	};
+
+	/**
+	 * For a wait that ran out: this server knows that the run goes on (`runDriver`), and the launch's
+	 * `delivery` to this session still stands.
+	 */
+	const pushesResult = async (
+		ctx: HostApiContext,
+		runId: string,
+		call: McpToolCallContext,
+	): Promise<boolean> => {
+		const claude = options.host === "claude-code";
+		const turn = codexTurnSession(call.meta);
+		const session = claude
+			? env.CLAUDE_CODE_SESSION_ID
+			: options.host === "codex" && hostWakeEnabled(env) && turn?.interactive
+				? turn.threadId
+				: undefined;
+		if (!session || !(await runHostSessions(ctx.cwd, runId)).includes(session))
+			return false;
+		if (claude)
+			return (
+				runDriver(ctx.cwd, runId) !== undefined &&
+				(await hostSessionMonitorAlive(ctx.cwd, session))
+			);
+		return codexLaunchNotifierCanWake(
+			await readRunRecord(ctx.cwd, runId).catch(() => undefined),
+			detachedSupervisorPid(ctx.cwd, runId),
+		);
 	};
 
 	const context = async (
@@ -2120,7 +2162,8 @@ export function createHostMcpService(
 				throw new UsageError("timeoutMs must be a number");
 			let progress = 0;
 			let lastLine = "";
-			const waited = await api.waitAction(await context(args, call), {
+			const ctx = await context(args, call);
+			const waited = await api.waitAction(ctx, {
 				runId: requiredString(args, "runId"),
 				// 2026-11-05: a host with a long per-call limit waits up to waitSliceMs (hostMcpWaitSliceMs).
 				...(longWait
@@ -2151,7 +2194,15 @@ export function createHostMcpService(
 							},
 						}),
 			});
-			return finish(call, waited, waited.data, waitNext(waited.data, waitHint));
+			const pushed =
+				waited.data.stillRunning &&
+				(await pushesResult(ctx, waited.data.runId, call));
+			return finish(
+				call,
+				waited,
+				waited.data,
+				waitNext(waited.data, waitHint, pushed),
+			);
 		},
 		[WORKFLOW_STOP_TOOL]: async (args, call) => {
 			const stopped = await api.stopAction(await context(args, call), {
@@ -2231,7 +2282,7 @@ export function createHostMcpService(
 				resumed,
 				resumed.data,
 				resumed.data.status === "running"
-					? `Next: call ${WORKFLOW_WAIT_TOOL} {"runId":"${resumed.data.runId}"} and repeat while stillRunning is true.`
+					? `Next: call ${WORKFLOW_WAIT_TOOL} {"runId":"${resumed.data.runId}"} and ${REPEAT_WAIT}.`
 					: undefined,
 			);
 		},
@@ -2277,7 +2328,7 @@ export function createHostMcpService(
 				supervised.data,
 				supervised.data.reason === "not-running"
 					? undefined
-					: `Next: call ${WORKFLOW_WAIT_TOOL} {"runId":"${supervised.data.runId}"} and repeat while stillRunning is true.`,
+					: `Next: call ${WORKFLOW_WAIT_TOOL} {"runId":"${supervised.data.runId}"} and ${REPEAT_WAIT}.`,
 			);
 		},
 		[WORKFLOW_NOTICES_TOOL]: async (args, call) => {

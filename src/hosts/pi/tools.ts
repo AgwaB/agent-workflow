@@ -20,8 +20,10 @@ import {
 } from "../api.js";
 import { readRunRecord } from "../../core/store.js";
 import { EFFORT_LEVELS } from "../../core/types.js";
+import { runDriver } from "../runs.js";
 import { trackLaunched } from "./command.js";
 import {
+	canShowSessionFeedback,
 	piSessionId,
 	presentCompletion,
 	readFeedbackAudience,
@@ -34,6 +36,7 @@ import {
 	AW_RUN_TOOL,
 	AW_WAIT_TOOL,
 } from "./names.js";
+import { beginRunParentUsage } from "./parent-usage.js";
 import type {
 	PiExtensionApi,
 	PiExtensionContext,
@@ -319,16 +322,19 @@ function waitDetails(data: WaitData): Record<string, unknown> {
 
 /**
  * Agents may wait on runs owned by this session or by no session. Refuse runs owned
- * by another Pi session; completion belongs there. Return the resolved full run id,
- * or undefined for unreadable runs so the wait reports the error.
+ * by another Pi session; completion belongs there. Return the resolved full run id and
+ * whether the run is active, or undefined for unreadable runs so the wait reports the error.
  */
 async function assertWaitOwnership(
 	ctx: PiExtensionContext,
 	runRef: string,
-): Promise<string | undefined> {
+): Promise<{ runId: string; active: boolean } | undefined> {
 	let runId: string;
+	let active: boolean;
 	try {
-		runId = (await readRunRecord(ctx.cwd, runRef)).runId;
+		const run = await readRunRecord(ctx.cwd, runRef);
+		runId = run.runId;
+		active = run.status === "running";
 	} catch {
 		return undefined;
 	}
@@ -337,7 +343,33 @@ async function assertWaitOwnership(
 		throw new HostUsageError(
 			`run ${runId} is owned by another Pi session: its completion is presented there. Check it with /${AW_COMMAND} status ${runId}.`,
 		);
-	return runId;
+	return { runId, active };
+}
+
+/**
+ * After a wait that ran out while something keeps driving the run: whether the model gets the result
+ * without another wait. With no known driver the wait's own text says to wait again.
+ */
+function stillRunningNote(
+	deps: PiHostDeps,
+	ctx: PiExtensionContext,
+	data: WaitData,
+): string | undefined {
+	const driver = data.stillRunning ? runDriver(ctx.cwd, data.runId) : undefined;
+	if (!driver) return undefined;
+	const feedback = canShowSessionFeedback(ctx);
+	if (!feedback && driver === "this-process")
+		return "This Pi process ends with your answer (print mode), and nothing drives the run after that: wait again to finish it.";
+	const tracked = feedback
+		? deps.feedback
+				.tracked()
+				.find((run) => run.cwd === ctx.cwd && run.runId === data.runId)
+		: undefined;
+	if (!tracked)
+		return "No completion message comes to you for this run: wait again if you still have to use the result.";
+	return tracked.startsTurn
+		? "A completion message comes to this session when the run settles, and starts your next turn; wait again only if you need the result before that."
+		: "The user started this run: its completion message is shown in this session but does not start a turn for you. Wait again if you still have to use the result.";
 }
 
 /**
@@ -445,9 +477,14 @@ async function launchResult(
 			...presentation,
 			launch: launchDetails(launched.data),
 		},
-		presentation.completionAlreadyDelivered
-			? [note, ALREADY_DELIVERED_NOTE].filter(Boolean).join("\n")
-			: note,
+		[
+			note,
+			presentation.completionAlreadyDelivered
+				? ALREADY_DELIVERED_NOTE
+				: stillRunningNote(deps, ctx, waited.data),
+		]
+			.filter(Boolean)
+			.join("\n"),
 	);
 }
 
@@ -706,7 +743,7 @@ export function registerAwTools(pi: PiExtensionApi, deps: PiHostDeps): void {
 			"Wait for an agent-workflow run and return its result without polling files through the model.",
 		promptGuidelines: [
 			`Use ${AW_WAIT_TOOL} when ${AW_RUN_TOOL} or ${AW_DYNAMIC_TOOL} returned a running run and the current task needs its final result.`,
-			`Call ${AW_WAIT_TOOL} once with an appropriate timeoutMs; if it returns stillRunning=true (the timeout passed first), call it again only when the task still needs the result.`,
+			`Call ${AW_WAIT_TOOL} once with an appropriate timeoutMs; if it returns stillRunning=true (the timeout passed first), its text says what keeps the run going and whether its completion starts your next turn; call it again only when that text says so or the task needs the result now.`,
 			`If ${AW_WAIT_TOOL} returns terminal=false and actionRequired=true, report the blocker and suggest /${AW_COMMAND} status and /${AW_COMMAND} resume instead of treating the run as complete.`,
 			`Do not read run.json or task logs to poll workflow progress; call ${AW_WAIT_TOOL}.`,
 			`Cancelling ${AW_WAIT_TOOL} cancels only the wait; it does not stop the workflow.`,
@@ -720,7 +757,10 @@ export function registerAwTools(pi: PiExtensionApi, deps: PiHostDeps): void {
 				const timeoutMs = optionalWaitTimeout(input, AW_WAIT_TOOL);
 				const runRef = requiredString(input, "runId");
 				// WP33: only this session's (or an unowned) run; presented by this result.
-				const runId = await assertWaitOwnership(ctx, runRef);
+				const run = await assertWaitOwnership(ctx, runRef);
+				const runId = run?.runId;
+				// A run that settled and was continued outside this session (a shell `resume`) counts again.
+				if (run?.active) await beginRunParentUsage(ctx, run.runId);
 				const { waited, presentation } = await presentedWait(
 					deps,
 					ctx,
@@ -740,7 +780,7 @@ export function registerAwTools(pi: PiExtensionApi, deps: PiHostDeps): void {
 					{ ...waitDetails(waited.data), ...presentation },
 					presentation.completionAlreadyDelivered
 						? ALREADY_DELIVERED_NOTE
-						: undefined,
+						: stillRunningNote(deps, ctx, waited.data),
 				);
 			});
 		},

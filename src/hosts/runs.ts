@@ -21,6 +21,7 @@ import {
 	formatRunDetails,
 	formatRunStatus,
 	formatStatus,
+	isRunWatched,
 	refreshRun,
 	resumeRun,
 	scheduledRetryWait,
@@ -47,6 +48,7 @@ import {
 } from "../core/run-retention.js";
 import {
 	compiledWorkflowPath,
+	isProcessAlive,
 	isWorkflowRunLeaseLive,
 	listRunRecords,
 	scanRunRecords,
@@ -79,6 +81,7 @@ import {
 } from "./hints.js";
 import {
 	detachedSupervisorFailure,
+	detachedSupervisorPid,
 	spawnDetachedSupervisor,
 } from "./launch.js";
 import {
@@ -799,7 +802,31 @@ export async function waitAction(
 			readRunRecord(ctx.cwd, resolved.runId),
 		);
 	}
-	return waitResult(ctx, run, timeoutMs);
+	return waitResult(ctx, run, timeoutMs, afterWaitText(ctx, resolved.runId));
+}
+
+/**
+ * What this process knows keeps driving a running run while nobody waits for it: its own watcher, or
+ * the detached supervisor it started. Another process's heartbeat proves nothing: a wait that has
+ * ended there leaves one, too.
+ */
+export function runDriver(
+	cwd: string,
+	runId: string,
+): "this-process" | "supervisor" | undefined {
+	if (isRunWatched(cwd, runId)) return "this-process";
+	const pid = detachedSupervisorPid(cwd, runId);
+	return pid !== undefined && isProcessAlive(pid) ? "supervisor" : undefined;
+}
+
+/** For a wait that ran out: what drives the run from here. When to wait again is the host's to add. */
+function afterWaitText(ctx: HostApiContext, runId: string): string {
+	const driver = runDriver(ctx.cwd, runId);
+	if (driver === "this-process")
+		return `this ${ctx.host === "pi" ? "Pi " : ""}process keeps driving the run while it is open`;
+	if (driver === "supervisor")
+		return "its detached supervisor keeps driving the run";
+	return "wait again for the result: that also drives the run if no other process does";
 }
 
 /** A bounded CLI wait must never take the scheduler lease from the supervisor. */
@@ -817,7 +844,12 @@ export async function observeRun(
 		request.onProgress?.(summarizeRun(run));
 		const remaining = deadline - Date.now();
 		if (!hasActiveSchedulerWork(run) || remaining <= 0)
-			return waitResult(ctx, run, timeoutMs, true);
+			return waitResult(
+				ctx,
+				run,
+				timeoutMs,
+				`check progress: ${hostCommandHints(ctx.host).status(run.runId)}`,
+			);
 		await delay(Math.min(250, remaining), undefined, {
 			signal: request.signal,
 		});
@@ -828,7 +860,8 @@ async function waitResult(
 	ctx: HostApiContext,
 	run: WorkflowRunRecord,
 	timeoutMs: number,
-	observing = false,
+	/** The end of the line about a run that is still running. */
+	next: string,
 ): Promise<HostResult<WaitData>> {
 	const stillRunning = hasActiveSchedulerWork(run);
 	const terminal = await summarizeWorkflowTerminal(ctx.cwd, run);
@@ -890,9 +923,6 @@ async function waitResult(
 	const hints = hostCommandHints(ctx.host);
 	let text: string;
 	if (stillRunning) {
-		const next = observing
-			? `check progress: ${hints.status(run.runId)}`
-			: "wait again to keep driving it";
 		text = `Workflow still running: ${run.name ?? "workflow"}\nRun: ${run.runId}\nProgress: ${run.taskSummary.completed}/${run.taskSummary.total} completed, ${run.taskSummary.running} running (waited ${timeoutMs}ms; ${next})`;
 		if (nextRetry)
 			text += `\nNow ${formatScheduledRetryWait(nextRetry)}${nextRetry.message ? `: ${nextRetry.message}` : ""}; no progress before then.`;

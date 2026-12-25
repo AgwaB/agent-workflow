@@ -3,6 +3,8 @@
 // Cancellation stops only the wait. Awaited results are not delivered
 // again; unsettled runs remain tracked. MCP keeps a 45-second cap. Fixture executor only.
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { utimesSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -15,6 +17,7 @@ import { workflowFixtureDescriptor } from "../helpers/workflow-executor-fixture.
 const api = await import("../../dist/hosts/api.js");
 const ext = await import("../../dist/hosts/pi/extension.js");
 const core = await import("../../dist/core/index.js");
+const launch = await import("../../dist/hosts/launch.js");
 const slots = await import("../../dist/core/launch-slots.js");
 const engine = await import("../../dist/core/engine.js");
 const store = await import("../../dist/core/store.js");
@@ -185,12 +188,120 @@ test("aw_run awaitTerminal with a short timeout returns stillRunning and tracks 
 	);
 	assert.equal(result.details.stillRunning, true, result.content[0].text);
 	assert.equal(result.details.timeoutMs, 1_000);
+	// 2026-12-25: the text said "wait again to keep driving it", although the run goes on by itself.
+	assert.match(result.content[0].text, IN_SESSION);
+	assert.match(result.content[0].text, MESSAGE_FOLLOWS);
 	const runId = result.details.runId;
 	assert.deepEqual(tracker.trackedRunIds(), [runId]);
 	await eventually(
 		() => completionMessages(pi, runId).length === 1,
 		"completion delivery after the wait ended first",
 	);
+	assert.equal(completionMessages(pi, runId)[0].options.triggerTurn, true);
+});
+
+const IN_SESSION =
+	/\(waited 1000ms; this Pi process keeps driving the run while it is open\)\n/;
+const SUPERVISOR =
+	/\(waited 1000ms; its detached supervisor keeps driving the run\)\n/;
+const UNKNOWN_DRIVER =
+	/\(waited 1000ms; wait again for the result: that also drives the run if no other process does\)$/;
+const MESSAGE_FOLLOWS =
+	/\nA completion message comes to this session when the run settles, and starts your next turn; wait again only if you need the result before that\.$/;
+const NO_TURN_FOLLOWS =
+	/\nThe user started this run: its completion message is shown in this session but does not start a turn for you\. Wait again if you still have to use the result\.$/;
+const NO_MESSAGE =
+	/\nNo completion message comes to you for this run: wait again if you still have to use the result\.$/;
+
+test("a wait on a run the user started with /aw run does not promise a message that wakes the model", async () => {
+	const { cwd, env, executor, ctx: apiCtx } = await project(3_000);
+	const { tool, command, pi } = install(env);
+	const ctx = fakeCtx(cwd);
+	await command.handler(`run wf.json by-the-user --executor ${executor}`, ctx);
+	const { runId } = (await api.statusAction(apiCtx)).data.runs[0];
+	const result = await tool("aw_wait").execute(
+		"w",
+		{ runId, timeoutMs: 1_000 },
+		undefined,
+		undefined,
+		ctx,
+	);
+	assert.equal(result.details.stillRunning, true, result.content[0].text);
+	assert.match(result.content[0].text, IN_SESSION);
+	assert.match(result.content[0].text, NO_TURN_FOLLOWS);
+	await eventually(
+		() => completionMessages(pi, runId).length === 1,
+		"the completion message",
+	);
+	assert.equal(completionMessages(pi, runId)[0].options.triggerTurn, false);
+});
+
+test("the text of a wait that ran out names what drives the run and whether a message follows", async () => {
+	const { cwd, env, executor, ctx: apiCtx } = await project(20_000);
+	const { tool } = install(env);
+	const wait = async (runId, ctx = fakeCtx(cwd)) => {
+		const result = await tool("aw_wait").execute(
+			"w",
+			{ runId, timeoutMs: 1_000 },
+			undefined,
+			undefined,
+			ctx,
+		);
+		assert.equal(result.details.stillRunning, true, result.content[0].text);
+		return result.content[0].text;
+	};
+	// Launched outside this session (no completion message comes to it), watched by this process.
+	const { runId } = (
+		await api.runWorkflowAction(apiCtx, {
+			workflow: "wf.json",
+			task: "not launched here",
+			executor,
+		})
+	).data;
+	assert.match(await wait(runId), IN_SESSION);
+	assert.match(await wait(runId), NO_MESSAGE);
+	// Print mode: the process, and with it the run, ends with the answer.
+	assert.match(
+		await wait(runId, fakeCtx(cwd, { hasUI: false })),
+		/\nThis Pi process ends with your answer \(print mode\), and nothing drives the run after that: wait again to finish it\.$/,
+	);
+	// A fresh heartbeat of another live process: a driver, or only a wait that has ended there. 2026-12-25:
+	// it was taken for a driver, so a run whose supervisor was dead kept nobody waiting for it.
+	await engine.settleRunWork(cwd, runId);
+	const driver = spawn(process.execPath, ["-e", "setInterval(() => {}, 1e3)"]);
+	try {
+		writeFileSync(
+			store.supervisorPath(cwd, runId),
+			JSON.stringify({
+				schemaVersion: 1,
+				ownerId: `${driver.pid}-test`,
+				pid: driver.pid,
+				updatedAt: new Date().toISOString(),
+			}),
+		);
+		assert.match(await wait(runId), UNKNOWN_DRIVER);
+		assert.match(
+			await wait(runId, fakeCtx(cwd, { hasUI: false })),
+			UNKNOWN_DRIVER,
+		);
+	} finally {
+		const gone = once(driver, "exit");
+		driver.kill("SIGKILL");
+		await gone;
+	}
+	// The detached supervisor this process started, until it is gone.
+	const { pid } = launch.spawnDetachedSupervisor(cwd, runId, env);
+	try {
+		assert.match(await wait(runId), SUPERVISOR);
+		const printMode = await wait(runId, fakeCtx(cwd, { hasUI: false }));
+		assert.match(printMode, SUPERVISOR);
+		assert.match(printMode, NO_MESSAGE);
+	} finally {
+		process.kill(pid, "SIGKILL");
+	}
+	await eventually(() => !store.isProcessAlive(pid), "the supervisor's end");
+	assert.match(await wait(runId), UNKNOWN_DRIVER);
+	await api.stopAction(apiCtx, { runId });
 });
 
 test("a wait that loses the run lease to another driver goes on instead of failing", async () => {

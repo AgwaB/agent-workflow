@@ -198,6 +198,100 @@ test("records the owning session's assistant usage while the run is active, show
 	);
 });
 
+test("aw_wait on a run that settled and was continued outside the session counts again, once", async () => {
+	const { cwd, env, executor } = await project(5_000);
+	const { tool, messageEnd } = install(env);
+	const ctx = fakeCtx(cwd);
+	const outside = { cwd, env };
+	const { runId } = (
+		await tool("aw_run").execute(
+			"r",
+			{ workflow: "wf.json", task: "continued", executor },
+			undefined,
+			undefined,
+			ctx,
+		)
+	).details;
+	const wait = (context, timeoutMs) =>
+		tool("aw_wait").execute(
+			"w",
+			{ runId, timeoutMs },
+			undefined,
+			undefined,
+			context,
+		);
+	const recorded = async () => {
+		const { assistantMessages, inputTokens, completedAt } = JSON.parse(
+			await readFile(usageFile(cwd, runId), "utf8"),
+		);
+		return [assistantMessages, inputTokens, completedAt !== undefined];
+	};
+	await messageEnd(assistant(1, 1, 0.001), ctx);
+	await api.stopAction(outside, { runId });
+	await messageEnd(assistant(10, 1, 0.001), ctx); // the wrap-up
+	assert.deepEqual(await recorded(), [2, 11, true]);
+	// Continued from a shell: this session does not count it until it waits for it.
+	await api.resumeAction(outside, { runId });
+	await messageEnd(assistant(1_000, 1, 0.001), ctx);
+	// Looking at the run starts nothing, and another session does not take it over.
+	await api.statusAction(outside, { runId });
+	await messageEnd(assistant(1_000, 1, 0.001), ctx);
+	const other = fakeCtx(cwd, { sessionId: "session-b" });
+	await assert.rejects(wait(other, 1_000), /owned by another Pi session/);
+	await messageEnd(assistant(1_000, 1, 0.001), other);
+	assert.deepEqual(await recorded(), [2, 11, true]);
+	assert.equal((await wait(ctx, 1_000)).details.stillRunning, true);
+	await messageEnd(assistant(100, 1, 0.001), ctx);
+	assert.deepEqual(await recorded(), [3, 111, false]);
+	assert.equal((await wait(ctx, 120_000)).details.terminal, true);
+	await messageEnd(assistant(200, 1, 0.001), ctx); // the wrap-up
+	await messageEnd(assistant(1_000, 1, 0.001), ctx);
+	assert.deepEqual(await recorded(), [4, 311, true]);
+	// Waiting for a settled run starts nothing.
+	await wait(ctx, 1_000);
+	await messageEnd(assistant(1_000, 1, 0.001), ctx);
+	assert.deepEqual(await recorded(), [4, 311, true]);
+});
+
+test("the parent-usage line says what it counts, and how many messages were shared", async () => {
+	const { formatParentUsage, parentUsageSummary } = await import(
+		"../../dist/hosts/run-provenance.js"
+	);
+	const cwd = join(root, "lines");
+	const write = async (runId, extra) => {
+		await mkdir(join(usageFile(cwd, runId), ".."), { recursive: true });
+		await writeFile(
+			usageFile(cwd, runId),
+			JSON.stringify({
+				schema: "workflow-parent-usage-v1",
+				source: "parent-session",
+				runId,
+				startedAt: "2026-12-01T00:00:00.000Z",
+				updatedAt: "2026-12-01T00:00:00.000Z",
+				assistantMessages: 3,
+				inputTokens: 5,
+				outputTokens: 2,
+				totalTokens: 7,
+				costUsd: 0.5,
+				...extra,
+			}),
+		);
+		return formatParentUsage(await parentUsageSummary(cwd, runId));
+	};
+	const total =
+		"Parent session usage: 7 tokens (in 5, out 2, cache read/write n/a/n/a), $0.5000, 3 assistant messages";
+	const completedAt = "2026-12-01T01:00:00.000Z";
+	// Also a record of an earlier version, which has no shared count.
+	assert.equal(
+		await write("workflow_line_a", { completedAt }),
+		`${total}\n  Every message of the parent session while the run was active, also about other work.`,
+	);
+	assert.equal(
+		await write("workflow_line_b", { sharedMessages: 2 }),
+		`${total} (counting)\n  Every message of the parent session while the run is active, also about other work; 2 shared with other active runs and divided between them.`,
+	);
+});
+
 test("a run without host usage shows no parent-usage line; a CLI launch records nothing", async () => {
 	const { cwd, env, executor } = await project(100);
 	const launched = await api.runWorkflowAction(
