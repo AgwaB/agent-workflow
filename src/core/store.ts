@@ -1663,6 +1663,15 @@ async function reclaimStaleLock(lockFile: string): Promise<boolean> {
 	if (!snapshot) return true;
 	const initialDecision = await lockReclaimDecision(lockFile, snapshot);
 	if (!initialDecision.reclaimable) return false;
+	// Deciding took file reads, and an abandonment marker can outlive its lock. Move the lock away
+	// only while it is still the one judged: moving a live owner's lock lets another driver in.
+	const current = await readLockSnapshot(lockFile);
+	if (!current) return true;
+	if (
+		!sameLockOwnerSnapshot(snapshot, current) ||
+		current.mtimeMs !== snapshot.mtimeMs
+	)
+		return false;
 
 	const reclaimFile = `${lockFile}.reclaim-${process.pid}-${randomBytes(3).toString("hex")}`;
 	try {
@@ -1885,8 +1894,14 @@ async function releaseRunFileLockWithRetries(
 	for (const delayMs of RUN_FILE_LEASE_RELEASE_RETRY_DELAYS_MS) {
 		if (delayMs > 0) await sleep(delayMs);
 		try {
-			await releaseLock(lockFile, ownerId);
-			await clearRunFileLeaseAbandonment(lockFile, ownerId);
+			if (await releaseLock(lockFile, ownerId)) {
+				await clearRunFileLeaseAbandonment(lockFile, ownerId);
+				return;
+			}
+			// A taker may have moved this lock away and put it back once we are gone. The marker tells
+			// it, and every later taker, that this owner is done. Best effort: the lock is not here to
+			// remove, and a pruned run has no directory left to put it back into.
+			await markRunFileLeaseAbandoned(lockFile, ownerId).catch(() => undefined);
 			return;
 		} catch (error) {
 			lastError = error;
@@ -1907,9 +1922,13 @@ async function releaseRunFileLockWithRetries(
 	throw asLeaseError(lastError);
 }
 
-async function releaseLock(lockFile: string, ownerId: string): Promise<void> {
+/** `false`: this owner's lock file was not at `lockFile`, so it was not removed. */
+async function releaseLock(
+	lockFile: string,
+	ownerId: string,
+): Promise<boolean> {
 	const snapshot = await readLockSnapshot(lockFile);
-	if (!snapshot || snapshot.ownerId !== ownerId) return;
+	if (!snapshot || snapshot.ownerId !== ownerId) return false;
 	const releaseFile = `${lockFile}.release-${process.pid}-${randomBytes(3).toString("hex")}`;
 	await runLeaseTestHooks.onBeforeReleaseLockRename?.({
 		lockFile,
@@ -1919,16 +1938,17 @@ async function releaseLock(lockFile: string, ownerId: string): Promise<void> {
 	try {
 		await rename(lockFile, releaseFile);
 	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
 		throw error;
 	}
 	const claimed = await readLockSnapshot(releaseFile);
-	if (!claimed) return;
+	if (!claimed) return false;
 	if (sameLockOwnerSnapshot(snapshot, claimed)) {
 		await unlink(releaseFile).catch(() => undefined);
-		return;
+		return true;
 	}
 	await restoreReclaimFile(releaseFile, lockFile);
+	return false;
 }
 
 async function assertLockOwner(
