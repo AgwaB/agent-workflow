@@ -471,6 +471,73 @@ for (const language of ["en", "ko"]) {
 	});
 }
 
+// 2026-12-26 (outside review): these names were left out as if a worker had made them up as labels.
+for (const language of ["en", "ko"])
+	test(`${language}: the source cell keeps local files without a short extension, and still no ids or labels`, async () => {
+		const files = {
+			"file:Makefile": "`Makefile`",
+			"file:readme": "`readme`",
+			"file:makefile:12-14": "`makefile:12-14`",
+			"repo:license": "`license`",
+			"build.gradle": "build.gradle",
+			"application.properties:4": "application.properties:4",
+			"notes.markdown#L3": "notes.markdown#L3",
+			"local:web.config": "web.config",
+			"source-907 Notes on app.config": "Notes on app.config",
+		};
+		const internal = [
+			"source-906",
+			"tidal-notes",
+			"tide-map:legend",
+			"tide.legend",
+			"file:source-906",
+			"file:source-906:12",
+			"file:rq-901",
+			"rq-901.properties",
+			"rq-901.config:3",
+		];
+		const result = await report(language, ({ slot }) => {
+			Object.assign(slot(2), {
+				sourceUrls: [],
+				sourceRefs: [...internal, ...Object.keys(files)],
+			});
+			Object.assign(slot(3), { sourceUrls: [], sourceRefs: internal });
+		});
+		assert.equal(plain(rowOf(result, 2)[3]), Object.values(files).join(", "));
+		assert.equal(rowOf(result, 3)[3], "—");
+		// What the report leaves out is in the audit.
+		assert.ok(
+			plain(result.auditMarkdown).includes(
+				`\n| slot-003 | ${internal.join(", ")} |\n`,
+			),
+		);
+	});
+
+// Review 2026-12-26: the report shows such a name only with its claim, so the audit lists it in any case.
+for (const language of ["en", "ko"])
+	test(`${language}: a file name of a claim that the report does not show is in the audit`, async () => {
+		const sourceRefs = [
+			"build.gradle",
+			"file:Makefile",
+			"application.properties:4",
+			"tidal-notes",
+		];
+		const result = await report(language, ({ claim }) => {
+			Object.assign(claim(19), {
+				status: "partially_supported",
+				sourceRefs,
+			});
+		});
+		const shown = plain(result.reportMarkdown);
+		for (const name of ["build.gradle", "application.properties"])
+			assert.ok(!shown.includes(name), name);
+		assert.ok(
+			plain(result.auditMarkdown).includes(
+				`\n| claim-019 | ${sourceRefs.join(", ")}, `,
+			),
+		);
+	});
+
 for (const language of ["en", "ko"]) {
 	test(`${language}: one line says that the model's notes are from before the check, only when a partly covered item has one`, async () => {
 		const clear =

@@ -248,14 +248,24 @@ function referenceList(item, limit = 3, { table = false } = {}) {
 const SOURCE_ID = /^(?:(?:research-questions|verify-claims)(?:[.:/][\w-]+)+|rq-?\d+(?:[.:/-][A-Za-z][\w-]*)+|rq-\d{3}|source-rq-\d+(?:-\d+)*|(?:source|src|fact)-\d+(?:-\d+)*|wsrc_\w+)(?:\[\d+\])?$/;
 const SOURCE_ID_PREFIX = /^(?:(?:research-questions(?:[.:/][\w-]+)+|(?:source|src|fact)-\d{3})(?::\s+|\s+)(?=\S)|rq-?\d{3}-(?=\S+\s))/;
 const FILE_NAME = /\.[a-z][a-z0-9]{0,4}(?:[:#]L?\d[\dL,-]*)?$/i;
+const FILE_LINES = /[:#]L?\d[\dL,-]*$/i;
+// Longer extensions are listed: "tide.legend" is a label.
+const LONG_EXTENSION = /\.(?:asciidoc|config|csproj|dockerfile|gemspec|geojson|gradle|graphql|jsonnet|markdown|ndjson|parquet|podspec|properties|sqlite3?|tfvars|xcconfig)$/i;
 
-/** What a reader can use of a source reference: a title, a path or a name, or "" when it was only the run's own id. */
-function readerReference(value, field) {
+/**
+ * What a reader can use of a source reference: a title, a path or a name, or "" when it was only the run's own id.
+ * `fileNames: false` takes a file name that looks like a label for one.
+ */
+function readerReference(value, field, { fileNames = true } = {}) {
 	const text = cleanText(value).replace(/^(?:local:|local_repo[:\s])\s*/i, "");
 	if (LOCAL_FIELDS.test(field) || FILE_NAME.test(text)) return text;
+	// "file:Makefile" and "build.gradle" are files; "file:source-901" is still an id.
+	const locator = localLocator(text, "");
+	const name = (locator ?? text).replace(FILE_LINES, "");
+	const isFile = fileNames && (locator || LONG_EXTENSION.test(name)) && !SOURCE_ID.test(name);
 	// A sourceRef of one lower-case word ("tidal-notes", "tide-map:legend") is the label a worker gave its source, whose
 	// title and address are in other fields. A numbered name ("rfc9110", "iso-27001") can be looked up.
-	const label = /refs?$/i.test(field) && /^(?:[a-z]|\d+[a-z]+-)[\w.:-]*$/.test(text) && !/^[a-z]+[:-]?\d[\d.-]{2,}$/.test(text);
+	const label = !isFile && /refs?$/i.test(field) && /^(?:[a-z]|\d+[a-z]+-)[\w.:-]*$/.test(text) && !/^[a-z]+[:-]?\d[\d.-]{2,}$/.test(text);
 	return label || SOURCE_ID.test(text) ? "" : text.replace(SOURCE_ID_PREFIX, "");
 }
 
@@ -3459,13 +3469,16 @@ function auditDecisionNotes(report) {
 	return notes.length ? ["## Decision notes", "", ...notes, ""] : [];
 }
 
-/** The unverified leads by id, and the source labels of the run that the report leaves out. */
+/**
+ * The unverified leads by id, and the source labels of the run that the report leaves out. A file name that looks like
+ * a label is listed, too: the report shows it only with its claim.
+ */
 function renderAuditReferences(packet) {
 	const labels = (row) => uniqueStrings([
 		...asArray(row?.sourceRefs),
 		...asArray(row?.evidence).flatMap((entry) => [entry?.sourceRef, entry?.source]),
 		...asArray(row?.sourceUrls),
-	]).filter((text) => !validHttpUrl(text) && readerReference(text, "sourceRef") !== cleanText(text));
+	]).filter((text) => !validHttpUrl(text) && readerReference(text, "sourceRef", { fileNames: false }) !== cleanText(text));
 	const leads = asArray(packet.preservedClaims);
 	const rows = [
 		...asArray(packet.claimVerdictLedger).map((row) => [claimIdOf(row), labels(row)]),
