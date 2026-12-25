@@ -36,6 +36,8 @@ import {
 	resumeRun,
 	runWorkflow,
 	scheduleRun,
+	setForeachMaterializationPersistenceHookForTests,
+	settleRunWork,
 	stopRun,
 	waitForRun,
 } from "../../dist/core/engine.js";
@@ -53,6 +55,11 @@ import { launchWorkerTask } from "../../dist/core/task-runner.js";
 import { recoverForeachBatchRuntimeForTests } from "../../dist/core/foreach-recovery.js";
 import { setTaskRuntimeApiForTests as setWorkerApiForTests } from "../../dist/core/runtime-port.js";
 import { setWorkerLaunchControlsForTests } from "../../dist/core/launch-slots.js";
+import {
+	recordSharedModelRateLimitBackoffForTests,
+	removePersistedSharedModelRateLimitBackoffsForTests,
+	sharedModelRateLimitBackoffs,
+} from "../../dist/core/retry-policy.js";
 import {
 	readWorkflowArtifact,
 	handleWorkflowArtifactToolCall,
@@ -1629,6 +1636,248 @@ test("restart recovers a prepared exact pair without inferring adjacency", async
 		fake.setBatchCompleted(true);
 		const completed = await waitForRun(cwd, started.runId, RUN_WAIT_MS);
 		assert.equal(completed.status, "completed");
+	} finally {
+		if (started) await drainWorkflowFixture(cwd, started.runId);
+		setWorkerApiForTests(undefined);
+		removeProject(cwd);
+	}
+});
+
+/** What a failed attempt leaves on a task that waits for its own retry time. */
+const retryWait = (remainingMs) => ({
+	attempts: 2,
+	maxAttempts: 5,
+	reason: "transient",
+	message: "no current account usage reading yet",
+	nextEligibleAt: new Date(Date.now() + remainingMs).toISOString(),
+	retryAfterMs: 60_000,
+});
+
+for (const { role, waiting, pair } of [
+	{ role: "first", waiting: 0, pair: [1, 2] },
+	{ role: "second", waiting: 1, pair: [2, 3] },
+])
+	test(`an item waiting for its retry joins no pair and holds back no other item (${role} of a pair)`, async () => {
+		const cwd = makeProject();
+		let started;
+		try {
+			writeAgent(cwd);
+			const items = writeWorkflow(cwd, "batch-retry-wait", {
+				itemCount: 4,
+				maxConcurrency: 4,
+			});
+			const fake = fakeApi({
+				cwd,
+				items,
+				batchItemFactory: (id) => ({
+					id,
+					control: { schema: "stage-control-v1", digest: `batch-${id}` },
+					analysis: `analysis for ${id}`,
+					refs: [],
+				}),
+			});
+			setWorkerApiForTests(fake.api);
+			const fanItems = (run) =>
+				run.tasks.filter((task) => task.stageId === "fan");
+			started = await runWorkflow("batch-retry-wait", cwd, {
+				task: "One item waits.",
+				executionProfile: "batched",
+			});
+			setForeachMaterializationPersistenceHookForTests(async (boundary) => {
+				if (boundary !== "run-written") return;
+				const run = await readRunRecord(cwd, started.runId);
+				fanItems(run)[waiting].launchRetry = retryWait(600_000);
+				await writeRunRecord(cwd, run);
+			});
+			await refreshRun(cwd, started.runId);
+			await scheduleRun(cwd, started.runId);
+			await withWorkflowFixtureLease(cwd, started.runId, async () => {
+				const run = await readRunRecord(cwd, started.runId);
+				const fan = fanItems(run);
+				assert.deepEqual(
+					run.foreachBatches?.map((record) =>
+						record.members.map((member) => member.taskId),
+					),
+					[pair.map((index) => fan[index].taskId)],
+				);
+				assert.deepEqual(fake.launches.map((launch) => launch.kind).sort(), [
+					"batch",
+					"singleton",
+					"source",
+				]);
+				assert.equal(fan[waiting].status, "pending");
+				assert.equal(fan[waiting].foreachBatch, undefined);
+				fan[waiting].launchRetry = retryWait(0);
+				await writeRunRecord(cwd, run);
+			});
+			const completed = await waitForRun(cwd, started.runId, RUN_WAIT_MS);
+			assert.equal(completed.status, "completed");
+			assert.equal(completed.foreachBatches.length, 1);
+		} finally {
+			setForeachMaterializationPersistenceHookForTests(undefined);
+			if (started) await drainWorkflowFixture(cwd, started.runId);
+			setWorkerApiForTests(undefined);
+			removeProject(cwd);
+		}
+	});
+
+function liftModelLimit() {
+	sharedModelRateLimitBackoffs.clear();
+	removePersistedSharedModelRateLimitBackoffsForTests();
+}
+
+for (const { before, end } of [
+	{ before: "waits for its retry", end: "that wait ends" },
+	{ before: "runs", end: "it fails" },
+])
+	test(`a stored pair keeps its items when the item before it ${before} and ${end}`, async () => {
+		const cwd = makeProject();
+		let started;
+		let drained = false;
+		try {
+			writeAgent(cwd);
+			const items = writeWorkflow(cwd, "batch-held-pair", {
+				itemCount: 3,
+				maxConcurrency: 4,
+			});
+			const fake = fakeApi({
+				cwd,
+				items,
+				batchItemFactory: (id) => ({
+					id,
+					control: { schema: "stage-control-v1", digest: `batch-${id}` },
+					analysis: `analysis for ${id}`,
+					refs: [],
+				}),
+			});
+			setWorkerApiForTests(fake.api);
+			const fanItems = (run) =>
+				run.tasks.filter((task) => task.stageId === "fan");
+			const pairs = (run) =>
+				run.foreachBatches.map(({ members, phase }) => ({
+					items: members.map(({ taskId }) =>
+						fanItems(run).findIndex((task) => task.taskId === taskId),
+					),
+					phase,
+				}));
+			started = await runWorkflow("batch-held-pair", cwd, {
+				task: "Hold the pair.",
+				executionProfile: "batched",
+			});
+			// Only the passes below: the watcher could start the first item before the pair is held.
+			await settleRunWork(cwd, started.runId);
+			setForeachMaterializationPersistenceHookForTests(async (boundary) => {
+				if (boundary !== "run-written") return;
+				const run = await readRunRecord(cwd, started.runId);
+				const [first] = fanItems(run);
+				if (before === "runs")
+					Object.assign(first, {
+						status: "running",
+						statusDetail: "launch_ack_pending",
+						startedAt: new Date().toISOString(),
+					});
+				else first.launchRetry = retryWait(600_000);
+				await writeRunRecord(cwd, run);
+				// The model is limited as well, so the pair of the other two items is stored but not started.
+				await recordSharedModelRateLimitBackoffForTests(
+					first.runtime.model,
+					600_000,
+				);
+			});
+			await refreshRun(cwd, started.runId);
+			await scheduleRun(cwd, started.runId);
+			await withWorkflowFixtureLease(cwd, started.runId, async () => {
+				const run = await readRunRecord(cwd, started.runId);
+				assert.deepEqual(pairs(run), [{ items: [1, 2], phase: "prepared" }]);
+				Object.assign(fanItems(run)[0], {
+					status: "pending",
+					statusDetail: "retry_model_failure",
+					startedAt: undefined,
+					launchRetry: retryWait(0),
+				});
+				await writeRunRecord(cwd, run);
+			});
+			liftModelLimit();
+			const completed = await waitForRun(cwd, started.runId, RUN_WAIT_MS);
+			assert.equal(completed.status, "completed");
+			assert.deepEqual(pairs(completed), [
+				{ items: [1, 2], phase: "completed" },
+			]);
+			assert.deepEqual(fake.launches.map((launch) => launch.kind).sort(), [
+				"batch",
+				"downstream",
+				"singleton",
+				"source",
+			]);
+			drained = true;
+		} finally {
+			setForeachMaterializationPersistenceHookForTests(undefined);
+			liftModelLimit();
+			// A run whose pair lost an item cannot be stopped either; the assertion above says why.
+			if (started && drained) await drainWorkflowFixture(cwd, started.runId);
+			setWorkerApiForTests(undefined);
+			removeProject(cwd);
+		}
+	});
+
+test("a pair prepared before its leader had to wait stays launchable", async () => {
+	const cwd = makeProject();
+	let started;
+	try {
+		writeAgent(cwd);
+		const items = writeWorkflow(cwd, "batch-prepared-wait", { itemCount: 2 });
+		const fake = fakeApi({
+			cwd,
+			items,
+			delayedBatch: true,
+			batchItemFactory: (id) => ({
+				id,
+				control: { schema: "stage-control-v1", digest: `batch-${id}` },
+				analysis: `analysis for ${id}`,
+				refs: [],
+			}),
+		});
+		setWorkerApiForTests(fake.api);
+		const batchLaunches = () =>
+			fake.launches.filter((launch) => launch.kind === "batch").length;
+		started = await runWorkflow("batch-prepared-wait", cwd, {
+			task: "Keep the prepared pair.",
+			executionProfile: "batched",
+		});
+		await refreshRun(cwd, started.runId);
+		await scheduleRun(cwd, started.runId);
+		assert.equal(batchLaunches(), 1);
+		const leaderWaits = (remainingMs) =>
+			withWorkflowFixtureLease(cwd, started.runId, async () => {
+				const run = await readRunRecord(cwd, started.runId);
+				const record = run.foreachBatches[0];
+				record.phase = "prepared";
+				for (const { taskId, role } of record.members) {
+					const task = run.tasks.find((entry) => entry.taskId === taskId);
+					Object.assign(task, {
+						status: "pending",
+						statusDetail: "pending",
+						workerHandle: undefined,
+						workerFiles: undefined,
+						launchBootstrap: undefined,
+						launchAuthority: undefined,
+						foreachBatch: { batchId: record.batchId, role, phase: "prepared" },
+						...(role === "leader"
+							? { launchRetry: retryWait(remainingMs) }
+							: {}),
+					});
+				}
+				await writeRunRecord(cwd, run);
+			});
+		// Earlier versions paired a waiting item, so a stored run can hold such a pair.
+		await leaderWaits(600_000);
+		await scheduleRun(cwd, started.runId);
+		assert.equal(batchLaunches(), 1);
+		await leaderWaits(0);
+		fake.setBatchCompleted(true);
+		const completed = await waitForRun(cwd, started.runId, RUN_WAIT_MS);
+		assert.equal(completed.status, "completed");
+		assert.equal(batchLaunches(), 2);
 	} finally {
 		if (started) await drainWorkflowFixture(cwd, started.runId);
 		setWorkerApiForTests(undefined);

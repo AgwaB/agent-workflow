@@ -328,6 +328,7 @@ import {
 	markRunStopped,
 } from "./run-stop-marking.js";
 import { closeProviderPauseForResume } from "./provider-pause.js";
+import { launchRetryBackoffRemainingMs } from "./retry-policy.js";
 import {
 	requiredDynamicString,
 	remainingDynamicRuntimeMs,
@@ -3901,6 +3902,21 @@ function sameForeachBatchGeneration(
 	);
 }
 
+/**
+ * A task joins no new pair while it belongs to a stored one (a task has one owner), or while it waits for
+ * its retry time (the launch gate would hold the whole pair, and a held pair ends the pass). For a stored
+ * pair the gate looks at the leader's retry time only.
+ */
+function joinsNoNewForeachBatch(
+	run: WorkflowRunRecord,
+	task: WorkflowTaskRunRecord,
+): boolean {
+	return (
+		activeForeachBatchRecordForTask(run, task) !== undefined ||
+		(launchRetryBackoffRemainingMs(task) ?? 0) > 0
+	);
+}
+
 function newForeachBatchLaunchPlan(
 	run: WorkflowRunRecord,
 	compiledFlow: CompiledWorkflow,
@@ -3912,6 +3928,7 @@ function newForeachBatchLaunchPlan(
 	if (
 		!leaderTask ||
 		!leaderCompiled ||
+		joinsNoNewForeachBatch(run, leaderTask) ||
 		!eligibleForeachBatchChild(leaderTask, leaderCompiled, run) ||
 		!dependenciesReady(leaderCompiled, bySpecId, compiledFlow, leaderTask)
 	)
@@ -3922,6 +3939,7 @@ function newForeachBatchLaunchPlan(
 	if (
 		!memberTask ||
 		!memberCompiled ||
+		joinsNoNewForeachBatch(run, memberTask) ||
 		!eligibleForeachBatchChild(memberTask, memberCompiled, run) ||
 		!dependenciesReady(memberCompiled, bySpecId, compiledFlow, memberTask)
 	)
