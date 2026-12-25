@@ -5,6 +5,7 @@
 // and refuses with an actionable message (run id, "try again in a few seconds") when the lease is not
 // released in time. It never takes a live lease (B3): the lease here is held by a live owner.
 // A launch or resume whose first scheduling pass loses the lease reports the run and keeps driving it.
+// The watcher tries a pass again when it found the lease held, also when its next tick overlaps that pass.
 import assert from "node:assert/strict";
 import { rmSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
@@ -44,7 +45,10 @@ after(async () => {
 	});
 });
 
-async function project(config = {}) {
+async function project(
+	config = {},
+	stages = [{ id: "a", type: "single", prompt: "Collect facts." }],
+) {
 	counter += 1;
 	const cwd = join(root, `p${counter}`);
 	await mkdir(join(cwd, ".agent-workflow", "agents"), { recursive: true });
@@ -59,9 +63,7 @@ async function project(config = {}) {
 			schemaVersion: 1,
 			name: `wp37-resume-${counter}`,
 			defaults: { agent: "reader", readOnly: true, tools: ["read"] },
-			artifactGraph: {
-				stages: [{ id: "a", type: "single", prompt: "Collect facts." }],
-			},
+			artifactGraph: { stages },
 		}),
 	);
 	const id = `wp37-resume-${counter}`;
@@ -208,6 +210,95 @@ test("a resume whose first pass loses the lease returns the running run and driv
 		assert.equal(resumed.resetTaskIds.length, 1);
 		await completedByWatcher(cwd, runId);
 		assert.equal(submitCount(effectLog), submitsBefore + 1);
+	} finally {
+		clearLeaseHooks();
+	}
+});
+
+const TWO_STAGES = [
+	{ id: "a", type: "single", prompt: "Collect facts." },
+	{ id: "b", type: "single", prompt: "Use the facts.", from: "a" },
+];
+
+test("a due stage starts although the next watcher tick overlaps the pass that found the lease held", async () => {
+	const { cwd, specPath, id, effectLog } = await project({}, TWO_STAGES);
+	let overlapped = false;
+	engine.setSupervisorTickForTests({
+		pollIntervalMs: 500,
+		hook: async (_phase, runId) => {
+			if (overlapped) return;
+			const { tasks } = await store.readRunRecord(cwd, runId);
+			if (tasks[0].status !== "completed" || tasks[1].status !== "pending")
+				return;
+			overlapped = true;
+			// The refresh of the next tick takes the lease first and ends after this pass gave up.
+			await new Promise((refreshing) => {
+				store.setRunLeaseTestHooksForTests({
+					async onBeforeHeartbeat({ name, initial }) {
+						if (name !== "run" || !initial) return;
+						store.setRunLeaseTestHooksForTests(undefined);
+						refreshing();
+						await new Promise((resolve) => setTimeout(resolve, 150));
+					},
+				});
+			});
+		},
+	});
+	try {
+		const started = await engine.runWorkflowSpec(specPath, cwd, {
+			task: "overlapping ticks",
+			executor: id,
+		});
+		await completedByWatcher(cwd, started.runId);
+		assert.equal(overlapped, true);
+		assert.equal(submitCount(effectLog), 2);
+	} finally {
+		clearLeaseHooks();
+	}
+});
+
+test("a pass that found the lease held is repeated, an unchanged run gets no further pass", async () => {
+	const { cwd, specPath, id } = await project({}, TWO_STAGES);
+	let passes = 0;
+	engine.setSupervisorTickForTests({
+		pollIntervalMs: 200,
+		hook: async (_phase, runId) => {
+			const run = await store.readRunRecord(cwd, runId);
+			const [first, second] = run.tasks;
+			if (first.status !== "completed") return;
+			passes += 1;
+			const lock = join(store.workflowRunDir(cwd, runId), "supervisor.lock");
+			if (passes > 1) {
+				rmSync(lock, { force: true });
+				return;
+			}
+			// A launch without an answer yet: the run stays active, and nothing changes in it.
+			second.status = "running";
+			second.statusDetail = "launch_ack_pending";
+			second.startedAt = new Date().toISOString();
+			await store.writeRunRecord(cwd, run);
+			writeFileSync(
+				lock,
+				`other-driver\n${process.pid}\n${new Date().toISOString()}\n`,
+			);
+		},
+	});
+	try {
+		const started = await engine.runWorkflowSpec(specPath, cwd, {
+			task: "unchanged run",
+			executor: id,
+		});
+		const deadline = Date.now() + 20_000;
+		let seen;
+		do {
+			seen = passes;
+			await new Promise((resolve) => setTimeout(resolve, 1_500));
+		} while ((passes < 2 || passes !== seen) && Date.now() < deadline);
+		assert.ok(passes >= 2, "the pass that found the lease held was repeated");
+		assert.equal(passes, seen, "passes stopped");
+		const { status, tasks } = await store.readRunRecord(cwd, started.runId);
+		assert.deepEqual([status, tasks[1].status], ["running", "running"]);
+		await engine.settleRunWork(cwd, started.runId);
 	} finally {
 		clearLeaseHooks();
 	}

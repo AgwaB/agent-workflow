@@ -328,6 +328,7 @@ import {
 	markRunStopped,
 } from "./run-stop-marking.js";
 import { closeProviderPauseForResume } from "./provider-pause.js";
+import { launchRetryBackoffRemainingMs } from "./retry-policy.js";
 import {
 	requiredDynamicString,
 	remainingDynamicRuntimeMs,
@@ -417,6 +418,8 @@ export function setForeachMaterializationPersistenceHookForTests(
 
 const supervisorTimers = new Map<string, ReturnType<typeof setInterval>>();
 const supervisorRunMtimes = new Map<string, number>();
+// Runs whose last scheduling attempt found the lease held: the next tick tries again.
+const supervisorPassDue = new Set<string>();
 const supervisorErrorCounts = new Map<string, number>();
 // A supervisor tick is an async chain that outlives the interval callback that started it.
 const supervisorTicksInFlight = new Map<string, Set<Promise<void>>>();
@@ -3567,6 +3570,7 @@ function unwatchRun(cwd: string, runId: string): void {
 	if (existing) clearInterval(existing);
 	supervisorTimers.delete(key);
 	supervisorRunMtimes.delete(key);
+	supervisorPassDue.delete(key);
 	supervisorErrorCounts.delete(key);
 }
 
@@ -3630,7 +3634,10 @@ export function watchRun(
 				supervisorRunMtimes.set(key, currentMtime);
 
 			if (hasActiveSchedulerWork(refreshed)) {
+				// Taken before the attempt, so a tick that overlaps this one cannot undo what it leaves due.
+				const passDue = supervisorPassDue.delete(key);
 				const unchanged =
+					!passDue &&
 					previousMtime !== undefined &&
 					currentMtime !== undefined &&
 					currentMtime <= previousMtime;
@@ -3643,7 +3650,7 @@ export function watchRun(
 						options,
 					).catch(busyIfRunLeaseLost);
 					// Another holder had the lease, so no pass ran: it stays due on the next tick.
-					if (!scheduled) supervisorRunMtimes.delete(key);
+					if (!scheduled) supervisorPassDue.add(key);
 				}
 				supervisorErrorCounts.delete(key);
 				return;
@@ -3895,6 +3902,21 @@ function sameForeachBatchGeneration(
 	);
 }
 
+/**
+ * A task joins no new pair while it belongs to a stored one (a task has one owner), or while it waits for
+ * its retry time (the launch gate would hold the whole pair, and a held pair ends the pass). For a stored
+ * pair the gate looks at the leader's retry time only.
+ */
+function joinsNoNewForeachBatch(
+	run: WorkflowRunRecord,
+	task: WorkflowTaskRunRecord,
+): boolean {
+	return (
+		activeForeachBatchRecordForTask(run, task) !== undefined ||
+		(launchRetryBackoffRemainingMs(task) ?? 0) > 0
+	);
+}
+
 function newForeachBatchLaunchPlan(
 	run: WorkflowRunRecord,
 	compiledFlow: CompiledWorkflow,
@@ -3906,6 +3928,7 @@ function newForeachBatchLaunchPlan(
 	if (
 		!leaderTask ||
 		!leaderCompiled ||
+		joinsNoNewForeachBatch(run, leaderTask) ||
 		!eligibleForeachBatchChild(leaderTask, leaderCompiled, run) ||
 		!dependenciesReady(leaderCompiled, bySpecId, compiledFlow, leaderTask)
 	)
@@ -3916,6 +3939,7 @@ function newForeachBatchLaunchPlan(
 	if (
 		!memberTask ||
 		!memberCompiled ||
+		joinsNoNewForeachBatch(run, memberTask) ||
 		!eligibleForeachBatchChild(memberTask, memberCompiled, run) ||
 		!dependenciesReady(memberCompiled, bySpecId, compiledFlow, memberTask)
 	)

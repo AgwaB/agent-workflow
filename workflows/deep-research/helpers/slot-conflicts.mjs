@@ -10,6 +10,10 @@
 // the file ("notes.md") with the value in prose ("메모는 … RFC 9000 … 2022년 5월 발행이라고 주장한다"), so it
 // never shared a (slot, entity) group with the external observation. Such a fact is compared under the
 // entity its text names when the text states exactly one year-month and names entities of one slot.
+//
+// 2026-12-25: `dateOrYear` is mostly the date of a fact's source, so two statements from sources of
+// different years counted as a disagreement (none of the 44 conflicts in the recorded runs was real).
+// Dates are compared between facts that report a date; comparableDates has the exception.
 import { asArray, stringOf } from "./source-access.mjs";
 
 export const SLOT_CONFLICTS_SCHEMA = "deep-research-slot-conflicts-v1";
@@ -175,16 +179,41 @@ function isNumericFactType(factType) {
 }
 
 /**
- * Structured observation of one extracted fact: its date (from dateOrYear, or the value when the
- * fact type is a date) and, for numeric fact types with a short scalar value, its numeric tokens.
+ * Whether the fact's value is a date: the fact type says so ("date", "publication_date"), or the whole
+ * value is the date in dateOrYear ("May 2021" under the type "release"). A number type holds a number.
+ */
+function reportsDate(fact) {
+	const factType = (stringOf(fact.factType) ?? "").toLowerCase();
+	if (/(?:^|[^a-z])date(?:[^a-z]|$)/.test(factType)) return true;
+	const whole = isNumericFactType(factType) ? null : parseStructuredDate(fact.value);
+	const noted = parseStructuredDate(fact.dateOrYear);
+	return whole !== null && noted !== null && !datesConflict(whole, noted);
+}
+
+/**
+ * The text of a fact's date: dateOrYear, unless the fact reports a date and states another one. Then
+ * dateOrYear is the date of its source (a closure in March, announced in January).
+ */
+function dateTextOf(fact) {
+	const noted = parseStructuredDate(fact.dateOrYear);
+	const isNoted = (date) => noted !== null && !datesConflict(date, noted);
+	if (!reportsDate(fact)) return fact.dateOrYear;
+	const whole = parseStructuredDate(fact.value);
+	if (whole) return isNoted(whole) ? fact.dateOrYear : fact.value;
+	const stated = structuredDatesIn(fact.value);
+	if (!noted || stated.length === 0 || stated.some(isNoted)) return fact.dateOrYear;
+	const texts = [...new Set(stated.map(formatDate))];
+	return texts.length === 1 ? texts[0] : undefined;
+}
+
+/**
+ * Structured observation of one extracted fact: its date and, for numeric fact types with a short
+ * scalar value, its numeric tokens.
  */
 function observe(fact) {
-	const factType = (stringOf(fact.factType) ?? "").toLowerCase();
-	const date =
-		parseStructuredDate(fact.dateOrYear) ??
-		(factType === "date" ? parseStructuredDate(fact.value) : null);
-	const numbers = isNumericFactType(factType) ? numericTokensOfScalar(fact.value) : null;
-	return { date, numbers };
+	const dateText = dateTextOf(fact);
+	const numbers = isNumericFactType(fact.factType) ? numericTokensOfScalar(fact.value) : null;
+	return { date: parseStructuredDate(dateText), dateText, numbers };
 }
 
 function sourceOf(fact) {
@@ -207,13 +236,13 @@ function mergeSource(target, source) {
 	return target;
 }
 
-function groupValues(facts, keyOf, formatOf) {
+function groupValues(facts, keyOf, formatOf, rawOf) {
 	const byValue = new Map();
 	for (const fact of facts) {
 		const key = keyOf(fact);
 		if (key === null) continue;
 		const entry = byValue.get(key) ?? { normalized: formatOf(fact), raw: [], ...sourceOf({}) };
-		const raw = stringOf(fact.dateOrYear) ?? stringOf(fact.value);
+		const raw = rawOf(fact);
 		if (raw && !entry.raw.includes(raw)) entry.raw.push(raw);
 		mergeSource(entry, sourceOf(fact));
 		byValue.set(key, entry);
@@ -343,8 +372,25 @@ function mappedLocalDocumentFacts(facts) {
 }
 
 /**
+ * The dated facts of one (slot, entity) group whose dates are compared: those that report a date, and
+ * those whose dateOrYear is one of the reported dates or its year. Any other dateOrYear may be just the
+ * date of the source. A local document's statement is compared with every date: in the recorded run the
+ * outside facts it misdated were typed version and scope.
+ */
+function comparableDates(dated) {
+	if (dated.some((fact) => fact.localDocument)) return dated;
+	const reported = dated.filter(reportsDate).map((fact) => fact.observation.date);
+	return dated.filter(({ observation: { date } }) =>
+		reported.some(
+			(other) => other.year === date.year && (date.month === undefined || date.month === other.month),
+		),
+	);
+}
+
+/**
  * Contested (slot, entity) groups among compacted extracted facts. Facts without a slot, with an
  * unparseable date or a non-scalar numeric value, or whose entity text differs, are not compared.
+ * `comparedGroups` counts every group with two dated facts, also when its dates are only its sources'.
  */
 export function detectSlotConflicts({ planSlots = [], extractedFacts = [] } = {}) {
 	const labelBySlot = new Map(
@@ -367,9 +413,10 @@ export function detectSlotConflicts({ planSlots = [], extractedFacts = [] } = {}
 		if (dated.length >= 2) {
 			comparedGroups += 1;
 			const values = groupValues(
-				dated,
+				comparableDates(dated),
 				(fact) => formatDate(fact.observation.date),
 				(fact) => formatDate(fact.observation.date),
+				(fact) => fact.observation.dateText,
 			);
 			const dates = [...values.values()].map((entry) => parseStructuredDate(entry.normalized));
 			if (dates.some((left, i) => dates.some((right, j) => j > i && datesConflict(left, right)))) {
@@ -390,6 +437,7 @@ export function detectSlotConflicts({ planSlots = [], extractedFacts = [] } = {}
 				numbered,
 				(fact) => fact.observation.numbers.join(","),
 				(fact) => fact.observation.numbers.join(","),
+				(fact) => String(fact.value),
 			);
 			const sets = [...values.values()].map((entry) => new Set(entry.normalized.split(",")));
 			const disjoint = (a, b) => [...a].every((token) => !b.has(token));

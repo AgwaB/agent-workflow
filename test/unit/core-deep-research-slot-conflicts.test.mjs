@@ -195,6 +195,155 @@ test("detectSlotConflicts flags a date or number disagreement for the same slot 
 	});
 });
 
+// 2026-12-25: dateOrYear is mostly the date of a fact's source. Two statements from sources of different years were
+// reported as "sources disagree"; none of the 44 recorded conflicts was a real one.
+test("the date of a fact's source does not contest a slot; dates that facts report do", () => {
+	const detect = (...facts) =>
+		detectSlotConflicts({
+			extractedFacts: facts.map((overrides, index) =>
+				fact(`q${index + 1}.fact-001`, overrides),
+			),
+		}).conflicts;
+	for (const factType of [
+		"numeric",
+		"policy",
+		"version",
+		"qualitative",
+		"update",
+		undefined,
+	])
+		assert.deepEqual(
+			detect(
+				{ factType, value: "The first study.", dateOrYear: "2019" },
+				{ factType, value: "Another study.", dateOrYear: "2006-04" },
+			),
+			[],
+			factType,
+		);
+	// One reported date is not contested by the dates of the other facts' sources, even when those differ.
+	assert.deepEqual(
+		detect(
+			{ value: "Released in 2021", dateOrYear: "2021" },
+			{ factType: "scope", value: "Transport", dateOrYear: "2021-03" },
+			{ factType: "scope", value: "Loss recovery", dateOrYear: "2021-08" },
+			{ factType: "policy", value: "MIT", dateOrYear: "2024-06" },
+		),
+		[],
+	);
+	// Two reported dates are; a source's date is listed only where it adds nothing to a reported one.
+	const [conflict, ...others] = detect(
+		{ value: "May 2021", dateOrYear: "2021-05" },
+		{ factType: "publication_date", value: "May 2022", dateOrYear: "2022-05" },
+		{ factType: "scope", value: "Transport", dateOrYear: "2021" },
+		{ factType: "scope", value: "Transport", dateOrYear: "2021-09" },
+		{ factType: "policy", value: "Standards Track", dateOrYear: "2024-06" },
+	);
+	assert.deepEqual(others, []);
+	assert.deepEqual(
+		conflict.values.map((entry) => [entry.normalized, entry.factIds]),
+		[
+			["2021-05", ["q1.fact-001"]],
+			["2022-05", ["q2.fact-001"]],
+			["2021", ["q3.fact-001"]],
+		],
+	);
+});
+
+// Review 2026-12-25: the fact type is free text, so a date can come under any type ("release", "날짜").
+test("a fact whose whole value is its date reports a date, whatever its fact type", () => {
+	const detect = (...facts) =>
+		detectSlotConflicts({
+			extractedFacts: facts.map(([factType, value, dateOrYear], index) =>
+				fact(`q${index + 1}.fact-001`, { factType, value, dateOrYear }),
+			),
+		}).conflicts.map((conflict) => [
+			conflict.aspect,
+			...conflict.values.map((entry) => entry.normalized),
+		]);
+	for (const [left, right] of [
+		["release", "release"],
+		["date", "text"],
+		["dates", "dates"],
+		["releaseDate", "releaseDate"],
+		["날짜", "발행일"],
+		[undefined, undefined],
+	])
+		assert.deepEqual(
+			detect([left, "May 2021", "2021-05"], [right, "June 2021", "2021-06"]),
+			[["date", "2021-05", "2021-06"]],
+			`${left} / ${right}`,
+		);
+	assert.deepEqual(detect(["year", "2021", "2021"], ["year", "2022", "2022"]), [
+		["date", "2021", "2022"],
+	]);
+	// A year under a number type is a number: one conflict, not two.
+	assert.deepEqual(
+		detect(["numeric", "2019", "2019"], ["numeric", "2021", "2021"]),
+		[["number", "2019", "2021"]],
+	);
+	// dateOrYear is another date than the value, so it is the source's.
+	assert.deepEqual(
+		detect(["release", "May 2021", "2023"], ["release", "May 2021", "2024"]),
+		[],
+	);
+	// A text that is more than the date still does not report one.
+	assert.deepEqual(
+		detect(
+			["release", "May 2021", "2021-05"],
+			["policy", "Adopted by the group", "2024-06"],
+			["version", "v5 came out in June 2021", "2021-06"],
+		),
+		[],
+	);
+});
+
+test("a date fact is compared by the date it states, not by its source's date", () => {
+	const detect = (...facts) =>
+		detectSlotConflicts({
+			extractedFacts: facts.map((overrides, index) =>
+				fact(`q${index + 1}.fact-001`, overrides),
+			),
+		}).conflicts.map((conflict) =>
+			conflict.values.map((entry) => [entry.normalized, entry.raw]),
+		);
+	const announced = "The gauge was closed on March 3, 2021.";
+	assert.deepEqual(
+		detect(
+			{ value: "March 2021", dateOrYear: "2021-03" },
+			{ value: "March 2021", dateOrYear: "2024" },
+			{ value: announced, dateOrYear: "2021-01-20" },
+			// States two dates, neither of them dateOrYear: nothing to compare.
+			{ value: "Closed 2021-03, sold 2021-09", dateOrYear: "2025-01" },
+		),
+		[],
+	);
+	assert.deepEqual(
+		detect(
+			{ value: "April 2021", dateOrYear: "2024" },
+			{ value: announced, dateOrYear: "2024" },
+		),
+		[
+			[
+				["2021-04", ["April 2021"]],
+				["2021-03", ["2021-03"]],
+			],
+		],
+	);
+	// A number conflict shows the numbers as written, not the dates of their sources.
+	assert.deepEqual(
+		detect(
+			{ factType: "limit", value: "120 ms", dateOrYear: "2024" },
+			{ factType: "limit", value: "250 ms", dateOrYear: "2024" },
+		),
+		[
+			[
+				["120", ["120 ms"]],
+				["250", ["250 ms"]],
+			],
+		],
+	);
+});
+
 const plan = {
 	factSlots: [
 		{
@@ -456,6 +605,22 @@ async function finalPacketFor({
 		},
 	});
 }
+
+test("a slot whose facts come from sources of different years stays filled", async () => {
+	const packetSources = structuredClone(researchSources);
+	const facts = packetSources["research-questions.rq-001"].extractedFacts;
+	Object.assign(facts[0], { factType: "scope", value: "Core transport" });
+	Object.assign(facts[1], { factType: "scope", value: "Loss recovery" });
+	const result = await finalPacketFor({
+		packetSources,
+		normalizedStatus: "filled",
+		verifierStatus: "verified",
+		claimText: "RFC 9000 defines the core transport.",
+	});
+	assert.deepEqual(result.packet.contestedSlots, []);
+	assert.equal(result.packet.factSlotCoverage[0].status, "filled");
+	assert.equal(result.packet.factSlotCoverage[0].gapReason ?? "", "");
+});
 
 // agent-workflow 2026-11-10 (regression audit G8): comparison entities in a plan slot became resolver aliases — de34531
 test("the final resolver does not treat plan comparison entities as aliases", async () => {
