@@ -24,6 +24,7 @@ const mcpTools = await import("../../dist/mcp/host-server/tools.js");
 const notify = await import("../../dist/hosts/notify-check.js");
 const hostApi = await import("../../dist/hosts/api.js");
 const launch = await import("../../dist/hosts/launch.js");
+const runs = await import("../../dist/hosts/runs.js");
 const store = await import("../../dist/core/store.js");
 const plugins = await import("../../tools/release/plugins.mjs");
 const SESSION = "6f391173-db3f-4427-95fa-b09adc22b84f";
@@ -410,6 +411,54 @@ test("a wait that ran out in a session that gets the result by itself: end the t
 	await notify.notifyCheck(cwd, { host: "claude-code", session: SESSION });
 	assert.match(await codex("user"), AGAIN);
 	assert.match(await wait("claude-code"), AGAIN);
+});
+
+// 2026-12-26: an ended supervisor was recognized only by its process id, so another process that got the
+// id later made a wait say that the supervisor still drives the run.
+test("an ended supervisor does not drive the run, also when its process id is in use again", async (t) => {
+	const cwd = await project();
+	const runId = "workflow_reused";
+	await writeRun(cwd, runId, "running");
+	await writeFile(
+		join(store.workflowRunDir(cwd, runId), "compiled.json"),
+		"{}",
+	);
+	const alive = new Set();
+	t.after(() => {
+		for (const pid of alive) process.kill(pid, "SIGKILL");
+	});
+	const spawnSupervisor = () => {
+		const { pid } = launch.spawnDetachedSupervisor(cwd, runId, {
+			...process.env,
+			AGENT_WORKFLOW_HOST_WAKE: "0",
+		});
+		alive.add(pid);
+		return pid;
+	};
+	const end = async (pid) => {
+		process.kill(pid, "SIGKILL");
+		const deadline = Date.now() + 10_000;
+		while (store.isProcessAlive(pid)) {
+			assert.ok(Date.now() < deadline, "the supervisor ended");
+			await new Promise((done) => setTimeout(done, 20));
+		}
+		alive.delete(pid);
+	};
+	const first = spawnSupervisor();
+	const second = spawnSupervisor();
+	// The end of an earlier supervisor says nothing about the one started after it.
+	await end(first);
+	assert.equal(launch.detachedSupervisorPid(cwd, runId), second);
+	assert.equal(runs.runDriver(cwd, runId), "supervisor");
+	await end(second);
+	const kill = process.kill.bind(process);
+	const reused = t.mock.method(process, "kill", (pid, signal) =>
+		pid === second && signal === 0 ? true : kill(pid, signal),
+	);
+	assert.equal(store.isProcessAlive(second), true);
+	assert.equal(runs.runDriver(cwd, runId), undefined);
+	assert.equal(launch.detachedSupervisorPid(cwd, runId), undefined);
+	reused.mock.restore();
 });
 
 // 2026-11-05 (live: a Claude Code session killed with SIGKILL left its monitor running under launchd):

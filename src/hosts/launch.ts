@@ -851,10 +851,10 @@ function serviceEntryPath(): string {
 	);
 }
 
-/** The detached supervisors this process started, by run directory. */
+/** The running detached supervisors this process started, by run directory. */
 const detachedSupervisors = new Map<string, number>();
 
-/** Pid of the detached supervisor this process started for the run, if any (it may have exited). */
+/** Pid of the detached supervisor this process started for the run, while it runs. */
 export function detachedSupervisorPid(
 	cwd: string,
 	runId: string,
@@ -897,7 +897,13 @@ export function spawnDetachedSupervisor(
 			throw new Error(`Could not spawn ${process.execPath} in ${cwd}`);
 		}
 		child.unref();
-		detachedSupervisors.set(workflowRunDir(cwd, runId), child.pid);
+		const dir = workflowRunDir(cwd, runId);
+		detachedSupervisors.set(dir, child.pid);
+		// Once it has ended, its process id may belong to another process.
+		child.once("exit", () => {
+			if (detachedSupervisors.get(dir) === child.pid)
+				detachedSupervisors.delete(dir);
+		});
 		return { pid: child.pid, logPath };
 	} finally {
 		closeSync(fd);
