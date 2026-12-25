@@ -1420,6 +1420,10 @@ interface TrackedRun {
 	catchUp?: boolean;
 }
 
+/** A run the user started, or a catch-up, is only shown: its message does not wake the model. */
+const startsTurn = (run: TrackedRun): boolean =>
+	!run.catchUp && run.launchedBy === "tool";
+
 type ShownRun = ActiveRun & { updatedAt: string };
 
 function statusLine(runs: ShownRun[]): string | undefined {
@@ -1520,9 +1524,13 @@ export class PiRunFeedback {
 		this.runs.delete(`${cwd}\0${runId}`);
 	}
 
-	/** WP33: the session's tracked runs and its context (active-runs widget, parent usage). */
-	tracked(): Array<{ cwd: string; runId: string }> {
-		return [...this.runs.values()].map(({ cwd, runId }) => ({ cwd, runId }));
+	/** WP33: the session's tracked runs, and whether their completion message starts a turn. */
+	tracked(): Array<{ cwd: string; runId: string; startsTurn: boolean }> {
+		return [...this.runs.values()].map((run) => ({
+			cwd: run.cwd,
+			runId: run.runId,
+			startsTurn: startsTurn(run),
+		}));
 	}
 
 	/** Track a run this session launched (or resumed). False when it is not this session's. */
@@ -1787,7 +1795,7 @@ export class PiRunFeedback {
 			if (this.presenting.has(key)) continue;
 			try {
 				const outcome = await deliverCompletion(this.pi, ctx, run, {
-					triggerTurn: !tracked.catchUp && tracked.launchedBy === "tool",
+					triggerTurn: startsTurn(tracked),
 					now: this.now(),
 					cwd: tracked.cwd,
 					// WP19 (review #6): the session generation is re-checked right before sending.

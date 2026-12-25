@@ -3611,6 +3611,11 @@ export async function drainEngineScope(scope: EngineScope): Promise<void> {
 	}
 }
 
+/** This process watches the run: it keeps driving it without a wait. */
+export function isRunWatched(cwd: string, runId: string): boolean {
+	return supervisorTimers.has(scopedRunKey(cwd, runId));
+}
+
 export function watchRun(
 	cwd: string,
 	runId: string,

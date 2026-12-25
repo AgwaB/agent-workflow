@@ -21,6 +21,8 @@ export interface ParentUsageSummary {
 	reasoningTokens?: number;
 	costUsd?: number;
 	assistantMessages: number;
+	/** How many of them this run shared with other active runs (their usage is divided). */
+	sharedMessages?: number;
 	startedAt: string;
 	updatedAt: string;
 	completedAt?: string;
@@ -48,6 +50,7 @@ export async function parentUsageSummary(
 	const summary: ParentUsageSummary = {
 		source: "parent-session",
 		assistantMessages: record.assistantMessages,
+		...(record.sharedMessages ? { sharedMessages: record.sharedMessages } : {}),
 		startedAt: record.startedAt,
 		updatedAt: record.updatedAt,
 		...(record.completedAt ? { completedAt: record.completedAt } : {}),
@@ -66,7 +69,10 @@ export async function parentUsageSummary(
 const count = (value: number | undefined) =>
 	value === undefined ? "n/a" : Math.round(value).toLocaleString("en-US");
 
-/** One line: `Parent session usage: 1,234 tokens (in 1,000, out 234, cache r/w 0/0), $0.0123, 2 messages`. */
+/**
+ * `Parent session usage: 1,234 tokens (in 1,000, out 234, cache r/w 0/0), $0.0123, 2 messages` and a
+ * line that says what the number is.
+ */
 export function formatParentUsage(summary: ParentUsageSummary): string {
 	const total =
 		summary.totalTokens ??
@@ -75,7 +81,10 @@ export function formatParentUsage(summary: ParentUsageSummary): string {
 		summary.costUsd === undefined ? "" : `, $${summary.costUsd.toFixed(4)}`;
 	const messages = `${summary.assistantMessages} assistant message${summary.assistantMessages === 1 ? "" : "s"}`;
 	const state = summary.completedAt ? "" : " (counting)";
-	return `Parent session usage: ${count(total)} tokens (in ${count(summary.inputTokens)}, out ${count(summary.outputTokens)}, cache read/write ${count(summary.cacheReadInputTokens)}/${count(summary.cacheCreationInputTokens)})${cost}, ${messages}${state}`;
+	const shared = summary.sharedMessages
+		? `; ${summary.sharedMessages} shared with other active runs and divided between them`
+		: "";
+	return `Parent session usage: ${count(total)} tokens (in ${count(summary.inputTokens)}, out ${count(summary.outputTokens)}, cache read/write ${count(summary.cacheReadInputTokens)}/${count(summary.cacheCreationInputTokens)})${cost}, ${messages}${state}\n  Every message of the parent session while the run ${summary.completedAt ? "was" : "is"} active, also about other work${shared}.`;
 }
 
 // Item 4 (parity row 35): launch capture (`run.launch` + `launch-command.txt`), shown by
