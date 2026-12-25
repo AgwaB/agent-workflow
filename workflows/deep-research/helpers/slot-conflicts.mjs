@@ -178,13 +178,25 @@ function isNumericFactType(factType) {
 	return NUMERIC_FACT_TYPES.has((stringOf(factType) ?? "").toLowerCase());
 }
 
+// Korean words for a date. Most words that end in 일 are something else (파일, 이메일, 단일, 영업일), so 일
+// counts only after the event it dates. It is also "per day" and "days" ("신규 등록 일 평균", "배포일 수"): written
+// apart it must end the type, and neither 평균 nor 수 may follow.
+const KOREAN_DATE =
+	/(?:날짜|일자|[연년]월일|(?:발행|발간|출간|출판|간행|출시|공개|배포|발표|공지|공시|공포|게시|게재|등록|작성|제정|개정|시행|발효|승인|허가|설립|창립|개최|개시|시작|착수|완공|완료|종료|마감|만료|폐지|중단|단종|수정|변경|갱신|업데이트|릴리스|릴리즈|예정|기준|계약|체결|출원|접수|제출|개봉|도입|적용)(?:일시?|[\s_-]일시?$))(?![가-힣]|[\s_-]*(?:평균|수(?![가-힣])))/u;
+
+/** Whether "date" or "dates" is a word of the type ("publication_date", "releaseDate"; not "update"), also in Korean. */
+function namesDate(factType) {
+	const words = factType.replace(/([a-z])(?=[A-Z])|([A-Z])(?=[A-Z][a-z])/g, "$& ");
+	return /(?:^|[^a-z])dates?(?:[^a-z]|$)/i.test(words) || KOREAN_DATE.test(factType);
+}
+
 /**
- * Whether the fact's value is a date: the fact type says so ("date", "publication_date"), or the whole
- * value is the date in dateOrYear ("May 2021" under the type "release"). A number type holds a number.
+ * Whether the fact's value is a date: the fact type says so (namesDate), or the whole value is the date
+ * in dateOrYear ("May 2021" under the type "release"). A number type holds a number.
  */
 function reportsDate(fact) {
-	const factType = (stringOf(fact.factType) ?? "").toLowerCase();
-	if (/(?:^|[^a-z])date(?:[^a-z]|$)/.test(factType)) return true;
+	const factType = stringOf(fact.factType) ?? "";
+	if (namesDate(factType)) return true;
 	const whole = isNumericFactType(factType) ? null : parseStructuredDate(fact.value);
 	const noted = parseStructuredDate(fact.dateOrYear);
 	return whole !== null && noted !== null && !datesConflict(whole, noted);

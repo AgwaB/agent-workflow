@@ -297,6 +297,127 @@ test("a fact whose whole value is its date reports a date, whatever its fact typ
 	);
 });
 
+// 2026-12-26 (outside review): "releaseDate", "dates" and "발행일" name a date as "release_date" does.
+test("a fact type names a date in camelCase, in the plural and in Korean, but not by containing the letters", () => {
+	const conflictsOf = (factType, ...values) =>
+		detectSlotConflicts({
+			extractedFacts: values.map(([value, dateOrYear], index) =>
+				fact(`q${index + 1}.fact-001`, { factType, value, dateOrYear }),
+			),
+		}).conflicts.map((conflict) =>
+			conflict.values.map((entry) => entry.normalized),
+		);
+	const prose = [
+		["Released on March 3, 2021", "2021-03"],
+		["Released on April 3, 2021", "2021-04"],
+	];
+	// The date is stated; dateOrYear is the year of the source.
+	const stated = [
+		["March 2021", "2024"],
+		["April 2021", "2024"],
+	];
+	const contested = [["2021-03", "2021-04"]];
+	for (const factType of [
+		"date",
+		"release_date",
+		"Release Date",
+		"PUBLICATION_DATE",
+		"releaseDate",
+		"ReleaseDate",
+		"dateReleased",
+		"EOLDate",
+		"dates",
+		"release_dates",
+		"releaseDates",
+		"발행일",
+		"출시일",
+		"최종 수정일",
+		"출시 예정일",
+		"발행_일",
+		"발행 일",
+		"발행일 수정",
+		"발행일자",
+		"공개일시",
+		"발행일(초판)",
+		"날짜",
+		"출시 날짜",
+		"생년월일",
+	]) {
+		assert.deepEqual(conflictsOf(factType, ...prose), contested, factType);
+		assert.deepEqual(conflictsOf(factType, ...stated), contested, factType);
+	}
+	for (const factType of [
+		"update",
+		"UPDATE",
+		"updates",
+		"lastUpdate",
+		"candidate",
+		"candidates",
+		"CandidateName",
+		"validated",
+		"mandate",
+		"mandatesList",
+		"dated",
+		"database",
+		"dataTest",
+		"파일",
+		"프로파일",
+		"이메일",
+		"모바일",
+		"스타일",
+		"단일",
+		"통일",
+		"영업일",
+		"일자리",
+		"발행일정",
+		"날짜별 사용량",
+	]) {
+		assert.deepEqual(conflictsOf(factType, ...prose), [], factType);
+		assert.deepEqual(conflictsOf(factType, ...stated), [], factType);
+	}
+});
+
+// Review 2026-12-26: 일 after an event is also "per day" and "days". Only the years of the sources differ here.
+test("a Korean type about an amount per day or a number of days names no date", () => {
+	for (const factType of [
+		"신규 등록 일 평균",
+		"배포 일 평균",
+		"등록_일_평균",
+		"배포일 평균",
+		"공개 일 수",
+		"완료 일 수",
+		"배포일 수",
+		"제출 일 최대",
+		"제출_일_최대",
+	])
+		assert.deepEqual(
+			detectSlotConflicts({
+				extractedFacts: [
+					["12", "2023"],
+					["14", "2025"],
+				].map(([value, dateOrYear], index) =>
+					fact(`q${index + 1}.fact-001`, { factType, value, dateOrYear }),
+				),
+			}).conflicts,
+			[],
+			factType,
+		);
+});
+
+test("a value that is a date as a whole reports none by itself: two API versions do not contest a slot", () => {
+	for (const factType of ["version", "supported_version", "apiVersion", "버전"])
+		for (const dateOrYear of [undefined, "2026"])
+			assert.deepEqual(
+				detectSlotConflicts({
+					extractedFacts: ["2024-07", "2025-01"].map((value, index) =>
+						fact(`q${index + 1}.fact-001`, { factType, value, dateOrYear }),
+					),
+				}).conflicts,
+				[],
+				`${factType} ${dateOrYear}`,
+			);
+});
+
 test("a date fact is compared by the date it states, not by its source's date", () => {
 	const detect = (...facts) =>
 		detectSlotConflicts({
