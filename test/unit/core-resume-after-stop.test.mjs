@@ -6,6 +6,7 @@
 // released in time. It never takes a live lease (B3): the lease here is held by a live owner.
 // A launch or resume whose first scheduling pass loses the lease reports the run and keeps driving it.
 // The watcher tries a pass again when it found the lease held, also when its next tick overlaps that pass.
+// Lost leases never end the watch.
 import assert from "node:assert/strict";
 import { rmSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
@@ -252,6 +253,65 @@ test("a due stage starts although the next watcher tick overlaps the pass that f
 		await completedByWatcher(cwd, started.runId);
 		assert.equal(overlapped, true);
 		assert.equal(submitCount(effectLog), 2);
+	} finally {
+		clearLeaseHooks();
+	}
+});
+
+/** Calls `onLease` with the lock file of each lease the watcher takes from now on, before it is used. */
+function atWatcherLeases(onLease) {
+	store.setRunLeaseTestHooksForTests({
+		onBeforeHeartbeat({ cwd, runId, name, initial }) {
+			if (name === "run" && initial)
+				onLease(join(store.workflowRunDir(cwd, runId), "supervisor.lock"));
+		},
+	});
+}
+
+test("the watcher keeps driving a run when three ticks in a row lose the lease", async () => {
+	const { cwd, specPath, id, effectLog } = await project({}, TWO_STAGES);
+	engine.setSupervisorTickForTests({ pollIntervalMs: 200 });
+	try {
+		const started = await engine.runWorkflowSpec(specPath, cwd, {
+			task: "lost refreshes",
+			executor: id,
+		});
+		// Two per tick: the refresh and the pass.
+		let lost = 0;
+		atWatcherLeases((lock) => {
+			if (lost === 6) return;
+			lost += 1;
+			rmSync(lock);
+		});
+		await completedByWatcher(cwd, started.runId);
+		assert.equal(lost, 6);
+		assert.equal(submitCount(effectLog), 2);
+	} finally {
+		clearLeaseHooks();
+	}
+});
+
+test("the watcher still gives up when three ticks in a row fail with another error", async () => {
+	const { cwd, specPath, id } = await project({}, TWO_STAGES);
+	engine.setSupervisorTickForTests({ pollIntervalMs: 200 });
+	try {
+		const started = await engine.runWorkflowSpec(specPath, cwd, {
+			task: "failing refreshes",
+			executor: id,
+		});
+		let failed = 0;
+		atWatcherLeases(() => {
+			failed += 1;
+			throw new Error("no space left on device");
+		});
+		const deadline = Date.now() + 30_000;
+		while (engine.isRunWatched(cwd, started.runId) && Date.now() < deadline)
+			await new Promise((resolve) => setTimeout(resolve, 50));
+		assert.equal(engine.isRunWatched(cwd, started.runId), false);
+		assert.ok(failed >= 3, `gave up after ${failed}`);
+		clearLeaseHooks();
+		const run = await engine.waitForRun(cwd, started.runId, 60_000);
+		assert.equal(run.status, "completed");
 	} finally {
 		clearLeaseHooks();
 	}

@@ -3632,7 +3632,9 @@ export function watchRun(
 		const tick = (async () => {
 			const previousMtime = supervisorRunMtimes.get(key);
 			const beforeMtime = await readRunMtimeMs(cwd, runId);
-			const refreshed = await refreshRun(cwd, runId);
+			const refreshed =
+				(await refreshRun(cwd, runId).catch(busyIfRunLeaseLost)) ??
+				(await readRunRecord(cwd, runId));
 			const afterMtime = await readRunMtimeMs(cwd, runId);
 			const currentMtime = afterMtime ?? beforeMtime;
 			if (currentMtime !== undefined)
@@ -3725,7 +3727,7 @@ function assertScheduleLeaseActive(signal?: AbortSignal): void {
 	);
 }
 
-/** For a `scheduleRun` that lost its lease on the way: `undefined`, as when the lease was busy. */
+/** For a `scheduleRun` or `refreshRun` that lost its lease on the way: `undefined`, as when it was busy. */
 function busyIfRunLeaseLost(error: unknown): undefined {
 	if (isLostRunLeaseError(error)) return undefined;
 	throw error;
