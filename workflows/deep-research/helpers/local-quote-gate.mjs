@@ -2,7 +2,7 @@
 // A quote may be an exact substring of a declared numeric range. Legacy
 // textual excerpt locations have no range grammar, so their quote is checked
 // against the bounded file and explicitly recorded with matchScope=file.
-import { constants, existsSync, realpathSync } from "node:fs";
+import { constants, lstatSync, realpathSync } from "node:fs";
 import { lstat, open, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, normalize, relative, resolve, sep } from "node:path";
@@ -62,7 +62,13 @@ function pathInRunFolder(path, cwd) {
 
 export function existsInRunFolder(path, cwd) {
   if (!cwd || !path || pathInRunFolder(path, cwd) === null) return false;
-  return existsSync(resolve(cwd, path));
+  // A dangling link is a local entry too. Only a missing path can be
+  // treated as a label instead of going through the local checks.
+  try {
+    return lstatSync(resolve(cwd, path), { throwIfNoEntry: false }) !== undefined;
+  } catch (error) {
+    return error.code !== "ENOTDIR" && error.code !== "ENAMETOOLONG";
+  }
 }
 
 // The identity of a local file: relative to the run folder when inside it.
@@ -245,7 +251,7 @@ function pathInUrlDiff(path, url) {
 function repoNamesUrl(repo, url) {
   const segments = relativeSegments(repo.replace(/@[^@/]*$/u, ""));
   const target = parseUrl(url);
-  if (!segments || !target) return false;
+  if (!segments || segments.length < 2 || !target) return false;
   const lower = (parts) => `/${parts.join("/").toLowerCase()}/`;
   return lower([target.hostname, ...target.segments]).includes(lower(segments));
 }

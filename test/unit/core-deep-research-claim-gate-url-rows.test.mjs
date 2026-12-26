@@ -407,6 +407,28 @@ test("a source id with only the question id is not a local file", async (t) => {
 	}
 });
 
+test("a broken link named like a research id is still a local path", async (t) => {
+	for (const sourceRef of [
+		"rq-003/source-014",
+		"research-questions.rq-003.source-001",
+	]) {
+		const claim = await audit(
+			t,
+			{ url: URL_A, sourceRef, quote: "the fact" },
+			{
+				candidate: { sourceUrls: [URL_A] },
+				packet: QUESTIONS_PACKET,
+				links: { [sourceRef]: "missing" },
+			},
+		);
+		assert.equal(
+			reason(claim),
+			"local_file_and_remote_url_conflict",
+			sourceRef,
+		);
+	}
+});
+
 test("what only looks like a source id is still a local file", async (t) => {
 	const conflict = async (sourceRef, files) =>
 		assert.equal(
@@ -487,6 +509,21 @@ test("a row and its candidate meet in every spelling of one source id", async (t
 	for (const separator of [":", "#"]) {
 		const ref = `rq-003${separator}source-014`;
 		assert.equal(reason(await pair(ref, ref)), "evidence_source_mismatch", ref);
+	}
+});
+
+test("a bare colon or hash label alone is not a source match", async (t) => {
+	for (const separator of [":", "#"]) {
+		const sourceRef = `rq-003${separator}unlisted`;
+		const claim = await audit(
+			t,
+			{ url: URL_A, sourceRef, quote: "the fact" },
+			{
+				packet: QUESTIONS_PACKET,
+				candidate: { sourceRefs: ["rq-003/other", sourceRef] },
+			},
+		);
+		assert.equal(reason(claim), "evidence_source_mismatch", sourceRef);
 	}
 });
 

@@ -9,6 +9,7 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 
 import claimGate from "../../workflows/deep-research/helpers/claim-evidence-gate.mjs";
+import { nonLocalFieldsOfUrlRow } from "../../workflows/deep-research/helpers/local-quote-gate.mjs";
 
 const QUOTE = "line two states the fact";
 const NOTES = `line one\n${QUOTE}\nline three\nline four\n`;
@@ -193,6 +194,77 @@ test("a line suffix is a range of the byte check", async (t) => {
 		candidate,
 	);
 	assert.equal(beyond.reason, "local_quote_unreadable");
+});
+
+test("unsupported line forms cannot select a shorter file or override a range", async (t) => {
+	const cwd = await tempCwd(t, { "docs/notes.md lines 3.md": "other\n" });
+	for (const file of [
+		"local_repo: docs/notes.md lines 3.md lines 1-2",
+		"local_repo: docs/notes.md:3:14 lines 4-5",
+	]) {
+		const result = await audit(cwd, { file, quote: "line three" });
+		assert.equal(result.status, "partially_supported", file);
+		assert.equal(result.claim.localQuoteGate, undefined, file);
+	}
+	const fragment = await audit(
+		cwd,
+		{ file: "local_repo: docs/notes.md lines 2-4#L5", quote: "line three" },
+		{ sourceRefs: ["docs/notes.md"] },
+	);
+	assert.equal(fragment.reason, "evidence_source_mismatch");
+	for (const file of [
+		"docs/notes.md:3:14",
+		"local_repo: docs/notes.md lines 2-4",
+	]) {
+		const result = await audit(
+			cwd,
+			{ file, lineStart: 1, lineEnd: 4, quote: "line one" },
+			{ sourceRefs: ["docs/notes.md"] },
+		);
+		assert.equal(result.reason, "evidence_source_mismatch", file);
+	}
+});
+
+test("a short basename with an unsupported range is not a second file", async (t) => {
+	const cwd = await tempCwd(t, { "notes.md": "different\ncontent\n" });
+	for (const sourceRef of ["notes.md:2:14", "local_repo: notes.md lines 2-2"]) {
+		const result = await audit(cwd, typedRow("docs/notes.md", { sourceRef }), {
+			sourceRefs: ["docs/notes.md"],
+		});
+		assert.equal(result.status, "verified", sourceRef);
+		assert.deepEqual(
+			result.claim.localQuoteGate.map((row) => row.file),
+			["docs/notes.md"],
+		);
+	}
+});
+
+test("a single URL segment does not name its repository", () => {
+	for (const repo of ["main", "blob", "src", "example-repo"]) {
+		const fields = nonLocalFieldsOfUrlRow({ url: OWN_BLOB, repo });
+		assert.equal(fields.describesUrl("repo", repo), false, repo);
+	}
+	for (const repo of [
+		"example-owner/example-repo",
+		"Example-Owner/example-repo@main",
+	]) {
+		const fields = nonLocalFieldsOfUrlRow({ url: OWN_BLOB, repo });
+		assert.equal(fields.describesUrl("repo", repo), true, repo);
+	}
+});
+
+test("a line suffix can exceed the filename length limit", async (t) => {
+	const file = `docs/${"x".repeat(251)}.md`;
+	const cwd = await tempCwd(t, { [file]: NOTES });
+	const candidate = { sourceRefs: [file] };
+	const row = { file: `${file}:3`, quote: "line three" };
+	for (const evidence of [row, { ...row, line: 3 }]) {
+		const result = await audit(cwd, evidence, candidate);
+		assert.equal(result.status, "verified");
+		assert.equal(result.claim.localQuoteGate[0].file, file);
+	}
+	const outside = await audit(cwd, { ...row, quote: QUOTE }, candidate);
+	assert.equal(outside.reason, "local_quote_mismatch");
 });
 
 test("a dotted label beside a URL is not a file", async (t) => {
