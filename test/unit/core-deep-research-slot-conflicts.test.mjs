@@ -405,17 +405,111 @@ test("a Korean type about an amount per day or a number of days names no date", 
 });
 
 test("a value that is a date as a whole reports none by itself: two API versions do not contest a slot", () => {
-	for (const factType of ["version", "supported_version", "apiVersion", "버전"])
-		for (const dateOrYear of [undefined, "2026"])
+	for (const factType of [
+		"version",
+		"supported_version",
+		"apiVersion",
+		"api_version",
+		"apiversion",
+		"버전",
+		"releaseLabel",
+		"release_label",
+		"tag",
+		"API",
+	])
+		for (const [right, dateOrYear] of [
+			["2025-01", undefined],
+			["2025-01", "2026"],
+			["2025-01", "2024"],
+			["2024-10", "2024"],
+		])
 			assert.deepEqual(
 				detectSlotConflicts({
-					extractedFacts: ["2024-07", "2025-01"].map((value, index) =>
+					extractedFacts: ["2024-07", right].map((value, index) =>
 						fact(`q${index + 1}.fact-001`, { factType, value, dateOrYear }),
 					),
 				}).conflicts,
 				[],
-				`${factType} ${dateOrYear}`,
+				`${factType} ${right} ${dateOrYear}`,
 			);
+});
+
+test("only a type naming a date takes the month from a whole date when dateOrYear gives its year", () => {
+	const detect = (left, right, factType = "date") =>
+		detectSlotConflicts({
+			extractedFacts: [left, right].map((value, i) =>
+				fact(`q${i + 1}.fact-001`, { factType, value, dateOrYear: "2021" }),
+			),
+		}).conflicts.map((row) => row.values.map(({ normalized }) => normalized));
+	for (const type of [
+		"date",
+		"dates",
+		"publication_date",
+		"release_date",
+		"releaseDate",
+		"apiVersionDate",
+		"버전 발행일",
+	])
+		assert.deepEqual(
+			detect("March 2021", "April 2021", type),
+			[["2021-03", "2021-04"]],
+			type,
+		);
+	for (const type of ["release", "api_release_month", "버전 출시월"])
+		assert.deepEqual(detect("March 2021", "April 2021", type), [], type);
+	assert.deepEqual(detect("2021-03", "2021"), []);
+	assert.deepEqual(detect("Closed in March 2021", "Closed in April 2021"), []);
+});
+
+test("a new month contest includes only date types; existing conflicts keep their precision", () => {
+	const july = fact("a", {
+		factType: "releaseDate",
+		value: "July 2024",
+		dateOrYear: "2024",
+	});
+	const version = fact("b", {
+		factType: "apiVersion",
+		value: "2024-10",
+		dateOrYear: "2024-10",
+	});
+	const values = (...extractedFacts) =>
+		detectSlotConflicts({ extractedFacts }).conflicts[0].values.map(
+			({ normalized, factIds }) => [normalized, factIds],
+		);
+	assert.deepEqual(
+		values(
+			version,
+			july,
+			fact("c", { value: "August 2024", dateOrYear: "2024" }),
+		),
+		[
+			["2024-07", ["a"]],
+			["2024-08", ["c"]],
+		],
+	);
+	assert.deepEqual(
+		values({ ...july, value: "July 2023", dateOrYear: "2023" }, version),
+		[
+			["2023", ["a"]],
+			["2024-10", ["b"]],
+		],
+	);
+});
+
+test("mapping a local statement does not turn its type into a date for month comparisons", () => {
+	const detect = (factType) =>
+		detectSlotConflicts({
+			extractedFacts: [
+				fact("a", { value: "July 2024", dateOrYear: "2024" }),
+				fact("b", {
+					entity: "notes.md",
+					factType,
+					value: "RFC 9000: October 2024",
+				}),
+			],
+		}).conflicts;
+	assert.deepEqual(detect("claim"), []);
+	assert.equal(detect("publication_date").length, 1);
 });
 
 test("a date fact is compared by the date it states, not by its source's date", () => {
@@ -724,6 +818,57 @@ async function finalPacketFor({
 			"sanitize-claims.main": normalized,
 			"audit-claims.main": audit,
 		},
+	});
+}
+
+test("two API versions labeled with the same year leave a partial slot partial", async () => {
+	const packetSources = structuredClone(researchSources);
+	const facts = packetSources["research-questions.rq-001"].extractedFacts;
+	for (const [i, value] of ["2024-07", "2024-10"].entries())
+		Object.assign(facts[i], {
+			factType: "apiVersion",
+			value,
+			dateOrYear: "2024",
+		});
+	const result = await finalPacketFor({
+		packetSources,
+		normalizedStatus: "partial",
+		verifierStatus: "partially_supported",
+		claimText: "The client supports multiple API versions.",
+	});
+	assert.equal(result.packet.factSlotCoverage[0].status, "partial");
+	assert.deepEqual(result.packet.contestedSlots, []);
+});
+
+for (const [type, repeatDate] of [
+	["apiVersion", false],
+	["supported_version", false],
+	["버전", false],
+	["apiVersion", true],
+]) {
+	test(`a release year stays partial beside ${type} with a month (${repeatDate ? "two dates" : "one date"})`, async () => {
+		const packetSources = structuredClone(researchSources);
+		const facts = packetSources["research-questions.rq-001"].extractedFacts;
+		Object.assign(facts[0], {
+			factType: "releaseDate",
+			value: "July 2024",
+			dateOrYear: "2024",
+		});
+		Object.assign(facts[1], {
+			factType: type,
+			value: "2024-10",
+			dateOrYear: "2024-10",
+		});
+		if (repeatDate)
+			facts.splice(1, 0, { ...facts[0], factType: "publication_date" });
+		const result = await finalPacketFor({
+			packetSources,
+			normalizedStatus: "partial",
+			verifierStatus: "partially_supported",
+			claimText: "The client supports multiple API versions.",
+		});
+		assert.equal(result.packet.factSlotCoverage[0].status, "partial");
+		assert.deepEqual(result.packet.contestedSlots, []);
 	});
 }
 

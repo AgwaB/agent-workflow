@@ -185,7 +185,8 @@ const KOREAN_DATE =
 	/(?:날짜|일자|[연년]월일|(?:발행|발간|출간|출판|간행|출시|공개|배포|발표|공지|공시|공포|게시|게재|등록|작성|제정|개정|시행|발효|승인|허가|설립|창립|개최|개시|시작|착수|완공|완료|종료|마감|만료|폐지|중단|단종|수정|변경|갱신|업데이트|릴리스|릴리즈|예정|기준|계약|체결|출원|접수|제출|개봉|도입|적용)(?:일시?|[\s_-]일시?$))(?![가-힣]|[\s_-]*(?:평균|수(?![가-힣])))/u;
 
 /** Whether "date" or "dates" is a word of the type ("publication_date", "releaseDate"; not "update"), also in Korean. */
-function namesDate(factType) {
+function namesDate(fact) {
+	const factType = stringOf(fact.factType) ?? "";
 	const words = factType.replace(/([a-z])(?=[A-Z])|([A-Z])(?=[A-Z][a-z])/g, "$& ");
 	return /(?:^|[^a-z])dates?(?:[^a-z]|$)/i.test(words) || KOREAN_DATE.test(factType);
 }
@@ -195,9 +196,8 @@ function namesDate(factType) {
  * in dateOrYear ("May 2021" under the type "release"). A number type holds a number.
  */
 function reportsDate(fact) {
-	const factType = stringOf(fact.factType) ?? "";
-	if (namesDate(factType)) return true;
-	const whole = isNumericFactType(factType) ? null : parseStructuredDate(fact.value);
+	if (namesDate(fact)) return true;
+	const whole = isNumericFactType(fact.factType) ? null : parseStructuredDate(fact.value);
 	const noted = parseStructuredDate(fact.dateOrYear);
 	return whole !== null && noted !== null && !datesConflict(whole, noted);
 }
@@ -375,7 +375,8 @@ function mappedLocalDocumentFacts(facts) {
 				...fact,
 				slotId: target.slotId,
 				entity: target.entity,
-				factType: "date",
+				// Map the date alone, but don't turn an inferred date into an explicit date type.
+				factType: namesDate(fact) ? "date" : undefined,
 				dateOrYear: formatDate(date),
 				localDocument: stringOf(fact.entity),
 			});
@@ -397,6 +398,21 @@ function comparableDates(dated) {
 			(other) => other.year === date.year && (date.month === undefined || date.month === other.month),
 		),
 	);
+}
+
+function conflictingDateValues(facts) {
+	const dates = facts.map((fact) => fact.observation.date);
+	if (!dates.some((left, i) => dates.some((right, j) => j > i && datesConflict(left, right)))) return null;
+	const key = (fact) => formatDate(fact.observation.date);
+	return [...groupValues(facts, key, key, (fact) => fact.observation.dateText).values()];
+}
+
+function withWholeMonth(fact) {
+	const { date } = fact.observation;
+	if (date.month !== undefined) return fact;
+	const whole = parseStructuredDate(fact.value);
+	if (whole?.month === undefined || whole.year !== date.year) return fact;
+	return { ...fact, observation: { ...fact.observation, date: whole, dateText: fact.value } };
 }
 
 /**
@@ -424,16 +440,12 @@ export function detectSlotConflicts({ planSlots = [], extractedFacts = [] } = {}
 		const dated = group.facts.filter((fact) => fact.observation.date);
 		if (dated.length >= 2) {
 			comparedGroups += 1;
-			const values = groupValues(
-				comparableDates(dated),
-				(fact) => formatDate(fact.observation.date),
-				(fact) => formatDate(fact.observation.date),
-				(fact) => fact.observation.dateText,
-			);
-			const dates = [...values.values()].map((entry) => parseStructuredDate(entry.normalized));
-			if (dates.some((left, i) => dates.some((right, j) => j > i && datesConflict(left, right)))) {
-				conflicts.push({ slotId: group.slotId, entity: group.entity, aspect: "date", values: [...values.values()] });
-			}
+			const comparable = comparableDates(dated);
+			// Keep any existing contest intact. Only compare a more precise month between
+			// date-named facts: another whole date may actually be a version label.
+			const values = conflictingDateValues(comparable) ??
+				conflictingDateValues(comparable.filter(namesDate).map(withWholeMonth));
+			if (values) conflicts.push({ slotId: group.slotId, entity: group.entity, aspect: "date", values });
 		}
 		// Numbers are compared only between values written with the same unit words: "1 MB" and
 		// "1024 KB", or "2 weeks" and "14 days", are one value in different units (review 2026-11-09).
