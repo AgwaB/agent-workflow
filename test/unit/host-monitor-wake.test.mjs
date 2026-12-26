@@ -7,6 +7,7 @@ import { stateDir } from "../helpers/state-dir.mjs";
 // instead of calling workflow_wait. `--run` follows one run and exits once it has settled.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { on } from "node:events";
 import {
 	mkdir,
 	mkdtemp,
@@ -17,7 +18,13 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PassThrough } from "node:stream";
 import { after, before, test } from "node:test";
+import {
+	killLiveChild,
+	killTrackedProcess,
+	trackProcess,
+} from "../helpers/process-cleanup.mjs";
 
 const service = await import("../../dist/hosts/cli/service.js");
 const mcpTools = await import("../../dist/mcp/host-server/tools.js");
@@ -207,18 +214,21 @@ test("--session: only the runs this session launched; the monitor stamp says the
 	);
 });
 
-test("the plugin's monitor command: waits for runs, then prints this session's line (dev CLI, real shell)", async () => {
+test("the plugin's monitor command: waits for runs, then prints this session's line (dev CLI, real shell)", async (t) => {
 	const cwd = await project();
 	const monitor = plugins.claudeCompletionMonitor(
 		plugins.devCliLaunch(process.cwd()),
 	);
 	assert.equal(monitor.name, "run-completion");
-	const start = (env) =>
-		spawn("/bin/sh", ["-c", monitor.command], {
+	const start = (env) => {
+		const child = spawn("/bin/sh", ["-c", monitor.command], {
 			cwd,
 			env: { ...process.env, CLAUDE_PROJECT_DIR: cwd, ...env },
 			stdio: ["ignore", "pipe", "pipe"],
 		});
+		t.after(() => killLiveChild(child));
+		return child;
+	};
 	// No session id (older Claude Code): exits at once.
 	const none = start({ CLAUDE_CODE_SESSION_ID: "" });
 	assert.equal(await new Promise((done) => none.on("exit", done)), 0);
@@ -230,6 +240,7 @@ test("the plugin's monitor command: waits for runs, then prints this session's l
 	let out = "";
 	const line = await new Promise((done, fail) => {
 		const timer = setTimeout(() => fail(new Error(`no line: ${out}`)), 60_000);
+		t.after(() => clearTimeout(timer));
 		child.stdout.on("data", (chunk) => {
 			out += chunk;
 			if (out.includes("\n")) {
@@ -315,9 +326,26 @@ test("a launch's next step: end the turn when this Claude Code session's monitor
 	assert.match(await text("codex", { CLAUDE_CODE_SESSION_ID: SESSION }), WAIT);
 });
 
+function startSupervisor(t, cwd, runId) {
+	const { pid } = launch.spawnDetachedSupervisor(cwd, runId, {
+		...process.env,
+		AGENT_WORKFLOW_HOST_WAKE: "0",
+		// A hard file timeout kills the runner's group without running after hooks.
+		AGENT_WORKFLOW_CONTAIN_DETACHED_SUPERVISOR: "1",
+	});
+	trackProcess(pid);
+	let stopped = false;
+	const stop = async () => {
+		if (!stopped) stopped = await killTrackedProcess(pid);
+		assert.ok(stopped, "could not verify supervisor cleanup");
+	};
+	t.after(stop);
+	return { pid, stop };
+}
+
 // 2026-12-25: the wait's own next step said "there is no completion push to this chat" in a session that
 // the monitor or the Codex queue reports to, and asked for a wait nobody needs.
-test("a wait that ran out in a session that gets the result by itself: end the turn, else wait again", async () => {
+test("a wait that ran out in a session that gets the result by itself: end the turn, else wait again", async (t) => {
 	const cwd = await project();
 	const runId = "workflow_waited";
 	await writeRun(cwd, runId, "running");
@@ -370,10 +398,7 @@ test("a wait that ran out in a session that gets the result by itself: end the t
 		"x-codex-turn-metadata": { thread_id: SESSION, turn_trigger: trigger },
 	});
 	const codex = (trigger, env) => wait("codex", env, thread(trigger));
-	const { pid } = launch.spawnDetachedSupervisor(cwd, runId, {
-		...process.env,
-		AGENT_WORKFLOW_HOST_WAKE: "0",
-	});
+	const supervisor = startSupervisor(t, cwd, runId);
 	try {
 		// Not linked to the session.
 		assert.match(await codex("user"), AGAIN);
@@ -392,7 +417,7 @@ test("a wait that ran out in a session that gets the result by itself: end the t
 		);
 		assert.match(await wait("generic"), AGAIN);
 	} finally {
-		process.kill(pid, "SIGKILL");
+		await supervisor.stop();
 	}
 	// Nothing drives the run any more: it would not finish without a wait. The fresh heartbeat of another
 	// live process is no proof: a wait that has ended in another host leaves one.
@@ -423,47 +448,73 @@ test("an ended supervisor does not drive the run, also when its process id is in
 		join(store.workflowRunDir(cwd, runId), "compiled.json"),
 		"{}",
 	);
-	const alive = new Set();
-	t.after(() => {
-		for (const pid of alive) process.kill(pid, "SIGKILL");
-	});
-	const spawnSupervisor = () => {
-		const { pid } = launch.spawnDetachedSupervisor(cwd, runId, {
-			...process.env,
-			AGENT_WORKFLOW_HOST_WAKE: "0",
-		});
-		alive.add(pid);
-		return pid;
-	};
-	const end = async (pid) => {
-		process.kill(pid, "SIGKILL");
+	const end = async ({ pid, stop }) => {
+		await stop();
 		const deadline = Date.now() + 10_000;
 		while (store.isProcessAlive(pid)) {
 			assert.ok(Date.now() < deadline, "the supervisor ended");
 			await new Promise((done) => setTimeout(done, 20));
 		}
-		alive.delete(pid);
 	};
-	const first = spawnSupervisor();
-	const second = spawnSupervisor();
+	const first = startSupervisor(t, cwd, runId);
+	const second = startSupervisor(t, cwd, runId);
 	// The end of an earlier supervisor says nothing about the one started after it.
 	await end(first);
-	assert.equal(launch.detachedSupervisorPid(cwd, runId), second);
+	assert.equal(launch.detachedSupervisorPid(cwd, runId), second.pid);
 	assert.equal(runs.runDriver(cwd, runId), "supervisor");
 	await end(second);
 	const kill = process.kill.bind(process);
 	const reused = t.mock.method(process, "kill", (pid, signal) =>
-		pid === second && signal === 0 ? true : kill(pid, signal),
+		pid === second.pid && signal === 0 ? true : kill(pid, signal),
 	);
-	assert.equal(store.isProcessAlive(second), true);
+	assert.equal(store.isProcessAlive(second.pid), true);
 	assert.equal(runs.runDriver(cwd, runId), undefined);
 	assert.equal(launch.detachedSupervisorPid(cwd, runId), undefined);
 	reused.mock.restore();
 });
 
+async function readMonitorPid(stdout) {
+	let line = "";
+	for await (const [chunk] of on(stdout, "data", { close: ["end", "close"] })) {
+		line += chunk;
+		const end = line.indexOf("\n");
+		if (end < 0) continue;
+		const text = line.slice(0, end);
+		if (/^[1-9]\d*$/.test(text) && Number.isSafeInteger(Number(text)))
+			return Number(text);
+		break;
+	}
+	throw new Error("invalid or incomplete monitor pid");
+}
+
+test("the monitor pid can span two chunks", async () => {
+	const stdout = new PassThrough();
+	const pid = readMonitorPid(stdout);
+	stdout.write("4567");
+	stdout.end("8\n");
+	assert.equal(await pid, 45678);
+});
+
+test("the monitor pid must be a complete line with a positive safe integer", async () => {
+	for (const line of [
+		"4567",
+		"\n",
+		"0\n",
+		"-1\n",
+		"1.2\n",
+		"1e3\n",
+		"9007199254740992\n",
+	]) {
+		const stdout = new PassThrough();
+		const pid = readMonitorPid(stdout);
+		stdout.end(line);
+		await assert.rejects(pid, /monitor pid/);
+	}
+});
+
 // 2026-11-05 (live: a Claude Code session killed with SIGKILL left its monitor running under launchd):
 // the monitor stops when the process that started it is gone, in the shell wait and in the CLI.
-test("the plugin's monitor command exits when the Claude Code process that started it is killed", async () => {
+test("the plugin's monitor command exits when the Claude Code process that started it is killed", async (t) => {
 	const monitor = plugins.claudeCompletionMonitor(
 		plugins.devCliLaunch(process.cwd()),
 	);
@@ -502,11 +553,15 @@ test("the plugin's monitor command exits when the Claude Code process that start
 				stdio: ["ignore", "pipe", "ignore"],
 			},
 		);
-		const child = Number(
-			await new Promise((done) =>
-				parent.stdout.once("data", (chunk) => done(String(chunk).trim())),
-			),
-		);
+		t.after(() => killLiveChild(parent));
+		const child = await readMonitorPid(parent.stdout);
+		trackProcess(child);
+		t.after(async () => {
+			assert.ok(
+				await killTrackedProcess(child),
+				"could not verify monitor cleanup",
+			);
+		});
 		await new Promise((done) => setTimeout(done, 1_500));
 		assert.equal(alive(child), true, "monitor running while its parent lives");
 		parent.kill("SIGKILL");

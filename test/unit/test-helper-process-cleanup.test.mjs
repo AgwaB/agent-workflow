@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { test } from "node:test";
 
+import { setProcessIdentityInspectorForTests } from "../../dist/runtime/process-identity.js";
 import {
 	killLiveChild,
 	killTrackedProcess,
@@ -56,6 +57,41 @@ test("a tracked process that exited is never signalled (its pid may be another p
 	await killTrackedProcess(child.pid, { group: true });
 	killLiveChild(child, { group: true });
 	assert.deepEqual(signals, []);
+});
+
+test("killTrackedProcess retries unknown against the original identity only", async (t) => {
+	const signals = [];
+	t.mock.method(process, "kill", (pid, signal) => {
+		if (signal !== 0) signals.push([pid, signal]);
+		return true;
+	});
+	const original = { pid: 45678, processGroupId: 45678, birthIdentity: "a" };
+	const unknown = { state: "unknown", reason: "helper timeout" };
+	const alive = { state: "alive", identity: original };
+	const reused = {
+		state: "alive",
+		identity: { ...original, birthIdentity: "b" },
+	};
+	const replies = [alive, unknown, alive];
+	setProcessIdentityInspectorForTests(async () => replies.shift() ?? reused);
+	t.after(() => setProcessIdentityInspectorForTests(undefined));
+	trackProcess(original.pid);
+	assert.equal(await killTrackedProcess(original.pid), true);
+	assert.deepEqual(signals, [[original.pid, "SIGKILL"]]);
+	assert.equal(replies.length, 0);
+
+	replies.push(alive, unknown, unknown, unknown, reused);
+	trackProcess(original.pid);
+	assert.equal(await killTrackedProcess(original.pid), false);
+	assert.equal(replies.length, 1, "verification is bounded");
+	await killTrackedProcess(original.pid);
+	await killTrackedProcess(original.pid);
+	assert.equal(replies.length, 0);
+	assert.equal(
+		signals.length,
+		1,
+		"a later cleanup must not adopt the new owner",
+	);
 });
 
 test("killLiveChild signals a child Node has not seen exit, and nothing else", async (t) => {

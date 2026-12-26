@@ -26,6 +26,7 @@ import {
 	PI_EXECUTOR_ID,
 	PI_EXECUTOR_VERSION,
 } from "../../../../dist/executors/pi/index.js";
+import { PI_PARENT_WATCH_FD } from "../../../../dist/executors/pi/run-extension.js";
 import { EXECUTOR_CONTRACT_VERSION } from "../../../../dist/sdk/index.js";
 import { killIfCommandMatches } from "../../../helpers/process-cleanup.mjs";
 
@@ -186,6 +187,25 @@ export async function stagePiCli(scenario, dir) {
 			},
 		],
 	});
+	if (scenario === "slow") {
+		// The real Pi extension watches the worker's pipe. The detached stub never loads
+		// that extension, and hangs forever if the test dies before stage disposal.
+		const script = `${cli.path}.mjs`;
+		const guard = `import { Socket } from "node:net";
+import { existsSync } from "node:fs";
+if (process.argv.includes("--mode")) {
+	const watch = new Socket({ fd: ${PI_PARENT_WATCH_FD}, readable: true });
+	watch.on("error", () => {}).on("close", () => process.exit(1));
+	watch.resume().unref();
+	// The test can also time out or die before it kills the detached worker.
+	setInterval(() => {
+		if (!existsSync(process.argv[1])) process.exit(1);
+		try { process.kill(${process.pid}, 0); } catch { process.exit(1); }
+	}, 250).unref();
+}
+`;
+		await writeFile(script, guard + (await readFile(script, "utf8")));
+	}
 	return { path: cli.path, invocations: () => cli.invocations() };
 }
 
