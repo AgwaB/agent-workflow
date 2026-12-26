@@ -24,26 +24,29 @@ export function trackProcess(pid) {
 
 /**
  * SIGKILL `pid` (with `group`, its whole process group) if it is still the process recorded by
- * `trackProcess`. An untracked pid is identified now (the old behaviour: best effort). A process
- * that exited, or a pid now used by another process, is left alone. Never throws.
+ * `trackProcess`. Return true only if the original process is gone or was signalled. An
+ * inconclusive check keeps the original identity for a later cleanup; never adopt a new owner.
  */
 export async function killTrackedProcess(pid, { group = false } = {}) {
-	if (!Number.isInteger(pid) || pid <= 0) return;
-	const identity = await (tracked.get(pid) ??
-		captureProcessIdentity(pid).catch(() => undefined));
-	tracked.delete(pid);
-	if (identity === undefined) return;
-	if ((await verifyProcessIdentity(identity)) !== "alive") return;
-	try {
-		// The recorded process is alive in that group, so the group id is still its own.
-		process.kill(group ? -identity.processGroupId : identity.pid, "SIGKILL");
-	} catch {
+	const recorded = tracked.get(pid);
+	const identity = await recorded;
+	if (!identity) return false;
+	let state = await verifyProcessIdentity(identity);
+	for (let retry = 1; state === "unknown" && retry <= 2; retry++) {
+		await new Promise((done) => setTimeout(done, retry * 100));
+		state = await verifyProcessIdentity(identity);
+	}
+	if (state === "unknown" || tracked.get(pid) !== recorded) return false;
+	if (state === "alive") {
 		try {
-			process.kill(identity.pid, "SIGKILL");
-		} catch {
-			// Exited meanwhile.
+			process.kill(group ? -identity.processGroupId : identity.pid, "SIGKILL");
+		} catch (error) {
+			if (group) return killTrackedProcess(pid);
+			if (error.code !== "ESRCH") return false;
 		}
 	}
+	tracked.delete(pid);
+	return true;
 }
 
 /** SIGKILL a child of this process (its group with `group`) only if Node has not seen it exit. */

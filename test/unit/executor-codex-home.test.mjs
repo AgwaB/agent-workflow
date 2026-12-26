@@ -415,6 +415,9 @@ test("a left home that cannot be deleted is tried once, reported, and does not k
 		await attempt("stuck-2", done),
 	];
 	const others = [await attempt("a", done), await attempt("b", done)];
+	const login = join(stuck[0], "auth.json");
+	await unlink(login);
+	await writeFile(login, "rotated");
 	const { rmSync } = fs;
 	const retries = [];
 	const mock = t.mock.method(fs, "rmSync", (path, options) => {
@@ -425,7 +428,14 @@ test("a left home that cannot be deleted is tried once, reported, and does not k
 	});
 	syncBuiltinESMExports();
 	try {
-		const { notRemoved } = removeLeftCodexWorkerHomes(paths, later());
+		const { notRemoved, replacedAuthKept } = removeLeftCodexWorkerHomes(
+			paths,
+			later(),
+		);
+		assert.equal(replacedAuthKept.length, 1, "report the move even on EPERM");
+		const [kept] = readdirSync(paths.keepDir);
+		assert.deepEqual(replacedAuthKept, [join(paths.keepDir, kept)]);
+		assert.equal(readFileSync(replacedAuthKept[0], "utf8"), "rotated");
 		assert.deepEqual(
 			notRemoved.sort((a, b) => a.attempt.localeCompare(b.attempt)),
 			["stuck-1", "stuck-2"]

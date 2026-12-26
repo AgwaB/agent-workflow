@@ -10742,7 +10742,7 @@ async function projectWorkflowEditor(page, project, workflow, graph, current) {
 						}
 						const next = { executor };
 						if (resolved.model?.value) next.model = resolved.model.value;
-						if (resolved.effort?.requested)
+						if (!keepsEffort(selected.id) && resolved.effort?.requested)
 							next.effort = resolved.effort.requested;
 						setBinding(selected.id, next);
 					}

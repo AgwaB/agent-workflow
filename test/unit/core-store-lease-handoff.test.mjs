@@ -1,6 +1,6 @@
 // test-tier: integration
 import assert from "node:assert/strict";
-import {
+import fsp, {
 	mkdir,
 	mkdtemp,
 	readFile,
@@ -9,12 +9,15 @@ import {
 	unlink,
 	writeFile,
 } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import {
 	acquireWorkflowTopologyLease,
 	setRunLeaseTestHooksForTests,
+	withRunLease,
+	workflowRunDir,
 	workflowsRoot,
 	writeJsonAtomic,
 } from "../../dist/core/store.js";
@@ -258,6 +261,74 @@ test("held lock, owner mismatch, and invalid abandonment never authorize protect
 		});
 	}
 });
+
+for (const recovery of ["next pass", "background after a partial write"]) {
+	test(`a failed pass can hand off after both release and marker IO fail: ${recovery}`, async () => {
+		const cwd = await mkdtemp(join(tmpdir(), "piwf-release-io-"));
+		const runId = "workflow_release_io";
+		const lock = join(workflowRunDir(cwd, runId), "supervisor.lock");
+		const real = { readFile, writeFile };
+		let failing = false;
+		let attempts = 0;
+		let markerFailures = 0;
+		const shortage = Object.assign(new Error("shortage"), { code: "EMFILE" });
+		fsp.readFile = async (path, ...args) => {
+			if (failing && path === lock) {
+				attempts++;
+				throw shortage;
+			}
+			return real.readFile(path, ...args);
+		};
+		fsp.writeFile = async (path, ...args) => {
+			if (failing && String(path).startsWith(`${lock}.abandoned-`)) {
+				markerFailures++;
+				if (recovery !== "next pass") await real.writeFile(path, "");
+				throw shortage;
+			}
+			return real.writeFile(path, ...args);
+		};
+		syncBuiltinESMExports();
+		try {
+			await assert.rejects(
+				withRunLease(cwd, runId, async () => {
+					failing = true;
+					throw new Error("pass failure");
+				}),
+				/pass failure/,
+			);
+			failing = false;
+			assert.equal(attempts, 3);
+			assert.equal(markerFailures, 1);
+			const [owner] = (await readFile(lock, "utf8")).split("\n");
+			const marker = `${lock}.abandoned-${owner}`;
+			if (recovery !== "next pass") {
+				// No more ticks in this process: another process needs the durable marker.
+				const deadline = Date.now() + 3000;
+				while (Date.now() < deadline) {
+					if ((await readFile(marker, "utf8").catch(() => "")) === `${owner}\n`)
+						break;
+					await sleep(20);
+				}
+				assert.equal(await readFile(marker, "utf8"), `${owner}\n`);
+			}
+			assert.equal(
+				await withRunLease(cwd, runId, async () => {
+					assert.equal(
+						await withRunLease(cwd, runId, async () => true),
+						undefined,
+					);
+					return "replacement";
+				}),
+				"replacement",
+			);
+			await assert.rejects(readFile(marker), { code: "ENOENT" });
+		} finally {
+			Object.assign(fsp, real);
+			syncBuiltinESMExports();
+			await rm(cwd, { recursive: true, force: true });
+		}
+	});
+}
 
 test("release and abandonment IO failures remain visible and do not authorize reclaim", async () => {
 	const cwd = await mkdtemp(join(tmpdir(), "piwf-abandon-failure-"));

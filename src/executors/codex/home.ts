@@ -37,7 +37,7 @@ import {
 	symlinkSync,
 	writeFileSync,
 } from "node:fs";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { type AttemptRecord, processAlive } from "./state.js";
 
 export type CodexCredentialsStore =
@@ -129,8 +129,8 @@ export interface CodexWorkerHome {
 /**
  * Prepare the worker's home under `dir`. Falls back to the user's home (with the reason) when the
  * decision says so or when the links cannot be created (for example no symlink privilege). With `stateDir`,
- * `dir` must be a plain directory chain below it: the old home is removed recursively, and through a symlinked
- * directory that would delete files elsewhere (round-5 review, 2026-11-09).
+ * `dir` must be a plain directory chain below it. A pre-existing home may hold a login: never clear it to
+ * make room for a launch, even on the failure path.
  */
 export function prepareCodexWorkerHome(options: {
 	readonly userHome: string;
@@ -148,8 +148,6 @@ export function prepareCodexWorkerHome(options: {
 			linked: [],
 		};
 	const path = join(options.dir, CODEX_WORKER_HOME_DIRNAME);
-	// Checked before anything is removed — including the cleanup below, which would otherwise delete through the
-	// symlink it just refused.
 	if (options.stateDir !== undefined)
 		try {
 			assertPlainDirectoryChain(options.stateDir, options.dir);
@@ -163,8 +161,9 @@ export function prepareCodexWorkerHome(options: {
 		}
 	const linked: string[] = [];
 	try {
-		rmSync(path, { recursive: true, force: true });
-		mkdirSync(path, { recursive: true, mode: 0o700 });
+		if (options.stateDir === undefined)
+			mkdirSync(options.dir, { recursive: true, mode: 0o700 });
+		mkdirSync(path, { mode: 0o700 });
 		for (const name of ["auth.json", "config.toml", "rules"]) {
 			const target = join(options.userHome, name);
 			let stat: ReturnType<typeof statSync>;
@@ -179,7 +178,6 @@ export function prepareCodexWorkerHome(options: {
 		}
 		linkAuthLock(path, options.userHome, linked);
 	} catch (error) {
-		rmSync(path, { recursive: true, force: true });
 		return {
 			path: options.userHome,
 			relocated: false,
@@ -235,6 +233,7 @@ export function keepReplacedAuth(
 	);
 	try {
 		renameSync(privateAuth, target);
+		reportKeptAuth(paths, target);
 		chmodSync(target, 0o600);
 	} catch (error) {
 		if ((error as NodeJS.ErrnoException).code !== "EXDEV") throw error;
@@ -242,6 +241,7 @@ export function keepReplacedAuth(
 			mode: 0o600,
 			flag: "wx",
 		});
+		reportKeptAuth(paths, target);
 	}
 	return target;
 }
@@ -250,6 +250,15 @@ export function keepReplacedAuth(
 export interface CodexHomePaths {
 	readonly stateDir: string;
 	readonly keepDir: string;
+	readonly onReplacedAuthKept?: (path: string) => void;
+}
+
+function reportKeptAuth(paths: CodexHomePaths, target: string): void {
+	try {
+		paths.onReplacedAuthKept?.(target);
+	} catch {
+		// A reporting failure must not prevent chmod or trigger the copy fallback.
+	}
 }
 
 /** Every directory from below `anchor` down to `path` must be a plain directory, not a symlink. */
@@ -269,6 +278,51 @@ function assertPlainDirectoryChain(anchor: string, path: string): void {
 	}
 }
 
+/** Shared by worker cleanup and retention, including directories with no home. */
+export function checkCodexHomeBeforeRemoval(
+	homePath: string,
+	paths: CodexHomePaths,
+): string | undefined {
+	const inspect = () => {
+		try {
+			assertPlainDirectoryChain(paths.stateDir, homePath);
+			return lstatSync(join(homePath, "auth.json"), { throwIfNoEntry: false });
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+			return undefined;
+		}
+	};
+	const before = inspect();
+	let kept: string | undefined;
+	if (before && !before.isSymbolicLink()) {
+		if (!before.isFile() || before.nlink !== 1)
+			throw new Error("not a private regular auth.json");
+		if (dirname(resolve(paths.keepDir)) !== resolve(paths.stateDir))
+			throw new Error(
+				"login directory must be directly below the state directory",
+			);
+		if (lstatSync(paths.keepDir, { throwIfNoEntry: false }))
+			assertPlainDirectoryChain(paths.stateDir, paths.keepDir);
+		kept = keepReplacedAuth(homePath, paths);
+	}
+	// A cross-device copy leaves the original in place. Refuse a new or changed
+	// file, even if the home or login was absent on the first inspection.
+	const last = inspect();
+	if (
+		last &&
+		!last.isSymbolicLink() &&
+		(!kept ||
+			!before ||
+			last.dev !== before.dev ||
+			last.ino !== before.ino ||
+			last.ctimeMs !== before.ctimeMs ||
+			last.mtimeMs !== before.mtimeMs ||
+			last.size !== before.size)
+	)
+		throw new Error("auth.json changed before removal");
+	return kept;
+}
+
 export function removeCodexWorkerHome(
 	home: CodexWorkerHome,
 	paths: CodexHomePaths,
@@ -277,7 +331,7 @@ export function removeCodexWorkerHome(
 	if (!home.relocated) return undefined;
 	let kept: string | undefined;
 	try {
-		kept = keepReplacedAuth(home.path, paths);
+		kept = checkCodexHomeBeforeRemoval(home.path, paths);
 	} catch {
 		return undefined;
 	}
@@ -314,21 +368,25 @@ export function removeLeftCodexWorkerHomes(
 	const attemptsDir = join(paths.stateDir, "attempts");
 	let names: string[];
 	try {
+		if (!lstatSync(attemptsDir).isDirectory()) return result;
 		names = readdirSync(attemptsDir);
 	} catch {
 		return result;
 	}
 	for (const name of names) {
 		if (!name.endsWith(".log")) continue;
-		const path = join(attemptsDir, name, CODEX_WORKER_HOME_DIRNAME);
-		if (!existsSync(path)) continue;
+		const logDir = join(attemptsDir, name);
+		const path = join(logDir, CODEX_WORKER_HOME_DIRNAME);
 		let record: Partial<AttemptRecord> | null;
 		try {
+			if (!hasWorkerHome(logDir)) continue;
+			const recordPath = join(
+				attemptsDir,
+				`${name.slice(0, -".log".length)}.json`,
+			);
+			if (!lstatSync(recordPath).isFile()) continue;
 			record = JSON.parse(
-				readFileSync(
-					join(attemptsDir, `${name.slice(0, -".log".length)}.json`),
-					"utf8",
-				),
+				readFileSync(recordPath, "utf8"),
 			) as Partial<AttemptRecord> | null;
 		} catch {
 			continue; // no readable record: nothing proves that the attempt finished
@@ -337,18 +395,38 @@ export function removeLeftCodexWorkerHomes(
 		let reason = "refused"; // not a plain directory, or its login could not be kept
 		try {
 			// No retries: they block the launch (Node 22 waits 1.2 s per home on EPERM), and the next launch tries again.
-			const kept = removeCodexWorkerHome(
+			removeCodexWorkerHome(
 				{ path, relocated: true, linked: [] },
-				paths,
+				{
+					...paths,
+					onReplacedAuthKept: (kept) => result.replacedAuthKept.push(kept),
+				},
 				0,
 			);
-			if (kept !== undefined) result.replacedAuthKept.push(kept);
 		} catch (error) {
 			reason = (error as NodeJS.ErrnoException).code ?? "unknown";
 		}
-		if (existsSync(path)) result.notRemoved.push({ attempt: name, reason });
+		if (hasWorkerHome(logDir))
+			result.notRemoved.push({ attempt: name, reason });
 	}
 	return result;
+}
+
+/** Include a linked log directory for refusal/reporting, without looking through it. */
+function hasWorkerHome(logDir: string): boolean {
+	try {
+		const log = lstatSync(logDir, { throwIfNoEntry: false });
+		if (!log) return false;
+		if (log.isSymbolicLink()) return true;
+		return (
+			log.isDirectory() &&
+			lstatSync(join(logDir, CODEX_WORKER_HOME_DIRNAME), {
+				throwIfNoEntry: false,
+			}) !== undefined
+		);
+	} catch {
+		return true; // cannot verify absence
+	}
 }
 
 /** A well-formed Codex record of an ended attempt whose recorded process (if one started) is gone. */

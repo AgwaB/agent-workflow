@@ -655,6 +655,18 @@ test("notes name claims and slots by number in the report and by id in the audit
 	);
 });
 
+test("a range lists each note when earlier mentions put the numbers out of order", async () => {
+	const note = "claim-003 came first, then claim-001~003 and claim-002–004.";
+	const result = await report("en", undefined, { caveatNotes: [{ note }] });
+	assert.deepEqual(fold(result.reportMarkdown, "Caveat ("), [
+		"- [1] came first, then [2], [3], [1] and [3], [1], [4].",
+		...["claim-003", "claim-001", "claim-002", "claim-004"].map(
+			(id, i) => `  - [${i + 1}] ${claimText(id)}`,
+		),
+	]);
+	assert.ok(result.auditMarkdown.replaceAll("\\", "").includes(note));
+});
+
 test("the text of leads, unsupported and contested claims is not rewritten", async () => {
 	// Review of 2026-12-24: the id clean-up matched patterns, so a patent's "claim-101" became "a claim not in this report".
 	const texts = [

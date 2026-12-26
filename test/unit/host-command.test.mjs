@@ -1,7 +1,7 @@
 // test-tier: integration
 // Phase 4: the hook is a deterministic command boundary, not a model or shell interpreter.
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import childProcess, { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
 import fs, {
@@ -22,6 +22,7 @@ import {
 	listRunRecords,
 	readRunRecord,
 	setRunLeaseTestHooksForTests,
+	workflowRunDir,
 	writeRunRecord,
 } from "../../dist/core/store.js";
 import { projectId } from "../../dist/core/state-location.js";
@@ -37,10 +38,17 @@ import {
 	hostSessionMonitorAlive,
 	runHostSessions,
 } from "../../dist/hosts/notify-check.js";
-import { detachedSupervisorPid } from "../../dist/hosts/launch.js";
+import {
+	detachedSupervisorPid,
+	spawnDetachedSupervisor,
+} from "../../dist/hosts/launch.js";
 import { dashboardProject } from "../helpers/dashboard-project.mjs";
 import { heldSupport } from "../helpers/held-support.mjs";
-import { killTrackedProcess } from "../helpers/process-cleanup.mjs";
+import {
+	killLiveChild,
+	killTrackedProcess,
+	trackProcess,
+} from "../helpers/process-cleanup.mjs";
 import { drainWorkflowFixture } from "../helpers/workflow-fixture-lifecycle.mjs";
 import {
 	workflowFixtureDescriptor,
@@ -175,6 +183,74 @@ test("parser: actions, one quote pair, multiline tasks, no options, missing argu
 		assert.equal(parseHostCommand(text).action, "usage", text);
 });
 
+async function drainSupervisors(cwd, runs, drain) {
+	// The first drain can fail. Record every live supervisor before starting any drain.
+	const supervisors = new Map();
+	for (const { runId } of runs) {
+		const pid = detachedSupervisorPid(cwd, runId);
+		if (!pid) continue;
+		trackProcess(pid);
+		supervisors.set(runId, pid);
+	}
+	const exited = () =>
+		runs.every(({ runId }) => !detachedSupervisorPid(cwd, runId));
+	try {
+		for (const { runId } of runs) await drain(cwd, runId);
+		await waitUntil(exited, "detached supervisors to exit");
+	} catch (error) {
+		const unstopped = [];
+		for (const [runId, pid] of supervisors) {
+			if (detachedSupervisorPid(cwd, runId) !== pid) continue;
+			const stopped = await killTrackedProcess(pid);
+			if (!stopped && detachedSupervisorPid(cwd, runId) === pid)
+				unstopped.push(runId);
+		}
+		if (unstopped.length)
+			throw new Error(
+				`Could not verify supervisor cleanup: ${unstopped.join(", ")}`,
+				{ cause: error },
+			);
+		await waitUntil(exited, "detached supervisors killed after failed drain");
+		throw error;
+	}
+}
+
+test("a failed drain stops the live supervisor and preserves the drain error", async (t) => {
+	const cwd = await mkdtemp(join(tmpdir(), "aw-host-drain-"));
+	t.after(() => rm(cwd, { recursive: true, force: true }));
+	const runId = "workflow_drain";
+	await mkdir(workflowRunDir(cwd, runId), { recursive: true });
+	// Use the real supervisor registry, but keep the child alive independently of the drain.
+	const start = spawn;
+	let child;
+	const mock = t.mock.method(childProcess, "spawn", (exe, args, options) => {
+		assert.equal(args[1], "supervise");
+		child = start(exe, ["-e", "setTimeout(() => {}, 5000)"], options);
+		return child;
+	});
+	t.after(() => killLiveChild(child));
+	syncBuiltinESMExports();
+	try {
+		spawnDetachedSupervisor(cwd, runId, {
+			...process.env,
+			AGENT_WORKFLOW_CONTAIN_DETACHED_SUPERVISOR: "1",
+		});
+	} finally {
+		mock.mock.restore();
+		syncBuiltinESMExports();
+	}
+	const failure = new Error("forced drain failure");
+	await assert.rejects(
+		drainSupervisors(cwd, [{ runId }], async () => {
+			assert.equal(detachedSupervisorPid(cwd, runId), child.pid);
+			throw failure;
+		}),
+		(error) => error === failure,
+	);
+	assert.equal(child.signalCode, "SIGKILL");
+	assert.equal(detachedSupervisorPid(cwd, runId), undefined);
+});
+
 async function project(t, config = {}) {
 	const fixture = await dashboardProject(t, "aw-host-command-");
 	const { cwd } = fixture;
@@ -228,21 +304,9 @@ async function project(t, config = {}) {
 		),
 	);
 	// Hooks launch their own detached supervisors. Drain all of them before removing the project.
-	fixture.dispose(async () => {
-		const runs = await listRunRecords(cwd);
-		const exited = () =>
-			runs.every(({ runId }) => !detachedSupervisorPid(cwd, runId));
-		try {
-			for (const { runId } of runs) await drainWorkflowFixture(cwd, runId);
-			await waitUntil(exited, "detached supervisors to exit");
-		} catch (error) {
-			// A failed drain must not strand a child in a deleted project.
-			for (const { runId } of runs)
-				await killTrackedProcess(detachedSupervisorPid(cwd, runId));
-			await waitUntil(exited, "detached supervisors killed after failed drain");
-			throw error;
-		}
-	});
+	fixture.dispose(async () =>
+		drainSupervisors(cwd, await listRunRecords(cwd), drainWorkflowFixture),
+	);
 	await profileAction(
 		{ cwd, env },
 		{

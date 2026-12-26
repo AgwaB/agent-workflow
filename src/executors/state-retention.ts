@@ -89,6 +89,8 @@ export function attemptTombstoneReason(tombstone: AttemptTombstone): string {
 export interface AttemptRecordClass {
 	/** The attempt can never progress again (finished, revoked, or its process is gone). */
 	terminal: boolean;
+	/** The result is final but its writer has not exited. */
+	inUse?: boolean;
 	/** Record time (ms); the file mtime is used when absent, and the later of both counts. */
 	updatedAtMs?: number;
 	/** More per-attempt paths to remove with the record; only paths inside the state dir count. */
@@ -109,7 +111,10 @@ export interface AdapterStatePruneOptions {
 	 * Classify a parsed record whose file is `<attempts>/<base>.json`; `undefined` = unrecognized
 	 * (kept).
 	 */
-	classify: (record: unknown, base: string) => AttemptRecordClass | undefined;
+	classify: {
+		(record: unknown, base: string): AttemptRecordClass | undefined;
+		readonly codexHomes?: boolean;
+	};
 	/**
 	 * WP19 round 8: the exact hex length of this adapter's attemptKey digest (Claude 40, Codex 32,
 	 * Pi 64). Orphans are recognized only with exactly this length, so other hex-named content
@@ -120,6 +125,8 @@ export interface AdapterStatePruneOptions {
 	nowMs?: number;
 	/** Report what would be removed without removing it. */
 	dryRun?: boolean;
+	/** Background pruning has no summary reader; report each completed save. */
+	onReplacedAuthKept?: (path: string) => void;
 }
 
 export interface AdapterStatePruneSummary {
@@ -138,6 +145,8 @@ export interface AdapterStatePruneSummary {
 	tombstones: number;
 	/** Every removed (or removable) path, records and companions and stale orphans. */
 	removedPaths: string[];
+	/** Private Codex logins saved before removal. */
+	replacedAuthKept?: string[];
 	errors: string[];
 }
 
@@ -221,6 +230,18 @@ export async function pruneAdapterAttemptState(
 			summary.errors.push(`${stateDir}: ${String(error)}`);
 		return summary;
 	}
+	const codex =
+		options.classify.codexHomes && !dryRun
+			? await import("./codex/home.js")
+			: undefined;
+	const homePaths = {
+		stateDir,
+		keepDir: join(stateDir, "replaced-auth"),
+		onReplacedAuthKept(kept: string) {
+			(summary.replacedAuthKept ??= []).push(kept);
+			options.onReplacedAuthKept?.(kept);
+		},
+	};
 	const attemptsInfo = await lstat(attemptsDir).catch(() => undefined);
 	if (!attemptsInfo) return summary;
 	if (attemptsInfo.isSymbolicLink() || !attemptsInfo.isDirectory()) {
@@ -256,19 +277,32 @@ export async function pruneAdapterAttemptState(
 			return `parent resolves outside the state dir (${parentReal})`;
 		return true;
 	};
-	const remove = async (path: string) => {
-		if ((await mtimeMs(path)) === undefined) return;
-		const contained = await physicallyInside(path);
-		if (contained !== true) {
-			summary.errors.push(`${path}: refused, ${contained}`);
-			return;
-		}
-		summary.removedPaths.push(path);
-		if (dryRun) return;
+	const remove = async (path: string): Promise<boolean> => {
 		try {
-			await rm(path, { recursive: true, force: true });
+			const info = await lstat(path).catch((error: NodeJS.ErrnoException) => {
+				if (error.code !== "ENOENT") throw error;
+				return undefined;
+			});
+			if (!info) return true;
+			const contained = await physicallyInside(path);
+			if (contained !== true) {
+				summary.errors.push(`${path}: refused, ${contained}`);
+				return false;
+			}
+			if (!dryRun) {
+				// Any eligible name can be a directory, including events and temp files.
+				if (codex && info.isDirectory())
+					codex.checkCodexHomeBeforeRemoval(
+						join(path, codex.CODEX_WORKER_HOME_DIRNAME),
+						homePaths,
+					);
+				await rm(path, { recursive: info.isDirectory(), force: true });
+			}
+			summary.removedPaths.push(path);
+			return true;
 		} catch (error) {
 			summary.errors.push(`${path}: ${String(error)}`);
+			return false;
 		}
 	};
 	const recordBases = new Set(
@@ -276,11 +310,17 @@ export async function pruneAdapterAttemptState(
 			.filter((name) => name.endsWith(".json"))
 			.map((name) => name.slice(0, -".json".length)),
 	);
+	const busy = new Set<string>();
 	for (const base of recordBases) {
 		summary.records += 1;
 		const recordPath = join(attemptsDir, `${base}.json`);
 		let parsed: unknown;
 		try {
+			// A bare companion must never alias attempts/ itself or another attempt's .log.
+			if (!base || base.includes(".") || !(await lstat(recordPath)).isFile()) {
+				summary.keptActive += 1;
+				continue;
+			}
 			parsed = JSON.parse(await readFile(recordPath, "utf8"));
 		} catch {
 			summary.keptActive += 1;
@@ -291,20 +331,28 @@ export async function pruneAdapterAttemptState(
 			continue;
 		}
 		const verdict = options.classify(parsed, base);
-		if (!verdict?.terminal) {
+		if (!verdict?.terminal || verdict.inUse) {
+			if (options.classify.codexHomes) busy.add(base);
 			summary.keptActive += 1;
 			continue;
 		}
 		const fileMs = (await mtimeMs(recordPath)) ?? nowMs;
 		const at = Math.max(fileMs, verdict.updatedAtMs ?? 0);
 		if (at > cutoff) continue;
+		// On any Codex refusal keep the record so a later pass can retry its companions.
+		let retry = false;
 		for (const companion of [
 			join(attemptsDir, `${base}.events.jsonl`),
 			join(attemptsDir, `${base}.log`),
 			join(attemptsDir, base),
 			...(verdict.extraPaths ?? []),
-		])
-			await remove(companion);
+		]) {
+			if (!(await remove(companion)) && options.classify.codexHomes) {
+				retry = true;
+				break;
+			}
+		}
+		if (retry) continue;
 		summary.prunedRecords += 1;
 		if (verdict.launched) {
 			// WP19: the launch evidence stays as a tombstone (companions first, so a crash in
@@ -346,7 +394,8 @@ export async function pruneAdapterAttemptState(
 			.replace(/\.events\.jsonl$/, "")
 			.replace(/\.log$/, "")
 			.replace(/\.json\.[^/]*\.tmp$/, "");
-		if (recordBases.has(base) && !name.endsWith(".tmp")) continue;
+		if (busy.has(base) || (recordBases.has(base) && !name.endsWith(".tmp")))
+			continue;
 		const path = join(attemptsDir, name);
 		const at = await mtimeMs(path);
 		if (at === undefined || at > cutoff) continue;

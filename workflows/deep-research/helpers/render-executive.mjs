@@ -2882,16 +2882,24 @@ function withoutKnownIds(escaped, { names, omitted, questions }, ko, aboutRun, n
 		.replace(/(?<![\w./#=?&-])((?:[a-z]+-)+)(\d+)((?:\s*(?:\\~|[–·,/])\s*(?:\1)?\d{3}(?![\w%-]|\.\w))*)(?![\w-]|\.\w)/g, (_, prefix, first, run) => {
 			if (questions.has(prefix + first)) return `${ko ? "조사 질문" : "research question"} ${Number(first)}${replaceIds(run)}`;
 			if (!known(prefix + first)) return `${prefix}${first}${replaceIds(run)}`;
-			let last = Number(first);
+			let last = first;
 			return mark(prefix + first) + run.replace(/(\s*(\\~|[–·,/])\s*)(\D*)(\d{3})/g, (part, gap, separator, repeated, digits) => {
 				if (!known(prefix + digits)) return part;
-				if (/[~–]/.test(separator))
-					for (let n = last + 1; n < Number(digits); n++) {
-						const between = prefix + String(n).padStart(digits.length, "0");
-						if (names.has(between)) mark(between);
-					}
-				last = Number(digits);
-				return gap + mark(prefix + digits);
+				const start = last;
+				last = digits;
+				if (!/[~–]/.test(separator)) return gap + mark(prefix + digits);
+				// A previous mention can put any number in the range out of order, not just its ends.
+				const ids = [];
+				for (let n = Number(start) + 1; n < Number(digits); n++) {
+					const between = prefix + String(n).padStart(digits.length, "0");
+					if (names.has(between)) ids.push(between);
+				}
+				ids.push(prefix + digits);
+				const marks = ids.map(mark);
+				const from = numbers.get(names.get(prefix + start));
+				return ids.every((id, i) => numbers.get(names.get(id)) === from + i + 1)
+					? gap + marks.at(-1)
+					: `, ${marks.join(", ")}`;
 			});
 		});
 	const text = escaped.split(CODE_OR_URL).map((part, index) => (index % 2 ? part : replaceIds(aboutRun ? withoutRunSteps(part, ko) : part))).join("");

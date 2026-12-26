@@ -755,6 +755,14 @@ export default async function normalizeInputPacket({ sources, context } = {}) {
 			.flatMap(({ rows }) => rows)
 			.slice(0, limits.extractedFacts),
 	});
+	if (overflow.omittedExtractedFacts && slotConflicts.conflicts.length) {
+		const kept = new Set(extractedFacts.map((fact) => fact.id));
+		for (const conflict of slotConflicts.conflicts)
+			for (const value of conflict.values) {
+				const omitted = value.factIds.filter((id) => !kept.has(id));
+				if (omitted.length) value.omittedFactIds = omitted;
+			}
+	}
 	const hasOmittedRows = Object.keys(overflowByQuestion).length > 0;
 
 	return {

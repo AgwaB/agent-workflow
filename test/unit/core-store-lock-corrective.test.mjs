@@ -215,6 +215,91 @@ for (const [when, hook] of [
 			);
 		}));
 
+test("a different owner's abandoned lock is restored and reclaimed on the next pass", () =>
+	withProject("piwf-late-reclaim-", async (cwd) => {
+		const runId = "workflow_late_reclaim";
+		const dir = workflowRunDir(cwd, runId);
+		const lockFile = join(dir, "supervisor.lock");
+		mkdirSync(dir, { recursive: true });
+		writeDeadLock(lockFile);
+		let marker;
+		setRunLeaseTestHooksForTests({
+			async onAfterReclaimRename({ reclaimFile }) {
+				// Another pass took over between the stale check and the rename.
+				// It finishes while its lock is away and publishes its own marker.
+				await assert.rejects(
+					withRunLease(cwd, runId, async () => {
+						const [owner] = readFileSync(lockFile, "utf8").split("\n");
+						marker = `${lockFile}.abandoned-${owner}`;
+						renameSync(lockFile, reclaimFile);
+					}),
+					/Lost supervisor lease/,
+				);
+				assert.ok(readFileSync(marker, "utf8"));
+			},
+		});
+		assert.equal(await withRunLease(cwd, runId, async () => true), undefined);
+		setRunLeaseTestHooksForTests(undefined);
+		const [restored] = readFileSync(lockFile, "utf8").split("\n");
+		assert.equal(readFileSync(marker, "utf8"), `${restored}\n`);
+		assert.equal(await withRunLease(cwd, runId, async () => "taken"), "taken");
+		await assert.rejects(fsp.readFile(marker), { code: "ENOENT" });
+	}));
+
+test("a delayed marker lookup cannot admit another driver while a live lock is away", () =>
+	withProject("piwf-marker-window-", async (cwd) => {
+		const runId = "workflow_marker_window";
+		const dir = workflowRunDir(cwd, runId);
+		const lockFile = join(dir, "supervisor.lock");
+		mkdirSync(dir, { recursive: true });
+		writeDeadLock(lockFile);
+		const live = `live-owner\n${process.pid}\n${new Date().toISOString()}\n`;
+		setRunLeaseTestHooksForTests({
+			onAfterReclaimRename({ reclaimFile }) {
+				writeFileSync(reclaimFile, live);
+			},
+		});
+		const contend = () => withRunLease(cwd, runId, async () => "entered");
+		const readFile = fsp.readFile;
+		let contender;
+		fsp.readFile = async (file, ...args) => {
+			// Stall the taker's marker read until the competing pass finishes.
+			if (file === `${lockFile}.abandoned-live-owner` && !contender) {
+				contender = contend();
+				await contender;
+			}
+			return readFile(file, ...args);
+		};
+		syncBuiltinESMExports();
+		try {
+			assert.equal(await withRunLease(cwd, runId, async () => true), undefined);
+		} finally {
+			fsp.readFile = readFile;
+			syncBuiltinESMExports();
+		}
+		// If the taker restored immediately, the competitor arrives just after it.
+		assert.equal(await (contender ?? contend()), undefined);
+		assert.equal(readFileSync(lockFile, "utf8"), live);
+	}));
+
+test("a taker restores a different live lock if it cannot read that owner's marker", () =>
+	withProject("piwf-unreadable-marker-", async (cwd) => {
+		const runId = "workflow_unreadable_marker";
+		const dir = workflowRunDir(cwd, runId);
+		const lockFile = join(dir, "supervisor.lock");
+		mkdirSync(dir, { recursive: true });
+		writeDeadLock(lockFile);
+		const live = `live-owner\n${process.pid}\n${new Date().toISOString()}\n`;
+		mkdirSync(`${lockFile}.abandoned-live-owner`);
+		setRunLeaseTestHooksForTests({
+			onAfterReclaimRename({ reclaimFile }) {
+				writeFileSync(reclaimFile, live);
+			},
+		});
+		assert.equal(await withRunLease(cwd, runId, async () => true), undefined);
+		assert.equal(readFileSync(lockFile, "utf8"), live);
+	}));
+
 test("an index lock whose owner finished while a late taker had moved it away does not block later updates", () =>
 	withProject("piwf-released-index-lock-", async (cwd) => {
 		await updateIndex(cwd);
@@ -258,6 +343,49 @@ test("a lease that another owner's release moved away and put back does not outl
 		const third = await acquireWorkflowTopologyLease(cwd, 0);
 		assert.ok(third, "the lock of a finished owner is free");
 		await third.release();
+	}));
+
+test("a delayed stale snapshot cannot move a run lease now in use in this process", () =>
+	withProject("piwf-live-after-snapshot-", async (cwd) => {
+		const runId = "workflow_live_after_snapshot";
+		const lock = join(workflowRunDir(cwd, runId), "supervisor.lock");
+		mkdirSync(workflowRunDir(cwd, runId), { recursive: true });
+		writeDeadLock(lock);
+		const acting = Promise.withResolvers();
+		const finish = Promise.withResolvers();
+		let moved = false;
+		let holder;
+		setRunLeaseTestHooksForTests({
+			onAfterReclaimRename() {
+				moved = true;
+			},
+		});
+		const readFile = fsp.readFile;
+		let reads = 0;
+		fsp.readFile = async (file, ...args) => {
+			const contents = await readFile(file, ...args);
+			if (file === lock && ++reads === 2) {
+				// Even the taker's last read is stale by the time it returns.
+				unlinkSync(lock);
+				holder = withRunLease(cwd, runId, async () => {
+					acting.resolve();
+					await finish.promise;
+					return "held";
+				});
+				await acting.promise;
+			}
+			return contents;
+		};
+		syncBuiltinESMExports();
+		try {
+			assert.equal(await withRunLease(cwd, runId, async () => true), undefined);
+			assert.equal(moved, false, "a live driver's lock was moved");
+		} finally {
+			fsp.readFile = readFile;
+			syncBuiltinESMExports();
+			finish.resolve();
+			assert.equal(await holder, "held");
+		}
 	}));
 
 test("a slow taker leaves the lock of a new owner in place", () =>

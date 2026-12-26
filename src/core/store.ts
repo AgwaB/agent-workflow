@@ -1468,6 +1468,12 @@ export async function withRunLeaseAfterSupervisorExit<T>(
 	return outcome;
 }
 
+// Even the last snapshot can go stale while a rename waits in the filesystem.
+// In this process, keep that move and a driver's first heartbeat through release
+// disjoint. The on-disk ownership checks are still required across processes.
+const localRunHolders = new Map<string, Set<string>>();
+const reclaimMoves = new Map<string, Promise<void>>();
+
 export async function withRunLease<T>(
 	cwd: string,
 	runId: string,
@@ -1515,6 +1521,14 @@ export async function withRunLease<T>(
 				name: "run",
 				initial,
 			});
+			if (initial) {
+				// A new set also invalidates snapshots a local taker is reading.
+				const holders = new Set(localRunHolders.get(lockFile));
+				holders.add(ownerId);
+				localRunHolders.set(lockFile, holders);
+				const moving = reclaimMoves.get(lockFile);
+				if (moving) await moving.catch(() => undefined);
+			}
 			assertLeaseNotAborted(abortController.signal);
 			await assertLockOwner(lockFile, ownerId);
 			const timestamp = nowIso();
@@ -1600,6 +1614,10 @@ export async function withRunLease<T>(
 			await releaseRunFileLockWithRetries(lockFile, ownerId);
 		} catch (releaseError) {
 			if (!callerOutcomeSettled) throw releaseError;
+		} finally {
+			const holders = localRunHolders.get(lockFile);
+			holders?.delete(ownerId);
+			if (!holders?.size) localRunHolders.delete(lockFile);
 		}
 	}
 }
@@ -1665,26 +1683,38 @@ async function reclaimStaleLock(lockFile: string): Promise<boolean> {
 	if (!initialDecision.reclaimable) return false;
 	// Deciding took file reads, and an abandonment marker can outlive its lock. Move the lock away
 	// only while it is still the one judged: moving a live owner's lock lets another driver in.
+	// A driver whose lock was already replaced does not protect the replacement.
+	const holders = localRunHolders.get(lockFile);
+	if (holders?.has(snapshot.ownerId)) return false;
 	const current = await readLockSnapshot(lockFile);
 	if (!current) return true;
+	const nowHolding = localRunHolders.get(lockFile);
 	if (
 		!sameLockOwnerSnapshot(snapshot, current) ||
-		current.mtimeMs !== snapshot.mtimeMs
+		current.mtimeMs !== snapshot.mtimeMs ||
+		(nowHolding && nowHolding !== holders) ||
+		reclaimMoves.has(lockFile)
 	)
 		return false;
 
 	const reclaimFile = `${lockFile}.reclaim-${process.pid}-${randomBytes(3).toString("hex")}`;
+	const move = rename(lockFile, reclaimFile);
+	reclaimMoves.set(lockFile, move);
 	try {
-		await rename(lockFile, reclaimFile);
+		await move;
 	} catch (error) {
 		if ((error as NodeJS.ErrnoException).code === "ENOENT") return true;
 		return false;
+	} finally {
+		reclaimMoves.delete(lockFile);
 	}
 	await runLeaseTestHooks.onAfterReclaimRename?.({ lockFile, reclaimFile });
 
 	const claimed = await readLockSnapshot(reclaimFile);
 	if (!claimed) return true;
 	if (!sameLockOwnerSnapshot(snapshot, claimed)) {
+		// Restore immediately. Waiting for this owner's marker with the lock
+		// away lets another driver in. The next pass can check it in place.
 		await restoreReclaimFile(reclaimFile, lockFile);
 		return false;
 	}
@@ -1783,18 +1813,67 @@ function runFileLeaseAbandonmentPath(
 		: undefined;
 }
 
+async function publishLeaseAbandonment(
+	file: string,
+	ownerId: string,
+): Promise<void> {
+	// A failed write must not leave a partial marker that blocks every later wx.
+	const temp = `${file}.${randomBytes(6).toString("hex")}.tmp`;
+	try {
+		await writeFile(temp, `${ownerId}\n`, { encoding: "utf8", flag: "wx" });
+		try {
+			await link(temp, file);
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+			if ((await readFile(file, "utf8")) !== `${ownerId}\n`) throw error;
+		}
+	} finally {
+		await unlink(temp).catch(() => undefined);
+	}
+}
+
+const pendingLeaseAbandonments = new Map<string, () => Promise<void>>();
+
 async function markRunFileLeaseAbandoned(
 	lockFile: string,
 	ownerId: string,
 ): Promise<void> {
 	const file = runFileLeaseAbandonmentPath(lockFile, ownerId);
 	if (!file) throw new Error(`Unsafe run-file lease owner: ${ownerId}`);
-	try {
-		await writeFile(file, `${ownerId}\n`, { encoding: "utf8", flag: "wx" });
-	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-		if ((await readFile(file, "utf8")) !== `${ownerId}\n`) throw error;
-	}
+	// Only retry publication, never the rename of the shared lock. A local taker
+	// can expedite the same attempt; other processes need it even if we go idle.
+	let delay = 50;
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	let writing: Promise<void> | undefined;
+	const deadline = Date.now() + LEASE_ABSOLUTE_STALE_MS;
+	const publish = (): Promise<void> => {
+		if (writing) return writing;
+		clearTimeout(timer);
+		writing = publishLeaseAbandonment(file, ownerId).then(
+			() => {
+				pendingLeaseAbandonments.delete(file);
+			},
+			(error) => {
+				writing = undefined;
+				const code = (error as NodeJS.ErrnoException).code;
+				if (code === "ENOENT" || code === "ENOTDIR" || Date.now() >= deadline) {
+					// The directory was pruned or the lock can expire on its own.
+					pendingLeaseAbandonments.delete(file);
+				} else {
+					pendingLeaseAbandonments.set(file, publish);
+					timer = setTimeout(
+						() => void publish().catch(() => undefined),
+						delay,
+					);
+					timer.unref();
+					delay = Math.min(delay * 2, LEASE_STALE_MS);
+				}
+				throw error;
+			},
+		);
+		return writing;
+	};
+	await publish();
 }
 
 async function isRunFileLeaseDurablyAbandoned(
@@ -1803,6 +1882,8 @@ async function isRunFileLeaseDurablyAbandoned(
 ): Promise<boolean> {
 	const file = runFileLeaseAbandonmentPath(lockFile, ownerId);
 	if (!file) return false;
+	const publish = pendingLeaseAbandonments.get(file);
+	if (publish) await publish().catch(() => undefined);
 	try {
 		return (await readFile(file, "utf8")) === `${ownerId}\n`;
 	} catch (error) {

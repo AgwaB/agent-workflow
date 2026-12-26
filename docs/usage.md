@@ -186,9 +186,12 @@ normalizer's input packet); numbers are compared only when written with the same
 between observations that report one: the fact type names a date (`date`, `releaseDate`, `발행일`), or the type is
 not numeric and the whole value is a date that agrees with `dateOrYear`. The `dateOrYear` of any other
 observation is taken as the date of its source and does not contest a slot, except beside a local document
-(below). A reported date is read from `dateOrYear`, unless every date found in the text is a different one: then
-that one is used, or none when there are several. Without a readable `dateOrYear`, only a value that is a date
-as a whole is used. So the date of a source in `dateOrYear` can still contest a slot when the text holds no year
+(below). A reported date is read from `dateOrYear`. If every date found in the text differs from
+`dateOrYear`, the date in the text is used, or none when there are several. If this comparison finds
+no conflict, the detector compares just the observations whose types name a date. In that second
+comparison, a whole date in the value supplies the month when `dateOrYear` gives only its year.
+Without a readable `dateOrYear`, only a value that is a date as a whole is used. So the date of a source
+in `dateOrYear` can still contest a slot when the text holds no year
 and month that can be read. The normalizer must route it to verification; the final packet keeps the slot
 `conflicting` until verified claims that name the entity state exactly one of the values (a year and a
 year-month of that year count as one) — a claim stating several values, or claims settling on different

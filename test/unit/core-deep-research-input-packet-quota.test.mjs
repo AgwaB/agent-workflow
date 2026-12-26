@@ -241,6 +241,28 @@ test("a question's share holds the first fact of each of its slots", async () =>
 	assert.equal(JSON.stringify(again.packet), JSON.stringify(packet));
 });
 
+test("a contested value marks only the fact ids omitted from the packet", async () => {
+	const sources = researchSources([{ facts: 240 }, { facts: 1 }]);
+	const source = "research-questions.rq-001";
+	const facts = sources[source].extractedFacts;
+	for (const index of [0, 1, 239])
+		Object.assign(facts[index], {
+			factType: "date",
+			value: index === 1 ? "2021-05" : "2022-05",
+		});
+	const { packet } = await normalizeInputPacket({ sources });
+	const omitted = `${source}.fact-240`;
+	assert.equal(
+		packet.research.extractedFacts.some((f) => f.id === omitted),
+		false,
+	);
+	const [first, second] = packet.slotConflicts.conflicts[0].values;
+	assert.deepEqual(first.factIds, [`${source}.fact-001`, omitted]);
+	assert.deepEqual(first.omittedFactIds, [omitted]);
+	assert.deepEqual(second.factIds, [`${source}.fact-002`]);
+	assert.equal(Object.hasOwn(second, "omittedFactIds"), false);
+});
+
 test("contested values are compared over the first 240 facts, whichever the packet keeps", async () => {
 	const sources = researchSources([{ facts: 200 }, { facts: 200 }]);
 	const date = (entity, value) => ({

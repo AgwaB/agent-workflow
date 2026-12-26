@@ -129,6 +129,8 @@ function github({
 	newerRuns = [],
 	attempt = 1,
 	total = 3,
+	companions = ubuntu,
+	job = {},
 } = {}) {
 	const state = {
 		now: START,
@@ -175,7 +177,7 @@ function github({
 			`actions/runs/7/attempts/${state.attempt}/jobs?per_page=100`,
 		);
 		const macos = gotMachine() ? passed("macos") : noMachine(state.startedAt);
-		return { total_count: total, jobs: [...ubuntu, macos] };
+		return { total_count: total, jobs: [...companions, { ...macos, ...job }] };
 	};
 	const check = (during = () => {}) =>
 		rerunIfNoMachineCame({
@@ -228,6 +230,74 @@ test("an old run is repeated at once: the pause counts from when GitHub gave up"
 	state.now = START + 600 * MINUTE;
 	await check();
 	assert.deepEqual(state.reruns, [600]);
+});
+
+test("a missing job completion time uses the run update or the first observation for that attempt", async () => {
+	const missing = { ...noMachine(), completed_at: null };
+	const run = ciRun({ updated_at: iso(START + 25 * MINUTE) });
+	assert.equal(
+		decideRerun(run, [missing, noMachine(), ...ubuntu]).notBefore,
+		START + 30 * MINUTE,
+	);
+	assert.equal(
+		decideRerun(run, [missing, ...ubuntu]).notBefore,
+		START + 30 * MINUTE,
+	);
+	const { state, check, finishAttempt } = github({ job: missing });
+	finishAttempt();
+	assert.equal(await check(), true);
+	assert.deepEqual(state.reruns, [30]);
+});
+
+test("a rerun waits for the last job even when a later read moves the deadline", async () => {
+	for (const [attempt, due] of [
+		[1, 30],
+		[2, 85],
+		[3, 145],
+	]) {
+		for (const updated of [15, 25]) {
+			const job = { completed_at: null };
+			const { state, check, finishAttempt } = github({
+				attempt,
+				job,
+				companions: [ubuntu[0], noMachine()],
+				run: { updated_at: iso(START + updated * MINUTE) },
+			});
+			finishAttempt();
+			assert.equal(
+				await check(() => {
+					job.completed_at = iso(START + 25 * MINUTE);
+				}),
+				true,
+			);
+			assert.deepEqual(state.reruns, [due]);
+		}
+	}
+});
+
+test("a later deadline means another check of the attempt, jobs and pull request", async () => {
+	for (const change of ["attempt", "failure", "newer"]) {
+		const job = {};
+		const newerRuns = [];
+		const run = { event: "pull_request" };
+		const { state, check, finishAttempt, start } = github({
+			run,
+			job,
+			newerRuns,
+			attempt: 2,
+		});
+		finishAttempt();
+		let waits = 0;
+		const result = await check(() => {
+			if (++waits === 1) job.completed_at = iso(START + 25 * MINUTE);
+			else if (change === "attempt") start();
+			else if (change === "failure") Object.assign(job, ranAndFailed);
+			else newerRuns.push(ciRun({ ...run, run_number: 174 }));
+		});
+		assert.equal(result, false, change);
+		assert.equal(waits, 2);
+		assert.deepEqual(state.reruns, []);
+	}
 });
 
 test("a rerun that somebody starts during the pause is not doubled", async () => {
@@ -340,6 +410,42 @@ test("an old run of a pull request does not cancel the run of its newer commit",
 	});
 	newest.finishAttempt();
 	assert.equal(await newest.check(), true);
+});
+
+test("a superseded pull request skips the pause; a push during it still prevents a rerun", async () => {
+	const run = ciRun({ event: "pull_request" });
+	const newer = { ...run, run_number: 174 };
+	const old = github({ run, attempt: 3, newerRuns: [newer] });
+	old.finishAttempt();
+	const before = old.state.now;
+	assert.equal(await old.check(), false);
+	assert.equal(old.state.now, before);
+	const newerRuns = [];
+	const current = github({ run, attempt: 3, newerRuns });
+	current.finishAttempt();
+	assert.equal(await current.check(() => newerRuns.push(newer)), false);
+	assert.deepEqual(current.state.reruns, []);
+});
+
+test("a pull request with no source branch or repository is left alone, even if deleted during the pause", async () => {
+	const run = { event: "pull_request" };
+	for (const missing of [{ head_branch: null }, { head_repository: null }]) {
+		const gone = github({ run: { ...run, ...missing }, attempt: 2 });
+		gone.finishAttempt();
+		const before = gone.state.now;
+		assert.equal(await gone.check(), false);
+		assert.equal(gone.state.now, before);
+		assert.equal(gone.state.query, undefined);
+		const { state, check, finishAttempt } = github({ run, attempt: 2 });
+		finishAttempt();
+		assert.equal(
+			await check(() => {
+				state.record = missing;
+			}),
+			false,
+		);
+		assert.deepEqual(state.reruns, []);
+	}
 });
 
 test("the workflow: rights, starts, no pull-request code, no event text in a shell line", () => {
