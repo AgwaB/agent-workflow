@@ -573,11 +573,23 @@ test("pinned effort: the step panel shows the effort it keeps; a custom effort f
 		true,
 	);
 	await custom(p);
-	assert.equal((await draftIntent(p)).slots["nested.peer"].effort, "low");
-	assert.equal(await ownEffort(p), null, "the Effort field shows it");
+	const slot = (await draftIntent(p)).slots["nested.peer"];
+	assert.equal(slot.executor, "management-fake");
+	assert.equal("effort" in slot, false);
+	assert.equal(await ownEffort(p), "Keeps its own effort: low");
+	assert.match(await stageLine(p, "nested.peer"), / · low · Custom$/);
+	await saved(p);
+	assert.deepEqual((await intent(p)).slots["nested.peer"], slot);
+	await load(p);
+	await settled(p);
+	await select(p, "nested.peer");
+	assert.equal(await ownEffort(p), "Keeps its own effort: low");
 	await set(p, "Slot nested.peer Effort", "high");
 	await settled(p);
+	assert.equal(await ownEffort(p), null, "the Effort field shows it");
 	assert.match(await stageLine(p, "nested.peer"), / · high · Custom$/);
+	await saved(p);
+	assert.equal((await intent(p)).slots["nested.peer"].effort, "high");
 	await baseline(p, "Slot nested.peer Effort");
 	await settled(p);
 	assert.equal(await ownEffort(p), "Keeps its own effort: low");
