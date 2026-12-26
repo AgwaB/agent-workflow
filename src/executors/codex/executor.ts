@@ -1111,13 +1111,23 @@ export function createCodexExecutor(rawConfig?: JsonValue): WorkflowExecutor & {
 			stateDir,
 			classify: classifyCodexAttemptRecord,
 			attemptDigestLength: 32,
+			onReplacedAuthKept: (kept) => {
+				if (state.run) raw(state.run, "meta", { replacedAuthKept: kept });
+			},
 		});
 		// The run is wired up below; a launch that fails first still removes the home (round 5).
 		const wired: { run?: Run } = {};
 		child.once("close", () => {
-			const kept = removeCodexWorkerHome(workerHome, homePaths);
-			if (kept !== undefined && wired.run !== undefined)
-				raw(wired.run, "meta", { replacedAuthKept: kept });
+			try {
+				removeCodexWorkerHome(workerHome, {
+					...homePaths,
+					onReplacedAuthKept: (kept) => {
+						if (wired.run) raw(wired.run, "meta", { replacedAuthKept: kept });
+					},
+				});
+			} catch {
+				// A later launch retries a home that could not be removed.
+			}
 		});
 		const digest = attemptDigest(req.attemptKey);
 		const redact = createSecretRedactor(requestSecrets(req), {
@@ -1175,8 +1185,7 @@ export function createCodexExecutor(rawConfig?: JsonValue): WorkflowExecutor & {
 				: { relocated: false, reason: workerHome.reason ?? null },
 		});
 		// Homes whose worker exited before its app-server. Only once this launch is on record: the deletion blocks, and a
-		// worker killed during it must stay reconcilable. No `await` since the prune was scheduled above, so this still
-		// runs before it (the prune would delete a replaced auth.json).
+		// worker killed during it must stay reconcilable. Retention protects logins independently of this sweep.
 		const leftHomes = removeLeftCodexWorkerHomes(homePaths);
 		if (leftHomes.notRemoved.length + leftHomes.replacedAuthKept.length > 0)
 			raw(run, "meta", { leftHomes: { ...leftHomes } });

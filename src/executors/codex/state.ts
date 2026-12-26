@@ -289,6 +289,12 @@ export function classifyCodexAttemptRecord(
 			value.phase === "terminal" ||
 			value.phase === "revoked" ||
 			(value.phase === "spawned" && !processAlive(value.pid)),
+		// Recording a terminal event precedes app-server shutdown. Eligibility is not permission
+		// to dispose of a home that may still receive a final login write.
+		...(value.pid !== undefined &&
+		(!Number.isInteger(value.pid) || value.pid <= 0 || processAlive(value.pid))
+			? { inUse: true }
+			: {}),
 		// WP19: a launched attempt leaves a tombstone with its terminal outcome.
 		launched: value.phase === "spawned" || value.phase === "terminal",
 		...(typeof value.terminal === "string" ? { outcome: value.terminal } : {}),
@@ -297,3 +303,6 @@ export function classifyCodexAttemptRecord(
 			: {}),
 	};
 }
+
+// The directory policy belongs to the adapter, including when no record survives to classify.
+classifyCodexAttemptRecord.codexHomes = true;

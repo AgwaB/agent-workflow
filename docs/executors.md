@@ -394,14 +394,28 @@ under `<stateDir>/session-homes/`; current versions do not use that directory, a
 older agent-workflow process runs.
 Codex writes refreshed tokens in place, so the linked `auth.json` stays the one credential file every
 Codex process shares. Should a Codex version replace the link with a file of its own, the user's
-`auth.json` is never overwritten: that file is moved to `<stateDir>/replaced-auth/` (mode 0600) when
-the home is removed, and the probe (MCP `workflow_doctor`) reports it; if Codex then asks you to sign
-in again, run `codex login` and delete the kept files. The user's
+`auth.json` is never overwritten. Before removing a home, worker cleanup, scheduled pruning and
+manual pruning move the replacement to `<stateDir>/replaced-auth/` and set its mode to 0600.
+An open writer continues writing to the moved file. Across filesystems the login is copied
+instead. Manual prune reports the path even if setting permissions or removing the home then
+fails. Transcript reporting is best effort. The probe (MCP `workflow_doctor`) counts entries
+in that directory; it does not verify their contents.
+
+The save uses the existing timestamp and random suffix. A forced name collision can overwrite
+a previous save on the same filesystem. An interrupted cross-filesystem copy can leave a
+partial file in `replaced-auth/` while the original stays in the worker home. A copy cannot
+capture later writes.
+
+Pruning skips attempts with a live recorded process. Cleanup and pruning recheck the login
+just before removal and leave the home for retry if they detect a new or changed login.
+These checks are not atomic: a login written in the gap before removal can still be lost,
+and a launch can lose an orphan directory it claims after pruning has listed it. Keep the
+state tree private: the move and copy rely on paths not being swapped for links during a save.
+If Codex asks you to sign in again, run `codex login` and delete the kept files. The user's
 home is kept instead (and the probe says why) when the stage inherits user context, when
 `cli_auth_credentials_store` is not `file` (the keyring store keys credentials by the home path), or
 when there is neither an `auth.json` nor an `OPENAI_API_KEY`/`CODEX_API_KEY` variable. agent-workflow never parses
-credential files (it only moves or, across file systems, copies a
-replaced `auth.json` as bytes). Project `AGENTS.md`, skills, plugins,
+credential files. Project `AGENTS.md`, skills, plugins,
 apps and personal MCP tools are disabled. MCP disabling uses thread config: per-server argv overrides
 fail validation on 0.159.2, while `-c mcp_servers={}` merges rather than replacing.
 

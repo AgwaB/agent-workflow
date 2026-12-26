@@ -7,7 +7,15 @@ import assert from "node:assert/strict";
 import childProcess from "node:child_process";
 import { EventEmitter } from "node:events";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import {
+	mkdir,
+	mkdtemp,
+	readFile,
+	rm,
+	stat,
+	utimes,
+	writeFile,
+} from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,7 +31,11 @@ import {
 	createClaudeExecutor,
 	parseClaudeConfig,
 } from "../../dist/executors/claude/index.js";
-import { createCodexExecutor } from "../../dist/executors/codex/index.js";
+import {
+	AttemptStore,
+	CODEX_RAW_TRANSCRIPT,
+	createCodexExecutor,
+} from "../../dist/executors/codex/index.js";
 import { AppServerConnection } from "../../dist/executors/codex/rpc.js";
 import { createExecutor as createPiExecutor } from "../../dist/executors/pi/index.js";
 import { createStubCli, drain } from "../../dist/sdk/conformance/index.js";
@@ -133,6 +145,24 @@ test("codex: a submit refused before launch schedules no background prune", asyn
 
 test("codex: an admitted launch schedules the background prune", async (t) => {
 	const { stateDir, req, executor } = await codexSetup(t);
+	// No terminal event: only the scheduled retention pass will see this login.
+	const store = new AttemptStore(stateDir);
+	const old = new Date(Date.now() - 8 * 86_400_000);
+	const log = store.logDir("killed");
+	const record = log.replace(/log$/, "json");
+	await mkdir(join(log, "home"), { recursive: true });
+	await writeFile(join(log, "home", "auth.json"), "invented-login");
+	await writeFile(
+		record,
+		JSON.stringify({
+			schema: "agent-workflow-codex-attempt-v1",
+			attemptKey: "killed",
+			phase: "spawned",
+			pid: 2 ** 30,
+			updatedAt: old.getTime(),
+		}),
+	);
+	await utimes(record, old, old);
 	const child = Object.assign(new EventEmitter(), {
 		stdin: new PassThrough(),
 		stdout: new PassThrough(),
@@ -157,6 +187,23 @@ test("codex: an admitted launch schedules the background prune", async (t) => {
 	child.stderr.end();
 	child.emit("close", 0, null);
 	await settleBackground();
+	const deadline = Date.now() + 10_000;
+	while (!store.lookup("killed").pruned && Date.now() < deadline)
+		await new Promise((r) => setTimeout(r, 10));
+	assert.ok(store.lookup("killed").pruned);
+	const transcript = await readFile(
+		join(store.logDir("admitted"), CODEX_RAW_TRANSCRIPT),
+		"utf8",
+	);
+	assert.doesNotMatch(transcript, /invented-login/);
+	const kept = transcript
+		.trim()
+		.split("\n")
+		.map((line) => JSON.parse(line))
+		.find(({ dir, msg }) => dir === "meta" && msg.replacedAuthKept)
+		?.msg.replacedAuthKept;
+	assert.ok(kept?.startsWith(join(stateDir, "replaced-auth")));
+	assert.equal(await readFile(kept, "utf8"), "invented-login");
 });
 
 // --- claude ----------------------------------------------------------------------------------------------

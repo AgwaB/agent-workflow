@@ -72,9 +72,12 @@ export function formatExecutorStatePrune(
 	const lines = [
 		`Executor attempt state (terminal attempts older than ${days} day(s)):`,
 	];
-	for (const result of results)
+	for (const result of results) {
 		lines.push(
 			`- ${result.executor}: ${result.prunedRecords} of ${result.records} record(s) ${dryRun ? "would be removed" : "removed"} (${result.removedPaths.length} path(s)${result.tombstoned ? `; ${result.tombstoned} launched attempt(s) ${dryRun ? "would be kept" : "kept"} as tombstones` : ""}); ${result.keptActive} active or unreadable kept${result.tombstones ? `; ${result.tombstones} tombstone(s) kept` : ""}${result.errors.length ? `; errors: ${result.errors.join("; ")}` : ""}`,
 		);
+		for (const path of result.replacedAuthKept ?? [])
+			lines.push(`  Replaced auth.json kept at ${path}`);
+	}
 	return lines.join("\n");
 }
