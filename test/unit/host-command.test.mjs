@@ -16,7 +16,6 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { test } from "node:test";
-import { setTimeout as sleep } from "node:timers/promises";
 
 import { registerWorkflowExecutor } from "../../dist/core/index.js";
 import {
@@ -38,7 +37,10 @@ import {
 	hostSessionMonitorAlive,
 	runHostSessions,
 } from "../../dist/hosts/notify-check.js";
+import { detachedSupervisorPid } from "../../dist/hosts/launch.js";
 import { dashboardProject } from "../helpers/dashboard-project.mjs";
+import { heldSupport } from "../helpers/held-support.mjs";
+import { killTrackedProcess } from "../helpers/process-cleanup.mjs";
 import { drainWorkflowFixture } from "../helpers/workflow-fixture-lifecycle.mjs";
 import {
 	workflowFixtureDescriptor,
@@ -227,8 +229,19 @@ async function project(t, config = {}) {
 	);
 	// Hooks launch their own detached supervisors. Drain all of them before removing the project.
 	fixture.dispose(async () => {
-		for (const run of await listRunRecords(cwd))
-			await drainWorkflowFixture(cwd, run.runId);
+		const runs = await listRunRecords(cwd);
+		const exited = () =>
+			runs.every(({ runId }) => !detachedSupervisorPid(cwd, runId));
+		try {
+			for (const { runId } of runs) await drainWorkflowFixture(cwd, runId);
+			await waitUntil(exited, "detached supervisors to exit");
+		} catch (error) {
+			// A failed drain must not strand a child in a deleted project.
+			for (const { runId } of runs)
+				await killTrackedProcess(detachedSupervisorPid(cwd, runId));
+			await waitUntil(exited, "detached supervisors killed after failed drain");
+			throw error;
+		}
 	});
 	await profileAction(
 		{ cwd, env },
@@ -281,23 +294,7 @@ for (const [host, unlistable] of [
 		await writeFile(specFile, JSON.stringify(spec));
 		const entered = join(cwd, "entered");
 		const released = join(cwd, "released");
-		await writeFile(
-			join(dir, "hold.mjs"),
-			`
-import { existsSync, watch, writeFileSync } from "node:fs";
-export default async () => {
-	await new Promise((done, fail) => {
-		const check = () => {
-			if (existsSync(${JSON.stringify(released)})) { watcher.close(); done(); }
-		};
-		const watcher = watch(${JSON.stringify(cwd)}, check);
-		watcher.on("error", fail);
-		writeFileSync(${JSON.stringify(entered)}, "");
-		check();
-	});
-	return { ok: true };
-};\n`,
-		);
+		await writeFile(join(dir, "hold.mjs"), heldSupport(entered, released));
 		try {
 			const notifyDir = join(stateDir(cwd), ".agent-workflow", "notify-check");
 			let out;
@@ -373,6 +370,14 @@ export default async () => {
 				await runHostSessions(cwd, launched),
 				host === "claude-code" ? [session, otherSession] : [session],
 			);
+			if (host === "codex" && !unlistable) {
+				// Force teardown's stop to arrive before the helper sees the release.
+				await drainWorkflowFixture(cwd, launched);
+				assert.equal(
+					(await readRunRecord(cwd, launched)).status,
+					"interrupted",
+				);
+			}
 		} finally {
 			await writeFile(released, "");
 		}
@@ -479,24 +484,14 @@ for (const [args, resumed] of [
 		await writeFile(
 			join(dir, "helper.mjs"),
 			resumed
-				? `
-import { existsSync, watch, writeFileSync } from "node:fs";
-export default async () => {
-	if (process.env.AW_ATTACHED_RETRY !== "1") {
+				? heldSupport(
+						retry,
+						retryRelease,
+						`if (process.env.AW_ATTACHED_RETRY !== "1") {
 		writeFileSync(${JSON.stringify(first)}, String(process.pid));
 		throw new Error("fail before binding");
-	}
-	const released = ${JSON.stringify(retryRelease)};
-	await new Promise((done, fail) => {
-		const check = () => { if (existsSync(released)) { watcher.close(); done(); } };
-		const watcher = watch(${JSON.stringify(cwd)}, check);
-		watcher.on("error", fail);
-		writeFileSync(${JSON.stringify(retry)}, String(process.pid));
-		check();
-	});
-	return { ok: true };
-};
-`
+	}`,
+					)
 				: "export default () => ({ ok: true });\n",
 		);
 

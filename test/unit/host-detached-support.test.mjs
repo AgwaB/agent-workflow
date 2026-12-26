@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { heldSupport } from "../helpers/held-support.mjs";
 
 const host = new URL("../../dist/hosts/api.js", import.meta.url);
 const engine = new URL("../../dist/core/engine.js", import.meta.url);
@@ -98,21 +99,11 @@ async function fixture(t, { stages = [support], layout = "plain" } = {}) {
 	);
 	await writeFile(
 		join(project, "helpers/barrier.mjs"),
-		`
-import { existsSync, watch, writeFileSync } from "node:fs";
-export default async () => {
-	if (process.env.AW_FAIL_SUPPORT === "1") throw new Error("fail before the barrier");
-	const released = ${JSON.stringify(released)};
-	await new Promise((done, fail) => {
-		const check = () => { if (existsSync(released)) { watcher.close(); done(); } };
-		const watcher = watch(${JSON.stringify(project)}, check);
-		watcher.on("error", fail);
-		writeFileSync(${JSON.stringify(started)}, String(process.pid), { flag: "wx" });
-		check();
-	});
-	return { ok: true };
-};
-`,
+		heldSupport(
+			started,
+			released,
+			'if (process.env.AW_FAIL_SUPPORT === "1") throw new Error("fail before the barrier");',
+		),
 	);
 	const release = () => writeFile(released, "");
 	t.after(release);
