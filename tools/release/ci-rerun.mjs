@@ -32,7 +32,7 @@ export function neverGotMachine(job) {
 }
 
 /** Whether the latest attempt of a run is tried again, from GitHub's own run and job records. */
-export function decideRerun(run, jobs) {
+export function decideRerun(run, jobs, now = Date.now) {
 	const leave = (reason) => ({ rerun: false, reason });
 	if (run.path !== CI_WORKFLOW) return leave("it is not a CI run");
 	if (run.status !== "completed") return leave("it has not ended");
@@ -46,8 +46,13 @@ export function decideRerun(run, jobs) {
 	const pause = PAUSES_MINUTES[run.run_attempt - 1];
 	if (pause === undefined)
 		return leave(`no machine came in ${run.run_attempt} attempts`);
+	const updated = Date.parse(run.updated_at);
 	const gaveUpAt = Math.max(
-		...notPassed.map((job) => Date.parse(job.completed_at)),
+		...notPassed.map((job) => {
+			const end = Date.parse(job.completed_at);
+			if (Number.isFinite(end)) return end;
+			return Number.isFinite(updated) ? updated : now();
+		}),
 	);
 	return { rerun: true, notBefore: gaveUpAt + pause * 60_000 };
 }
@@ -71,6 +76,7 @@ export async function rerunIfNoMachineCame({ runId, api, sleep, now, log }) {
 			}
 		}
 	};
+	let firstSeen;
 	const look = async () => {
 		const run = await get(`actions/runs/${runId}`);
 		const { jobs, total_count: total } = await get(
@@ -78,43 +84,56 @@ export async function rerunIfNoMachineCame({ runId, api, sleep, now, log }) {
 		);
 		if (jobs.length !== total)
 			throw new Error(`GitHub listed ${jobs.length} of ${total} jobs`);
-		return { run, decision: decideRerun(run, jobs) };
+		// A missing timestamp must not start a fresh pause on every read.
+		firstSeen ??= now();
+		return { run, decision: decideRerun(run, jobs, () => firstSeen) };
 	};
 	const leave = (attempt, reason) => {
 		log(`CI run ${runId}, attempt ${attempt}: not started again, ${reason}`);
 		return false;
 	};
 
-	const { run, decision } = await look();
-	const attempt = run.run_attempt;
-	if (!decision.rerun) return leave(attempt, decision.reason);
-	log(
-		`CI run ${runId}, attempt ${attempt}: only jobs without a machine; next attempt not before ${new Date(decision.notBefore).toISOString()}`,
-	);
-	await sleep(Math.max(0, decision.notBefore - now()));
-
-	const later = await look();
-	if (later.run.run_attempt !== attempt)
-		return leave(attempt, "somebody else did that during the pause");
-	if (!later.decision.rerun) return leave(attempt, later.decision.reason);
-	if (run.event === "pull_request" && (await hasNewerRun(run, get)))
-		return leave(attempt, "the pull request has a newer run");
+	let current = await look();
+	const attempt = current.run.run_attempt;
+	for (let waits = 0; ; waits++) {
+		const { run, decision } = current;
+		if (run.run_attempt !== attempt)
+			return leave(attempt, "somebody else did that during the pause");
+		if (!decision.rerun) return leave(attempt, decision.reason);
+		const blocker = await pullRequestBlocker(run, get);
+		if (blocker) return leave(attempt, blocker);
+		const remaining = decision.notBefore - now();
+		if (waits > 0 && remaining <= 0) break;
+		// Allow one correction, but never chase a moving deadline indefinitely.
+		if (waits === 2) return leave(attempt, "the deadline moved again");
+		log(
+			`CI run ${runId}, attempt ${attempt}: only jobs without a machine; next attempt not before ${new Date(decision.notBefore).toISOString()}`,
+		);
+		await sleep(Math.max(0, remaining));
+		current = await look();
+	}
 	await api("POST", `actions/runs/${runId}/rerun-failed-jobs`);
 	log(`CI run ${runId}: started attempt ${attempt + 1}`);
 	return true;
 }
 
 /** ci.yml keeps one run per pull request: repeating an old one would cancel the run of the newer commit. */
-async function hasNewerRun(run, get) {
+async function pullRequestBlocker(run, get) {
+	if (run.event !== "pull_request") return;
+	if (!run.head_branch || !run.head_repository?.id)
+		return "the pull request source is unknown";
 	const branch = encodeURIComponent(run.head_branch);
 	const { workflow_runs: runs } = await get(
 		`actions/workflows/ci.yml/runs?event=pull_request&branch=${branch}&per_page=100`,
 	);
-	return runs.some(
-		(other) =>
-			other.run_number > run.run_number &&
-			other.head_repository?.id === run.head_repository?.id,
-	);
+	if (
+		runs.some(
+			(other) =>
+				other.run_number > run.run_number &&
+				other.head_repository?.id === run.head_repository.id,
+		)
+	)
+		return "the pull request has a newer run";
 }
 
 if (
