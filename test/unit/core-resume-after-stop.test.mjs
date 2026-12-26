@@ -319,6 +319,21 @@ test("the watcher still gives up when three ticks in a row fail with another err
 	}
 });
 
+// The watcher interval is unref'd. On Node 22 the test runner doesn't keep the loop alive
+// while we wait for a tick, so the hang guard also stands in for the host's live handle.
+async function waitForTick(promise) {
+	const timeout = Promise.withResolvers();
+	const timer = setTimeout(
+		() => timeout.reject(new Error("timed out waiting for a watcher tick")),
+		30_000,
+	);
+	try {
+		await Promise.race([promise, timeout.promise]);
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
 /**
  * Stops (or `end`s) and resumes a run while ticks of its first watcher are under way, and lets them end after
  * that. `onTickStat(call, real, at)` answers the reads of the run's file date that a tick starts and ends with.
@@ -352,12 +367,12 @@ async function resumeUnderOldTicks(
 			return onTickStat(calls, () => stat(...args), at);
 		};
 		syncBuiltinESMExports();
-		await at.underWay.promise;
+		await waitForTick(at.underWay.promise);
 		await end(cwd, runId);
 		const submitsBefore = submitCount(effectLog);
 		at.isStopped = true;
 		at.stopped.resolve();
-		await at.ending.promise;
+		await waitForTick(at.ending.promise);
 		await engine.resumeRun(cwd, runId);
 		at.resumed.resolve();
 		await completedByWatcher(cwd, runId);
