@@ -418,8 +418,16 @@ export function setForeachMaterializationPersistenceHookForTests(
 
 const supervisorTimers = new Map<string, ReturnType<typeof setInterval>>();
 const supervisorRunMtimes = new Map<string, number>();
-// Runs whose last scheduling attempt found the lease held: the next tick tries again.
-const supervisorPassDue = new Set<string>();
+// Runs whose last pass has to be repeated although nothing changes, with the ticks to let go by before: none
+// after a pass that found the lease held, `ticksBeforeRepeatedPass` after one that failed.
+const supervisorPassDue = new Map<string, number>();
+// Consecutive failed passes and the date of the last one's write. A change by another driver or a
+// held lease restarts the count.
+const supervisorFailedPasses = new Map<
+	string,
+	{ count: number; writtenMtime: number | undefined }
+>();
+// Ticks in a row that could not even refresh the run.
 const supervisorErrorCounts = new Map<string, number>();
 // A supervisor tick is an async chain that outlives the interval callback that started it.
 const supervisorTicksInFlight = new Map<string, Set<Promise<void>>>();
@@ -436,6 +444,20 @@ export function setSupervisorTickForTests(options?: {
 	supervisorPollIntervalMs = options?.pollIntervalMs ?? POLL_INTERVAL_MS;
 }
 const MAX_SUPERVISOR_CONSECUTIVE_ERRORS = 3;
+
+/**
+ * A failed pass is repeated 4 ticks later, then after 8, 16 and every 32 ticks for as long as it fails. Not at once:
+ * a launch that meets the fault ends with a failed stage. Only a pass that changed the run is repeated at the next
+ * tick, twice, like after any other change.
+ */
+function ticksBeforeRepeatedPass(
+	failedPasses: number,
+	wroteRun: boolean,
+): number {
+	return wroteRun && failedPasses < 3
+		? 0
+		: Math.min(2 ** (failedPasses + 1), 32) - 1;
+}
 
 /** WP37: the saved user profile fields that sit below a declared profile (B2 precedence). */
 export interface WorkflowSavedUserProfileLayer {
@@ -3575,6 +3597,7 @@ function unwatchRun(cwd: string, runId: string): void {
 	supervisorTimers.delete(key);
 	supervisorRunMtimes.delete(key);
 	supervisorPassDue.delete(key);
+	supervisorFailedPasses.delete(key);
 	supervisorErrorCounts.delete(key);
 }
 
@@ -3649,24 +3672,51 @@ export function watchRun(
 				supervisorRunMtimes.set(key, currentMtime);
 
 			if (hasActiveSchedulerWork(refreshed)) {
-				// Taken before the attempt, so a tick that overlaps this one cannot undo what it leaves due.
-				const passDue = supervisorPassDue.delete(key);
 				const unchanged =
-					!passDue &&
 					previousMtime !== undefined &&
 					currentMtime !== undefined &&
-					currentMtime <= previousMtime;
-				if (!unchanged) {
-					await supervisorTickHookForTests?.("before-schedule", runId);
-					const scheduled = await scheduleRun(
-						cwd,
-						runId,
-						undefined,
-						options,
-					).catch(busyIfRunLeaseLost);
-					if (unwatched()) return;
-					// Another holder had the lease, so no pass ran: it stays due on the next tick.
-					if (!scheduled) supervisorPassDue.add(key);
+					(currentMtime <= previousMtime ||
+						currentMtime === supervisorFailedPasses.get(key)?.writtenMtime);
+				const ticksToPass = supervisorPassDue.get(key);
+				if (!unchanged) supervisorFailedPasses.delete(key);
+				if (unchanged && ticksToPass !== 0) {
+					if (ticksToPass) supervisorPassDue.set(key, ticksToPass - 1);
+				} else {
+					// Taken before the attempt, so a tick that overlaps this one cannot undo what it leaves due.
+					supervisorPassDue.delete(key);
+					try {
+						await supervisorTickHookForTests?.("before-schedule", runId);
+						const scheduled = await scheduleRun(
+							cwd,
+							runId,
+							undefined,
+							options,
+						).catch(busyIfRunLeaseLost);
+						if (unwatched()) return;
+						supervisorFailedPasses.delete(key);
+						// Another holder had the lease, so no pass ran: it stays due on the next tick.
+						if (!scheduled) supervisorPassDue.set(key, 0);
+					} catch (error) {
+						const failedMtime = await readRunMtimeMs(cwd, runId).catch(
+							() => currentMtime,
+						);
+						if (unwatched()) return;
+						if (failedMtime === undefined) throw error;
+						const count = (supervisorFailedPasses.get(key)?.count ?? 0) + 1;
+						const wroteRun = failedMtime !== currentMtime;
+						supervisorFailedPasses.set(key, {
+							count,
+							writtenMtime: wroteRun ? failedMtime : undefined,
+						});
+						// An overlapping tick may already have left a pass due on the next tick.
+						if (supervisorPassDue.get(key) !== 0)
+							supervisorPassDue.set(
+								key,
+								ticksBeforeRepeatedPass(count, wroteRun),
+							);
+						// Does not count for giving up: the run can be refreshed, and the pass is repeated.
+						await recordSupervisorError(cwd, runId, error);
+					}
 				}
 				supervisorErrorCounts.delete(key);
 				return;
@@ -3692,7 +3742,8 @@ export function watchRun(
 		const ticks = supervisorTicksInFlight.get(key) ?? new Set<Promise<void>>();
 		supervisorTicksInFlight.set(key, ticks);
 		ticks.add(tick);
-		void tick.finally(() => {
+		// The timer ignores the return value; tests driving it by hand can await the whole tick.
+		return tick.finally(() => {
 			ticks.delete(tick);
 			if (ticks.size === 0 && supervisorTicksInFlight.get(key) === ticks)
 				supervisorTicksInFlight.delete(key);

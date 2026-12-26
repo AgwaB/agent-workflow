@@ -7,6 +7,7 @@
 // A launch or resume whose first scheduling pass loses the lease reports the run and keeps driving it.
 // The watcher tries a pass again when it found the lease held, also when its next tick overlaps that pass.
 // Lost leases never end the watch, and a tick of the watcher from before a stop does not end the next one.
+// A pass that fails is made again by the watcher, more and more rarely, and never ends the watch.
 import assert from "node:assert/strict";
 import { rmSync, writeFileSync } from "node:fs";
 import fsp, { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
@@ -459,6 +460,257 @@ test("a pass that found the lease held is repeated, an unchanged run gets no fur
 	} finally {
 		clearLeaseHooks();
 	}
+});
+
+/**
+ * A run whose passes call `onPass(n, cwd, runId)` while stage b is due, once `reached()`. A pass that sees stage a end
+ * by itself starts stage b past `onPass`: then with another run.
+ */
+async function runWithDueStage(onPass, reached) {
+	for (let attempt = 1; ; attempt += 1) {
+		const { cwd, specPath, id, effectLog } = await project({}, TWO_STAGES);
+		const secondStage = async (runId) => {
+			const { tasks } = await store.readRunRecord(cwd, runId);
+			return tasks[0].status === "completed" ? tasks[1].status : undefined;
+		};
+		let passes = 0;
+		engine.setSupervisorTickForTests({
+			pollIntervalMs: 100,
+			hook: async (_phase, runId) => {
+				if ((await secondStage(runId)) !== "pending") return;
+				passes += 1;
+				await onPass(passes, cwd, runId);
+			},
+		});
+		const { runId } = await engine.runWorkflowSpec(specPath, cwd, {
+			task: "failing passes",
+			executor: id,
+		});
+		const deadline = Date.now() + 30_000;
+		let stage;
+		do {
+			await new Promise((resolve) => setTimeout(resolve, 20));
+			stage = await secondStage(runId).catch(() => stage);
+			if (reached() || Date.now() > deadline) return { cwd, runId, effectLog };
+		} while (stage === undefined || stage === "pending");
+		await engine.settleRunWork(cwd, runId);
+		assert.ok(attempt < 5, "stage b always started past the hook");
+	}
+}
+
+const failedPass = (code) =>
+	Object.assign(new Error(`${code}: the pass failed`), { code });
+
+for (const code of ["EMFILE", "ENOENT"])
+	test(`a due stage starts although the pass for it failed once with ${code}`, async () => {
+		let failed = 0;
+		try {
+			const { cwd, runId, effectLog } = await runWithDueStage(
+				() => {
+					if (failed > 0) return;
+					failed += 1;
+					throw failedPass(code);
+				},
+				() => failed === 1,
+			);
+			await completedByWatcher(cwd, runId);
+			assert.equal(submitCount(effectLog), 2);
+		} finally {
+			clearLeaseHooks();
+		}
+	});
+
+/** `answer(read)` answers the reads of the run's file date: a watcher tick starts and ends with one. */
+function onDateRead(answer) {
+	const stat = fsp.stat;
+	fsp.stat = (...args) => {
+		const read = () => stat(...args);
+		// The writers of the record read its date, too.
+		return new Error().stack.includes("readRunMtimeMs") ? answer(read) : read();
+	};
+	syncBuiltinESMExports();
+	return () => {
+		fsp.stat = stat;
+		syncBuiltinESMExports();
+	};
+}
+
+test("a pass that keeps failing after a failed refresh is made again at growing distances, and the run stays watched", async () => {
+	let failRefresh = false;
+	let failed = 0;
+	let healed = false;
+	let dateReads = 0;
+	const restore = onDateRead(async (read) => {
+		dateReads += 1;
+		if (!failRefresh) return read();
+		failRefresh = false;
+		throw failedPass("EIO");
+	});
+	try {
+		const { cwd, runId, effectLog } = await runWithDueStage(
+			(pass, dir, id) => {
+				if (healed) return;
+				const lock = join(store.workflowRunDir(dir, id), "supervisor.lock");
+				if (pass === 1) {
+					// This pass finds the lease held, and the next refresh fails.
+					writeFileSync(
+						lock,
+						`other-driver\n${process.pid}\n${new Date().toISOString()}\n`,
+					);
+					failRefresh = true;
+					failed = 0;
+					return;
+				}
+				if (pass === 2) {
+					rmSync(lock, { force: true });
+					dateReads = 0;
+				}
+				failed += 1;
+				throw failedPass("EMFILE");
+			},
+			() => failed === 4,
+		);
+		assert.equal(failed, 4, "the failed pass is made again");
+		// At least 3, 7 and 15 ticks without a pass between the four.
+		assert.ok(dateReads >= 50, `only ${dateReads / 2} ticks`);
+		assert.equal(engine.isRunWatched(cwd, runId), true);
+		healed = true;
+		await completedByWatcher(cwd, runId);
+		assert.equal(submitCount(effectLog), 2);
+	} finally {
+		restore();
+		clearLeaseHooks();
+	}
+});
+
+test("passes that change the run and fail do not end its watch, and what they write asks for no further pass", async () => {
+	let failed = 0;
+	let healed = false;
+	let writers = 0;
+	let ending = false;
+	let dateReads = 0;
+	const restore = onDateRead(async (read) => {
+		dateReads += 1;
+		if (ending) {
+			// The failed pass itself.
+			ending = false;
+			const date = await read();
+			setImmediate(() => {
+				writers -= 1;
+			});
+			return date;
+		}
+		// A tick beside a pass would take what it wrote for a change by somebody else.
+		while (writers > 0) await new Promise((resolve) => setTimeout(resolve, 5));
+		return read();
+	});
+	try {
+		const { cwd, runId, effectLog } = await runWithDueStage(
+			async (pass, dir, id) => {
+				if (healed) return;
+				if (pass === 1) failed = 0;
+				writers += 1;
+				await store.writeRunRecord(dir, await store.readRunRecord(dir, id));
+				failed += 1;
+				if (failed === 3) dateReads = 0;
+				ending = true;
+				throw failedPass("EIO");
+			},
+			() => failed === 4,
+		);
+		assert.equal(failed, 4, `the watcher gave up after ${failed}`);
+		assert.ok(dateReads >= 15, `only ${dateReads} date reads`);
+		assert.equal(engine.isRunWatched(cwd, runId), true);
+		healed = true;
+		await completedByWatcher(cwd, runId);
+		assert.equal(submitCount(effectLog), 2);
+	} finally {
+		restore();
+		clearLeaseHooks();
+	}
+});
+
+/** Drive just this watcher's interval by hand, and await the whole tick, including a refused lease. */
+async function watchPendingRun(t, onPass) {
+	const { cwd, specPath, id, effectLog } = await project();
+	const { runId } = await engine.runWorkflowSpec(specPath, cwd, {
+		task: "pending stage",
+		executor: id,
+		deferScheduling: true,
+	});
+	let passes = 0;
+	engine.setSupervisorTickForTests({
+		pollIntervalMs: 600_000,
+		hook: async (_phase, watchedId) => {
+			if (watchedId === runId) await onPass(++passes, cwd, runId);
+		},
+	});
+	t.after(async () => {
+		clearLeaseHooks();
+		await engine.settleRunWork(cwd, runId);
+	});
+	const interval = t.mock.method(globalThis, "setInterval");
+	engine.watchRun(cwd, runId);
+	const [tick] = interval.mock.calls[0].arguments;
+	interval.mock.restore();
+	return {
+		tick,
+		passes: () => passes,
+		async withLeaseHeld(action) {
+			const lease = await holdLease(cwd, runId);
+			try {
+				await action();
+			} finally {
+				lease.release();
+				await lease.held;
+			}
+		},
+		async startsOnNextTick() {
+			const before = passes;
+			assert.equal(submitCount(effectLog), 0);
+			await tick();
+			assert.equal(passes, before + 1, "a pass was due on the next tick");
+			assert.equal(submitCount(effectLog), 1);
+		},
+	};
+}
+
+test("a failed pass does not put off the pass that an overlapping tick left due", async (t) => {
+	const fail = Promise.withResolvers();
+	const run = await watchPendingRun(t, async (pass) => {
+		if (pass !== 1) return;
+		await fail.promise;
+		throw failedPass("EMFILE");
+	});
+	await run.withLeaseHeld(async () => {
+		// Both ticks see the initial change. Let the one that finds the lease held finish first.
+		const ticks = [run.tick(), run.tick()];
+		try {
+			await Promise.race(ticks);
+		} finally {
+			fail.resolve();
+		}
+		await Promise.all(ticks);
+	});
+	assert.equal(run.passes(), 2);
+	await run.startsOnNextTick();
+});
+
+test("a held lease resets the count of passes that write and fail", async (t) => {
+	let failures = 0;
+	const run = await watchPendingRun(t, async (pass, cwd, runId) => {
+		if (pass === 2 || pass > 4) return;
+		await store.writeRunRecord(cwd, await store.readRunRecord(cwd, runId));
+		failures += 1;
+		throw failedPass("EIO");
+	});
+	await run.tick();
+	await run.withLeaseHeld(run.tick);
+	await run.tick();
+	await run.tick();
+	assert.equal(failures, 3);
+	// Only two failures since the held lease, so no backoff yet.
+	await run.startsOnNextTick();
 });
 
 test("any other error of the first pass still fails the launch or resume", async () => {
