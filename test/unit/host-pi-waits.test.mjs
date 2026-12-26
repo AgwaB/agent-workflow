@@ -262,8 +262,12 @@ test("the text of a wait that ran out names what drives the run and whether a me
 	assert.match(await wait(runId), NO_MESSAGE);
 	// Print mode: the process, and with it the run, ends with the answer.
 	assert.match(
-		await wait(runId, fakeCtx(cwd, { hasUI: false })),
+		await wait(runId, fakeCtx(cwd, { hasUI: false, mode: "print" })),
 		/\nThis Pi process ends with your answer \(print mode\), and nothing drives the run after that: wait again to finish it\.$/,
+	);
+	assert.match(
+		await wait(runId, fakeCtx(cwd, { hasUI: false, mode: "json" })),
+		/\nThis Pi process ends with your answer \(JSON mode\), and nothing drives the run after that: wait again to finish it\.$/,
 	);
 	// A fresh heartbeat of another live process: a driver, or only a wait that has ended there. 2026-12-25:
 	// it was taken for a driver, so a run whose supervisor was dead kept nobody waiting for it.

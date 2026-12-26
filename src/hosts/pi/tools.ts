@@ -359,7 +359,7 @@ function stillRunningNote(
 	if (!driver) return undefined;
 	const feedback = canShowSessionFeedback(ctx);
 	if (!feedback && driver === "this-process")
-		return "This Pi process ends with your answer (print mode), and nothing drives the run after that: wait again to finish it.";
+		return `This Pi process ends with your answer (${ctx.mode === "json" ? "JSON" : "print"} mode), and nothing drives the run after that: wait again to finish it.`;
 	const tracked = feedback
 		? deps.feedback
 				.tracked()
