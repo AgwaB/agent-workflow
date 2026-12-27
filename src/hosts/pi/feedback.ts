@@ -223,11 +223,27 @@ export function feedbackReceiptPath(
 	);
 }
 
+function lastUpdateLine(updatedAt: string, deliveryMs?: number): string[] {
+	if (deliveryMs === undefined || typeof updatedAt !== "string") return [];
+	const updated = Date.parse(updatedAt);
+	const minutes = Math.floor((deliveryMs - updated) / 60_000);
+	if (!Number.isFinite(minutes) || minutes < 10) return [];
+	const hours = Math.floor(minutes / 60);
+	const ago = new Intl.RelativeTimeFormat("en");
+	const age =
+		hours >= 24
+			? ago.format(-Math.floor(hours / 24), "day")
+			: hours > 0
+				? ago.format(-hours, "hour")
+				: ago.format(-minutes, "minute");
+	return [`Last update: ${new Date(updated).toISOString()} (${age})`];
+}
+
 /** The session message for a settled run (terminal or action required). */
 export async function completionMessage(
 	cwd: string,
 	run: WorkflowRunRecord,
-	options: { instruct: boolean; env?: NodeJS.ProcessEnv },
+	options: { instruct: boolean; env?: NodeJS.ProcessEnv; now?: number },
 ): Promise<{
 	content: string;
 	notice: string;
@@ -246,7 +262,7 @@ export async function completionMessage(
 async function buildCompletionMessage(
 	cwd: string,
 	run: WorkflowRunRecord,
-	options: { instruct: boolean },
+	options: { instruct: boolean; now?: number },
 ): Promise<{
 	content: string;
 	notice: string;
@@ -269,6 +285,7 @@ async function buildCompletionMessage(
 		presentation?.verdictGate
 			? `Run status: ${terminal.semanticStatus} (only the final verdict gate did not pass; every other task completed)`
 			: `Run status: ${terminal.semanticStatus}`,
+		...lastUpdateLine(run.updatedAt, options.now),
 	];
 	const summary = run.taskSummary;
 	const name = run.name ?? run.runId;
@@ -1217,6 +1234,7 @@ export async function deliverCompletion(
 	await mkdir(receiptsDir, { recursive: true });
 	const message = await completionMessage(cwd, run, {
 		instruct: options.triggerTurn,
+		now: options.now ?? Date.now(),
 	});
 	const nowMs = options.now ?? Date.now();
 	const token = randomBytes(12).toString("hex");
