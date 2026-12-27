@@ -2,6 +2,7 @@
 // Legacy routing and observation-only Executors layout.
 import assert from "node:assert/strict";
 import test from "node:test";
+import { navigateDocument } from "../helpers/dashboard-browser.mjs";
 import {
 	executorsFixture,
 	loadExecutors,
@@ -14,20 +15,28 @@ test(
 	async (t) => {
 		const p = await executorsFixture(t);
 		await loadExecutors(p);
-		await loadExecutors(
-			p,
-			p.url.replace("view=executors", "view=profiles") +
+		const executorsReady = () =>
+			new URL(location.href).searchParams.get("view") === "executors" &&
+			document.title.startsWith("Executors") &&
+			!!document.querySelector(".executors");
+		await navigateDocument(p.b, "Page.navigate", {
+			url:
+				p.url.replace("view=executors", "view=profiles") +
 				"&profile=missing&createProfile=1",
+		});
+		await p.b.waitFor(executorsReady);
+		await navigateDocument(p.b, "Page.reload");
+		await p.b.waitFor(executorsReady);
+		// Traverse from Chrome, not from a Runtime.evaluate in the document being replaced.
+		const { currentIndex, entries } = await p.b.send(
+			"Page.getNavigationHistory",
 		);
-		await p.b.waitFor(
-			() => new URL(location.href).searchParams.get("view") === "executors",
-		);
-		await p.b.send("Page.reload");
-		await p.b.waitFor(() => !!document.querySelector(".executors"));
-		await p.b.evaluate(() => history.back());
-		await p.b.waitFor(() => !!document.querySelector(".executors"));
-		await p.b.evaluate(() => history.forward());
-		await p.b.waitFor(() => document.title.startsWith("Executors"));
+		for (const index of [currentIndex - 1, currentIndex]) {
+			await navigateDocument(p.b, "Page.navigateToHistoryEntry", {
+				entryId: entries[index].id,
+			});
+			await p.b.waitFor(executorsReady);
+		}
 		assert.equal(
 			await p.b.evaluate(
 				() =>
