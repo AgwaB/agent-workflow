@@ -14,6 +14,15 @@ export const motionChecks = process.env.AGENT_WORKFLOW_UI_MOTION === "1";
 export const MOTION_SKIP =
 	"animation timing check; run with npm run test:ui-motion (AGENT_WORKFLOW_UI_MOTION=1)";
 
+// Cross-document only: the command reply can precede commit, and the old document
+// may already satisfy the next waitFor. Arm the event before sending the command.
+export async function navigateDocument(browser, method, params) {
+	await Promise.all([
+		browser.nextEvent("Page.frameNavigated", 20_000),
+		browser.send(method, params),
+	]);
+}
+
 export async function findChrome() {
 	const candidates = [
 		process.env.CHROME,

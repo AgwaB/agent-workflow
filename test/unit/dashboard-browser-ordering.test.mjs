@@ -4,7 +4,10 @@ import { PassThrough, Writable } from "node:stream";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 // This alias is an in-memory CDP client: launch below never starts Chrome (unit-tier guard stays enabled).
-import { createBrowser as createPipeClient } from "../helpers/dashboard-browser.mjs";
+import {
+	createBrowser as createPipeClient,
+	navigateDocument,
+} from "../helpers/dashboard-browser.mjs";
 import { waitForSavedProfile } from "../helpers/dashboard-profile-wait.mjs";
 
 async function scriptedBrowser(t, evaluate, nextPoll) {
@@ -41,11 +44,39 @@ async function scriptedBrowser(t, evaluate, nextPoll) {
 		nextPoll,
 	});
 	t.after(() => browser.close());
-	return { browser, calls };
+	const emit = (method) => output.write(`${JSON.stringify({ method })}\0`);
+	return { browser, calls, emit };
 }
 
 const value = (value) => ({ result: { result: { value } } });
 const failure = (message) => ({ error: { code: -32000, message } });
+
+test("document navigation waits past the command reply and the old Executors title", async (t) => {
+	let committed = false;
+	const { browser, emit } = await scriptedBrowser(t, (expression) => {
+		if (expression.includes("document.title")) return value(true);
+		return committed
+			? value(0)
+			: failure("Inspected target navigated or closed");
+	});
+	const navigating = navigateDocument(browser, "Page.navigateToHistoryEntry", {
+		entryId: 2,
+	});
+	// The pipe acknowledges commands in microtasks. Hold the commit until the next turn,
+	// so a caller that only awaits the reply can poll the old title and start its read.
+	setImmediate(() => {
+		committed = true;
+		emit("Page.frameNavigated");
+	});
+	await navigating;
+	await browser.waitFor(() => document.title.startsWith("Executors"));
+	assert.equal(
+		await browser.evaluate(
+			() => document.querySelectorAll(".profiles-page").length,
+		),
+		0,
+	);
+});
 
 for (const message of [
 	"Inspected target navigated or closed",
