@@ -8,7 +8,8 @@ import { stateDir } from "../helpers/state-dir.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { on } from "node:events";
-import {
+import { realpathSync } from "node:fs";
+import fs, {
 	mkdir,
 	mkdtemp,
 	readFile,
@@ -16,6 +17,7 @@ import {
 	rm,
 	writeFile,
 } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -33,6 +35,7 @@ const hostApi = await import("../../dist/hosts/api.js");
 const launch = await import("../../dist/hosts/launch.js");
 const runs = await import("../../dist/hosts/runs.js");
 const store = await import("../../dist/core/store.js");
+const engine = await import("../../dist/core/engine.js");
 const plugins = await import("../../tools/release/plugins.mjs");
 const SESSION = "6f391173-db3f-4427-95fa-b09adc22b84f";
 const OTHER = "0a1b2c3d-0000-4000-8000-000000000000";
@@ -259,6 +262,7 @@ test("the plugin's monitor command: waits for runs, then prints this session's l
 
 test("a launch's next step: end the turn when this Claude Code session's monitor is alive, else workflow_wait", async () => {
 	const cwd = await project();
+	let detached = false;
 	const api = new Proxy(
 		{},
 		{
@@ -275,6 +279,9 @@ test("a launch's next step: end the turn when this Claude Code session's monitor
 							runId: "workflow_launched",
 							status: "running",
 							name: "deep-review",
+							...(detached
+								? { detached: { pid: process.pid, logPath: "x" } }
+								: {}),
 						},
 					});
 				return undefined;
@@ -309,6 +316,7 @@ test("a launch's next step: end the turn when this Claude Code session's monitor
 		WAIT,
 	);
 	await writeRun(cwd, "workflow_launched", "running");
+	await writeFile(store.compiledWorkflowPath(cwd, "workflow_launched"), "{}");
 	await notify.notifyCheck(cwd, { host: "claude-code", session: SESSION });
 	const monitored = await text("claude-code", {
 		CLAUDE_CODE_SESSION_ID: SESSION,
@@ -317,13 +325,22 @@ test("a launch's next step: end the turn when this Claude Code session's monitor
 		monitored,
 		/completion monitor \(from the plugin\) reports the run when it has finished: end your turn now and do not call workflow_wait/,
 	);
-	assert.doesNotMatch(monitored, /notify-check|node /);
-	// Another session, or another host: wait.
-	assert.match(
-		await text("claude-code", { CLAUDE_CODE_SESSION_ID: OTHER }),
-		WAIT,
+	assert.doesNotMatch(monitored, /notify-check|node |runtime limit/);
+	detached = true;
+	assert.equal(
+		await text("claude-code", { CLAUDE_CODE_SESSION_ID: SESSION }),
+		`${monitored} Exception: if no message has arrived when you are next active after the supervisor's 4 h runtime limit (runs with an unlimited loop are exempt), call workflow_wait {"runId":"workflow_launched"} to continue the run, reusing the same cwd if supplied.`,
 	);
-	assert.match(await text("codex", { CLAUDE_CODE_SESSION_ID: SESSION }), WAIT);
+	// Another session, or another host: wait with either driver.
+	for (const mode of [true, false]) {
+		detached = mode;
+		const other = await text("claude-code", { CLAUDE_CODE_SESSION_ID: OTHER });
+		const codex = await text("codex", { CLAUDE_CODE_SESSION_ID: SESSION });
+		for (const reply of [other, codex]) {
+			assert.match(reply, WAIT);
+			assert.doesNotMatch(reply, /runtime limit/);
+		}
+	}
 });
 
 function startSupervisor(t, cwd, runId) {
@@ -342,6 +359,96 @@ function startSupervisor(t, cwd, runId) {
 	t.after(stop);
 	return { pid, stop };
 }
+
+test("a Claude duplicate qualifies a promised result only for a live supervisor", async (t) => {
+	const cwd = await project();
+	const runId = "workflow_duplicate";
+	await writeRun(cwd, runId, "running");
+	const compiled = store.compiledWorkflowPath(cwd, runId);
+	await writeFile(compiled, "{}");
+	const duplicate = async (session = SESSION) => {
+		const service = mcpTools.createHostMcpService({
+			root: cwd,
+			host: "claude-code",
+			env: { ...process.env, CLAUDE_CODE_SESSION_ID: session },
+			api: {
+				...hostApi,
+				runWorkflowAction: async () => ({
+					action: "run",
+					ok: true,
+					outcome: "existing",
+					text: "Already running",
+					data: { runId, duplicateOf: runId, status: "running" },
+				}),
+			},
+		});
+		const reply = await service.call(
+			"workflow_run",
+			{ workflow: "deep-review", task: "t" },
+			{
+				protocolVersion: "2025-06-18",
+				clientCapabilities: {},
+				signal: new AbortController().signal,
+				sendRequest: async () => ({}),
+				sendNotification: async () => undefined,
+			},
+		);
+		assert.equal(reply.isError, false);
+		return reply.content[0].text;
+	};
+	await notify.notifyCheck(cwd, { host: "claude-code", session: SESSION });
+	const unknown = await duplicate();
+	assert.match(unknown, /completion monitor .*end your turn now/);
+	assert.doesNotMatch(unknown, /runtime limit/);
+	engine.watchRun(cwd, runId);
+	try {
+		assert.equal(await duplicate(), unknown);
+	} finally {
+		await engine.settleRunWork(cwd, runId);
+	}
+	startSupervisor(t, cwd, runId);
+	const unmonitored = await duplicate(OTHER);
+	assert.match(unmonitored, /Then call workflow_wait/);
+	assert.doesNotMatch(unmonitored, /runtime limit/);
+	const supervised = await duplicate();
+	assert.equal(
+		supervised,
+		`${unknown} Exception: if no message has arrived when you are next active after the supervisor's 4 h runtime limit (runs with an unlimited loop are exempt), call workflow_wait {"runId":"${runId}"} to continue the run, reusing the same cwd if supplied.`,
+	);
+	await writeFile(
+		compiled,
+		JSON.stringify({ stages: [{ type: "loop", maxRounds: null }] }),
+	);
+	assert.equal(await duplicate(), supervised);
+
+	// Fail only canonicalization after the settlement reread, not delivery or the action.
+	const record = store.workflowRunPath(cwd, runId);
+	let afterRead = false;
+	let failedLookup = false;
+	const readOriginal = fs.readFile;
+	const read = t.mock.method(fs, "readFile", async (file, ...args) => {
+		const bytes = await readOriginal(file, ...args);
+		if (file === record) afterRead = true;
+		return bytes;
+	});
+	const native = realpathSync.native;
+	const lookup = t.mock.method(realpathSync, "native", (path, ...args) => {
+		if (afterRead && path === cwd) {
+			failedLookup = true;
+			throw Object.assign(new Error("not a directory"), { code: "ENOTDIR" });
+		}
+		return native(path, ...args);
+	});
+	syncBuiltinESMExports();
+	try {
+		assert.equal(await duplicate(), unknown);
+		assert.ok(failedLookup);
+	} finally {
+		lookup.mock.restore();
+		read.mock.restore();
+		syncBuiltinESMExports();
+	}
+});
 
 // 2026-12-25: the wait's own next step said "there is no completion push to this chat" in a session that
 // the monitor or the Codex queue reports to, and asked for a wait nobody needs.
@@ -404,13 +511,20 @@ test("a wait that ran out in a session that gets the result by itself: end the t
 		assert.match(await codex("user"), AGAIN);
 		await notify.recordRunHostSession(cwd, runId, SESSION);
 		// Codex: the detached supervisor this server started queues the result into the linked thread.
-		assert.match(await codex("user"), PUSHED);
+		const queued = await codex("user");
+		assert.match(queued, PUSHED);
 		assert.match(await codex("exec"), AGAIN);
 		assert.match(await codex("user", { AGENT_WORKFLOW_HOST_WAKE: "0" }), AGAIN);
 		// Claude Code: only a live monitor reports it.
 		assert.match(await wait("claude-code"), AGAIN);
 		await notify.notifyCheck(cwd, { host: "claude-code", session: SESSION });
-		assert.match(await wait("claude-code"), PUSHED);
+		const monitored = await wait("claude-code");
+		assert.match(monitored, PUSHED);
+		const limit = ` Exception: if no message has arrived when you are next active after the supervisor's 4 h runtime limit (runs with an unlimited loop are exempt), call workflow_wait {"runId":"${runId}"} to continue the run, reusing the same cwd if supplied.`;
+		assert.deepEqual(
+			[queued, monitored].map((text) => text.slice(-limit.length)),
+			[limit, limit],
+		);
 		assert.match(
 			await wait("claude-code", { CLAUDE_CODE_SESSION_ID: OTHER }),
 			AGAIN,
@@ -436,6 +550,14 @@ test("a wait that ran out in a session that gets the result by itself: end the t
 	await notify.notifyCheck(cwd, { host: "claude-code", session: SESSION });
 	assert.match(await codex("user"), AGAIN);
 	assert.match(await wait("claude-code"), AGAIN);
+	engine.watchRun(cwd, runId);
+	try {
+		const attached = await wait("claude-code");
+		assert.match(attached, PUSHED);
+		assert.doesNotMatch(attached, /runtime limit/);
+	} finally {
+		await engine.settleRunWork(cwd, runId);
+	}
 });
 
 // 2026-12-26: an ended supervisor was recognized only by its process id, so another process that got the

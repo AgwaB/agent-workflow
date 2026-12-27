@@ -236,9 +236,9 @@ test("a wait on a run the user started with /aw run does not promise a message t
 	assert.equal(completionMessages(pi, runId)[0].options.triggerTurn, false);
 });
 
-test("the text of a wait that ran out names what drives the run and whether a message follows", async () => {
+test("the text of a wait that ran out names what drives the run and whether a message follows", async (t) => {
 	const { cwd, env, executor, ctx: apiCtx } = await project(20_000);
-	const { tool } = install(env);
+	const { tool, tracker } = install(env);
 	const wait = async (runId, ctx = fakeCtx(cwd)) => {
 		const result = await tool("aw_wait").execute(
 			"w",
@@ -300,6 +300,21 @@ test("the text of a wait that ran out names what drives the run and whether a me
 		const printMode = await wait(runId, fakeCtx(cwd, { hasUI: false }));
 		assert.match(printMode, SUPERVISOR);
 		assert.match(printMode, NO_MESSAGE);
+		for (const startsTurn of [true, false]) {
+			await t.test(
+				`tracked detached run (startsTurn=${startsTurn})`,
+				async (s) => {
+					s.mock.method(tracker, "tracked", () => [{ cwd, runId, startsTurn }]);
+					const text = await wait(runId);
+					const limit = ` Exception: if no message has arrived when you are next active after the supervisor's 4 h runtime limit (runs with an unlimited loop are exempt), call aw_wait {"runId":"${runId}"} to continue the run.`;
+					assert.ok(text.endsWith(limit), text);
+					assert.match(
+						text.slice(0, -limit.length),
+						startsTurn ? MESSAGE_FOLLOWS : NO_TURN_FOLLOWS,
+					);
+				},
+			);
+		}
 	} finally {
 		process.kill(pid, "SIGKILL");
 	}

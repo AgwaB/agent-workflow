@@ -339,13 +339,14 @@ function runId(out) {
 	return id;
 }
 
-for (const [host, unlistable] of [
+for (const [host, unlistable, monitored] of [
 	["claude-code", false],
+	["claude-code", false, true],
 	["codex", false],
 	["claude-code", true],
 	["codex", true],
 ]) {
-	test(`${host}: ${unlistable ? "run directs a wait when the session link cannot be listed" : "run launches detached with profile defaults, links the session, and duplicates start nothing"}`, async (t) => {
+	test(`${host}: ${monitored ? "run with a live monitor names the supervisor limit" : unlistable ? "run directs a wait when the session link cannot be listed" : "run launches detached with profile defaults, links the session, and duplicates start nothing"}`, async (t) => {
 		const { cwd, env, id, invoke } = await project(t);
 		env.AGENT_WORKFLOW_HOST_WAKE = "1";
 		const args = 'run hook-alpha "Review the parser --force-new"';
@@ -362,6 +363,10 @@ for (const [host, unlistable] of [
 		try {
 			const notifyDir = join(stateDir(cwd), ".agent-workflow", "notify-check");
 			let out;
+			if (monitored) {
+				await mkdir(notifyDir, { recursive: true });
+				await writeFile(join(notifyDir, `monitor-${session}.stamp`), "");
+			}
 			if (unlistable) {
 				await mkdir(notifyDir, { recursive: true });
 				const readdir = fs.readdir;
@@ -388,18 +393,26 @@ for (const [host, unlistable] of [
 			} else out = await invoke(host, args);
 			const launched = runId(out);
 			assert.match(out.reason, new RegExp(`hook-alpha.*executor ${id}`));
-			if (host === "claude-code" || unlistable) {
+			if ((host === "claude-code" && !monitored) || unlistable) {
 				assert.match(
 					out.reason,
 					new RegExp(`Wait for the result: workflow_wait .*${launched}`),
 				);
-				assert.doesNotMatch(out.reason, /You'll get the result here/);
+				assert.doesNotMatch(
+					out.reason,
+					/You'll get the result here|runtime limit/,
+				);
 			} else {
 				assert.match(
 					out.reason,
 					/You'll get the result here when it finishes\./,
 				);
-				assert.doesNotMatch(out.reason, /workflow_wait/);
+				const limit = ` Exception: if no message has arrived when you are next active after the supervisor's 4 h runtime limit (runs with an unlimited loop are exempt), call workflow_wait {"runId":"${launched}"} from the run's project root to continue it.`;
+				assert.ok(out.reason.endsWith(limit), out.reason);
+				assert.doesNotMatch(
+					out.reason.slice(0, -limit.length),
+					/workflow_wait/,
+				);
 			}
 			assert.match(
 				out.reason,
@@ -447,6 +460,7 @@ for (const [host, unlistable] of [
 		}
 	});
 
+	if (monitored) continue;
 	test(`${host}: dynamic launches detached and is linked; stop resolves a prefix`, async (t) => {
 		const { cwd, env, invoke } = await project(t);
 		env.AGENT_WORKFLOW_HOST_WAKE = "1";
@@ -466,10 +480,91 @@ for (const [host, unlistable] of [
 	});
 }
 
+for (const host of ["codex", "claude-code"]) {
+	test(`${host}: a hook below the project root directs recovery to the run's root`, async (t) => {
+		const { cwd, env, invoke } = await project(t);
+		env.AGENT_WORKFLOW_HOST_WAKE = "1";
+		const subdir = join(cwd, "subproject");
+		await mkdir(subdir);
+		if (host === "claude-code") {
+			const dir = join(stateDir(cwd), ".agent-workflow", "notify-check");
+			await mkdir(dir, { recursive: true });
+			await writeFile(join(dir, `monitor-${session}.stamp`), "");
+		}
+		const out = await invoke(
+			host,
+			"run hook-alpha Review the parser",
+			{ cwd: subdir },
+			{ cwd: subdir },
+		);
+		const id = runId(out);
+		assert.equal((await readRunRecord(cwd, id)).runId, id);
+		assert.ok(
+			out.reason.endsWith(
+				`call workflow_wait {"runId":"${id}"} from the run's project root to continue it.`,
+			),
+			out.reason,
+		);
+		assert.doesNotMatch(out.reason, /cwd|subproject/);
+	});
+}
+
 test("Codex thread linking is disabled when host wake is disabled", async (t) => {
 	const { cwd, invoke } = await project(t);
 	const id = runId(await invoke("codex", "run hook-alpha Review code"));
 	assert.deepEqual(await runHostSessions(cwd, id), []);
+});
+
+test("Codex auto preserves the entire reason when the limit hint would be clipped", async (t) => {
+	const { cwd, env, invoke } = await project(t);
+	env.AGENT_WORKFLOW_HOST_WAKE = "1";
+	const dir = join(cwd, "workflows");
+	const spec = JSON.parse(
+		await readFile(join(dir, "hook-alpha/spec.json"), "utf8"),
+	);
+	const names = Array.from({ length: 10 }, (_, i) =>
+		`hook-review-${i}`.padEnd(74, "x"),
+	);
+	for (const name of names) {
+		await mkdir(join(dir, name));
+		await writeFile(
+			join(dir, name, "spec.json"),
+			JSON.stringify({ ...spec, name }),
+		);
+	}
+	const out = await invoke(
+		"codex",
+		"auto Do a careful code review of the parser module",
+	);
+	runId(out);
+	assert.doesNotMatch(out.reason, /runtime limit|…$/);
+	assert.ok(
+		out.reason.includes(
+			"You'll get the result here when it finishes.\nPick: hook-alpha\nReason: hook-alpha fits the supplied task.\nOther candidates: Dynamic workflow, hook-beta, " +
+				names.join(", "),
+		),
+		out.reason,
+	);
+});
+
+test("Claude Code omits the whole hint when only part would fit", async (t) => {
+	const { cwd, invoke } = await project(t);
+	const notifyDir = join(stateDir(cwd), ".agent-workflow", "notify-check");
+	await mkdir(notifyDir, { recursive: true });
+	await writeFile(join(notifyDir, `monitor-${session}.stamp`), "");
+	const file = join(cwd, "workflows/hook-alpha/spec.json");
+	const spec = JSON.parse(await readFile(file, "utf8"));
+	spec.name = "review-" + "x".repeat(885);
+	await writeFile(file, JSON.stringify(spec));
+	const out = await invoke(
+		"claude-code",
+		"run workflows/hook-alpha/spec.json Review parser",
+	);
+	runId(out);
+	assert.ok(
+		out.reason.endsWith("You'll get the result here when it finishes."),
+		out.reason,
+	);
 });
 
 test("auto: injected classifier starts the top candidate and records command consent", async (t) => {
@@ -483,6 +578,10 @@ test("auto: injected classifier starts the top candidate and records command con
 	assert.match(out.reason, /Pick: hook-alpha/);
 	assert.match(out.reason, /Reason: hook-alpha fits the supplied task/);
 	assert.match(out.reason, /Other candidates: .*hook-beta/);
+	assert.ok(
+		out.reason.indexOf("runtime limit") >
+			out.reason.indexOf("Other candidates:"),
+	);
 	const record = await readRunRecord(cwd, id);
 	assert.equal(record.name, "hook-alpha");
 	assert.equal(record.launch.selection.consent, "command");
