@@ -829,6 +829,22 @@ function afterWaitText(ctx: HostApiContext, runId: string): string {
 	return "wait again for the result: that also drives the run if no other process does";
 }
 
+/** Host launches pass no runtime override; superviseAction exempts runs with unlimited loops. */
+export function supervisorLimitHint(
+	runId: string,
+	target: "hook" | "workflow_wait" | "aw_wait",
+): string {
+	const hours = SUPERVISE_DEFAULT_MAX_RUNTIME_MS / 3_600_000;
+	if (!hours) return "";
+	const waitTool = target === "hook" ? "workflow_wait" : target;
+	const hint = ` Exception: if no message has arrived when you are next active after the supervisor's ${hours} h runtime limit (runs with an unlimited loop are exempt), call ${waitTool} {"runId":"${runId}"}`;
+	if (target === "hook")
+		return `${hint} from the run's project root to continue it.`;
+	const project =
+		target === "workflow_wait" ? ", reusing the same cwd if supplied" : "";
+	return `${hint} to continue the run${project}.`;
+}
+
 /** A bounded CLI wait must never take the scheduler lease from the supervisor. */
 export async function observeRun(
 	ctx: HostApiContext,

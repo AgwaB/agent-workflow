@@ -35,6 +35,7 @@ import { findProjectRoot, runProject } from "./project-root.js";
 import { hostTextRedactor } from "./redaction.js";
 import { containedProjectStateDir } from "./run-files.js";
 import { runDashboardLink } from "./run-dashboard-link.js";
+import { supervisorLimitHint } from "./runs.js";
 import { registerTestExecutorFromEnv } from "./test-executor.js";
 
 export type CommandHost = "claude-code" | "codex";
@@ -152,12 +153,21 @@ export interface HostCommandIo {
 	open?: (url: string) => boolean | Promise<boolean>;
 }
 
-function output(text: string, env: NodeJS.ProcessEnv): string {
-	const safe = hostTextRedactor(env)(`agent-workflow: ${text}`).replace(
+type CommandText = { text: string; hint?: string };
+
+function output(message: string | CommandText, env: NodeJS.ProcessEnv): string {
+	const { text, hint } =
+		typeof message === "string" ? { text: message } : message;
+	const redact = hostTextRedactor(env);
+	const safe = redact(`agent-workflow: ${text}`).replace(
 		/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g,
 		"�",
 	);
-	return safe.length > 1200 ? `${safe.slice(0, 1199)}…` : safe;
+	// Keep the entire original reason, including auto's selection, ahead of optional advice.
+	if (safe.length > 1200) return `${safe.slice(0, 1199)}…`;
+	return hint && safe.length + hint.length <= 1200 && redact(hint) === hint
+		? safe + hint
+		: safe;
 }
 
 /** Cross-process, cross-hook receipt. No task text is persisted. Same-event retries remain legal.
@@ -220,15 +230,15 @@ async function launchText(
 	data: LaunchData,
 	text: string,
 	session: unknown,
-): Promise<string> {
-	if (data.detachError) return data.detachError;
-	if (!data.runId) return text;
+): Promise<CommandText> {
+	if (data.detachError) return { text: data.detachError };
+	if (!data.runId) return { text };
 	// A Claude monitor also follows an existing run requested by this session.
 	const claudeLinked =
 		ctx.host === "claude-code" &&
 		isHostSessionId(session) &&
 		(await recordRunHostSession(ctx.cwd, data.runId, session));
-	if (data.duplicateOf) return text;
+	if (data.duplicateOf) return { text };
 	let status = data.status;
 	let next: string | undefined;
 	const notification = "You'll get the result here when it finishes.";
@@ -267,7 +277,7 @@ async function launchText(
 	const dashboard =
 		data.dashboard ??
 		(await runDashboardLink(ctx, data.runId, { start: true }));
-	return [
+	const message = [
 		`${data.name ?? "dynamic"}: ${data.runId} (${status}; executor ${data.executor?.id ?? "default"})`,
 		dashboard
 			? `Dashboard: ${dashboard.url}`
@@ -276,6 +286,13 @@ async function launchText(
 	]
 		.filter(Boolean)
 		.join("\n");
+	return {
+		text: message,
+		hint:
+			next === notification && data.detached
+				? supervisorLimitHint(data.runId, "hook")
+				: undefined,
+	};
 }
 
 async function dispatchCommand(
@@ -283,7 +300,7 @@ async function dispatchCommand(
 	args: string,
 	session: unknown,
 	io: HostCommandIo,
-): Promise<string> {
+): Promise<string | CommandText> {
 	const command = parseHostCommand(args);
 	if (command.action === "usage") return command.text;
 	if (command.action === "stop")
@@ -329,10 +346,11 @@ async function dispatchCommand(
 			...request,
 		});
 		const data = result.data;
-		return [
-			data.launch
-				? await launchText(ctx, data.launch, result.text, session)
-				: result.text,
+		const launch = data.launch
+			? await launchText(ctx, data.launch, result.text, session)
+			: { text: result.text };
+		const text = [
+			launch.text,
 			...(data.selected
 				? [
 						`Pick: ${data.selected.label}`,
@@ -346,6 +364,7 @@ async function dispatchCommand(
 					]
 				: []),
 		].join("\n");
+		return { ...launch, text };
 	}
 	const result =
 		command.action === "run"

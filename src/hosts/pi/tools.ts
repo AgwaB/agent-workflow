@@ -20,7 +20,7 @@ import {
 } from "../api.js";
 import { readRunRecord } from "../../core/store.js";
 import { EFFORT_LEVELS } from "../../core/types.js";
-import { runDriver } from "../runs.js";
+import { runDriver, supervisorLimitHint } from "../runs.js";
 import { trackLaunched } from "./command.js";
 import {
 	canShowSessionFeedback,
@@ -367,9 +367,12 @@ function stillRunningNote(
 		: undefined;
 	if (!tracked)
 		return "No completion message comes to you for this run: wait again if you still have to use the result.";
-	return tracked.startsTurn
+	const note = tracked.startsTurn
 		? "A completion message comes to this session when the run settles, and starts your next turn; wait again only if you need the result before that."
 		: "The user started this run: its completion message is shown in this session but does not start a turn for you. Wait again if you still have to use the result.";
+	return driver === "supervisor"
+		? note + supervisorLimitHint(data.runId, AW_WAIT_TOOL)
+		: note;
 }
 
 /**

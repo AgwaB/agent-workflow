@@ -49,7 +49,7 @@ import {
 	runHostSessions,
 } from "../../hosts/notify-check.js";
 import { codexTurnSession, hostWakeEnabled } from "../../hosts/host-wake.js";
-import { runDriver } from "../../hosts/runs.js";
+import { runDriver, supervisorLimitHint } from "../../hosts/runs.js";
 import { WORKFLOW_DASHBOARD_TOOL } from "../visible-names.js";
 export { WORKFLOW_DASHBOARD_TOOL } from "../visible-names.js";
 import type {
@@ -1509,6 +1509,15 @@ function settledLaunchText(
 		.join("\n");
 }
 
+function duplicateHasSupervisor(cwd: string, runId: string): boolean {
+	try {
+		return runDriver(cwd, runId) === "supervisor";
+	} catch {
+		// Resolving the project can fail after a successful launch. Omit only the hint.
+		return false;
+	}
+}
+
 function launchNext(
 	data: LaunchData,
 	delivery: Delivery = "wait",
@@ -1646,11 +1655,11 @@ export function createHostMcpService(
 	 * For a wait that ran out: this server knows that the run goes on (`runDriver`), and the launch's
 	 * `delivery` to this session still stands.
 	 */
-	const pushesResult = async (
+	const pushDriver = async (
 		ctx: HostApiContext,
 		runId: string,
 		call: McpToolCallContext,
-	): Promise<boolean> => {
+	): Promise<ReturnType<typeof runDriver>> => {
 		const claude = options.host === "claude-code";
 		const turn = codexTurnSession(call.meta);
 		const session = claude
@@ -1659,16 +1668,19 @@ export function createHostMcpService(
 				? turn.threadId
 				: undefined;
 		if (!session || !(await runHostSessions(ctx.cwd, runId)).includes(session))
-			return false;
-		if (claude)
-			return (
-				runDriver(ctx.cwd, runId) !== undefined &&
-				(await hostSessionMonitorAlive(ctx.cwd, session))
-			);
+			return undefined;
+		if (claude) {
+			const driver = runDriver(ctx.cwd, runId);
+			return driver && (await hostSessionMonitorAlive(ctx.cwd, session))
+				? driver
+				: undefined;
+		}
 		return codexLaunchNotifierCanWake(
 			await readRunRecord(ctx.cwd, runId).catch(() => undefined),
 			detachedSupervisorPid(ctx.cwd, runId),
-		);
+		)
+			? "supervisor"
+			: undefined;
 	};
 
 	const context = async (
@@ -1837,11 +1849,21 @@ export function createHostMcpService(
 				return finish(call, reply, updated);
 			}
 		}
+		const next = launch && launchNext(launch, how, waitHint);
+		const limit =
+			how !== "wait" &&
+			launch?.runId &&
+			(launch.duplicateOf
+				? how === "claude-monitor" &&
+					duplicateHasSupervisor(ctx.cwd, launch.runId)
+				: launch.detached)
+				? supervisorLimitHint(launch.runId, WORKFLOW_WAIT_TOOL)
+				: "";
 		return finish(
 			call,
 			withoutWaitLine(outcome, how),
 			data,
-			launch ? launchNext(launch, how, waitHint) : undefined,
+			next && next + limit,
 		);
 	};
 
@@ -2194,14 +2216,18 @@ export function createHostMcpService(
 							},
 						}),
 			});
-			const pushed =
-				waited.data.stillRunning &&
-				(await pushesResult(ctx, waited.data.runId, call));
+			const driver = waited.data.stillRunning
+				? await pushDriver(ctx, waited.data.runId, call)
+				: undefined;
+			const limit =
+				driver === "supervisor"
+					? supervisorLimitHint(waited.data.runId, WORKFLOW_WAIT_TOOL)
+					: "";
 			return finish(
 				call,
 				waited,
 				waited.data,
-				waitNext(waited.data, waitHint, pushed),
+				waitNext(waited.data, waitHint, driver !== undefined) + limit,
 			);
 		},
 		[WORKFLOW_STOP_TOOL]: async (args, call) => {

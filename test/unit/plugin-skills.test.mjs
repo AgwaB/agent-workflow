@@ -208,6 +208,25 @@ test("the adaptation fails loudly when the source skill text changes", () => {
 	);
 });
 
+test("completion guidance names the wait tool to use after the supervisor limit", () => {
+	const fallback =
+		"Exception: if no promised message has arrived when you are next active after the supervisor's stated runtime limit (runs with an unlimited loop are exempt), call `workflow_wait {runId}` to continue the run (for MCP, reuse the same `cwd` if supplied; for hook commands, call from the run's project root).";
+	const hosts = readFileSync(join(root, "docs/hosts.md"), "utf8");
+	for (const text of [
+		skill("agent-workflow"),
+		readFileSync(join(root, "skills/agent-workflow/SKILL.md"), "utf8"),
+		readFileSync(join(root, "docs/usage.md"), "utf8"),
+		readFileSync(join(pluginDir, "reference/docs/usage.md"), "utf8"),
+	])
+		assert.ok(text.includes(fallback));
+	assert.equal(hosts.split(fallback).length - 1, 2);
+	assert.ok(
+		hosts.includes(
+			"Exception: if no promised message has arrived when you are next active after the supervisor's stated runtime limit (runs with an unlimited loop are exempt), call `aw_wait {runId}` to continue the run.",
+		),
+	);
+});
+
 // WP39b O6: Claude Code prefixes `UserPromptSubmit` output ("UserPromptSubmit hook success: "), so
 // the notify-check line does not start the turn's context; the guidance must say "containing".
 test("the completion-check line is described as a line containing agent-workflow:, not starting with it", () => {

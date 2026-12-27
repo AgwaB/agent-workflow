@@ -293,11 +293,35 @@ test("a Codex launch's next step: end the turn for an interactive, detached laun
 	assert.match(unlistable, WAIT);
 	assert.doesNotMatch(unlistable, /end your turn now/);
 
-	const queued = await text({ meta: turn("user") });
+	const compiled = join(
+		stateDir(cwd),
+		".agent-workflow/workflows/workflow_launched/compiled.json",
+	);
+	// Rendering a reply must not open compiled.json, even when it exists.
+	const read = t.mock.method(fs, "readFile");
+	syncBuiltinESMExports();
+	let queued;
+	try {
+		queued = await text({ meta: turn("user") });
+		await writeFile(
+			compiled,
+			JSON.stringify({ stages: [{ type: "loop", maxRounds: null }] }),
+		);
+		assert.equal(await text({ meta: turn("user") }), queued);
+		assert.ok(
+			read.mock.calls.every(({ arguments: [path] }) => path !== compiled),
+		);
+	} finally {
+		read.mock.restore();
+		syncBuiltinESMExports();
+	}
 	assert.match(
 		queued,
 		/puts the result into this Codex session when the run has finished \(a queued message\): end your turn now/,
 	);
+	const limit =
+		' Exception: if no message has arrived when you are next active after the supervisor\'s 4 h runtime limit (runs with an unlimited loop are exempt), call workflow_wait {"runId":"workflow_launched"} to continue the run, reusing the same cwd if supplied.';
+	assert.ok(queued.endsWith(limit), queued);
 	assert.deepEqual(await notify.runHostSessions(cwd, "workflow_launched"), [
 		THREAD,
 	]);
