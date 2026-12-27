@@ -72,6 +72,7 @@ Use whichever form your tool list shows.
    mode, other hosts): call `workflow_wait {runId}`. While the result says `stillRunning: true`, call `workflow_wait`
    again with the same `runId`, unless its next step says to end your turn (the result then comes to this session by itself, as above); between calls give the user at most a one-line progress note. Do not
    poll with shell `sleep`, and do not start other edits on files the run is reading.
+   Exception: if no promised message has arrived when you are next active after the supervisor's stated runtime limit (runs with an unlimited loop are exempt), call `workflow_wait {runId}` to continue the run (for MCP, reuse the same `cwd` if supplied; for hook commands, call from the run's project root).
    Without such a next step you get **no completion push**: the run reports only through `workflow_wait`/`workflow_status`.
    If it is still running when you stop waiting (for example a long rate-limit backoff: the wait
    result then has `nextRetry` with the retry time and reason), tell the user the `runId`, what the

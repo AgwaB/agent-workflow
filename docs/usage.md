@@ -1601,6 +1601,7 @@ be installed and logged in before launch; mixed runs probe each executor once.
 Interactive Codex runs linked through MCP wake the host with `codex queue` once on settlement;
 `codex exec` uses polling instead. `AGENT_WORKFLOW_HOST_WAKE=0` disables wake delivery. A result
 already received through `workflow_wait` is not delivered again.
+Exception: if no promised message has arrived when you are next active after the supervisor's stated runtime limit (runs with an unlimited loop are exempt), call `workflow_wait {runId}` to continue the run (for MCP, reuse the same `cwd` if supplied; for hook commands, call from the run's project root).
 
 ### Offline matrix
 
