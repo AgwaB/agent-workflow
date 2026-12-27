@@ -11,7 +11,9 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 const feedback = await import("../../dist/hosts/pi/feedback.js");
-const { readRunRecord } = await import("../../dist/core/store.js");
+const { readRunRecord, workflowRunPath } = await import(
+	"../../dist/core/store.js"
+);
 const { fakeCtx, fakePi } = await import("../helpers/pi-host-fake.mjs");
 
 const QUEUE_END_SCHEMA = "agent-workflow-pi-feedback-queue-end-v1";
@@ -136,29 +138,162 @@ test("pruning removes only positively identified tombstones, never other JSON", 
 	);
 });
 
+test("a late catch-up adds only the last update and age to the completion message", async (t) => {
+	const cwd = await temp(t);
+	const run = await runAt(cwd);
+	const history = [];
+	const pi = fakePi({ history });
+	const ctx = fakeCtx(cwd, { sessionId: "A", history });
+	const tracker = new feedback.PiRunFeedback(pi, {
+		now: () => Date.parse(run.updatedAt) + 4 * 24 * 60 * 60 * 1000,
+	});
+	t.after(() => tracker.stop());
+	const ordinary = await feedback.completionMessage(cwd, run, {
+		instruct: false,
+	});
+	assert.doesNotMatch(ordinary.content, /Last update:|Settled:/);
+	await tracker.restore(ctx);
+	assert.equal(pi.messages.length, 1);
+	const [{ message, options }] = pi.messages;
+	const line = `Last update: ${run.updatedAt} (4 days ago)`;
+	assert.ok(message.content.split("\n").includes(line));
+	assert.equal(message.content.replace(`${line}\n`, ""), ordinary.content);
+	assert.deepEqual(options, { triggerTurn: false });
+	assert.equal(ctx.notes[0].message, ordinary.notice);
+	tracker.stop();
+	await tracker.restore(ctx);
+	assert.equal(pi.messages.length, 1);
+});
+
+test("an ordinary result is dated starting at ten minutes, never for invalid or future updates", async (t) => {
+	const cwd = await temp(t);
+	const pi = fakePi();
+	const ctx = fakeCtx(cwd, { sessionId: "A" });
+	const now = Date.parse("2026-12-27T08:00:00Z");
+	for (const age of [0, 599_999, 600_000, 600_001, -86_400_000, Number.NaN]) {
+		const run = await runAt(cwd);
+		run.updatedAt = Number.isNaN(age)
+			? "invalid"
+			: new Date(now - age).toISOString();
+		const ordinary = await feedback.completionMessage(cwd, run, {
+			instruct: true,
+		});
+		assert.equal(
+			await feedback.deliverCompletion(pi, ctx, run, {
+				triggerTurn: true,
+				now,
+			}),
+			"delivered",
+		);
+		const { message, options } = pi.messages.at(-1);
+		const line = `Last update: ${run.updatedAt} (10 minutes ago)\n`;
+		assert.equal(message.content.includes(line), age >= 600_000);
+		assert.equal(message.content.replace(line, ""), ordinary.content);
+		assert.equal(options.triggerTurn, true);
+	}
+});
+
+test("restore dates an old block with pending work but not a recent or future result", async (t) => {
+	const cwd = await temp(t);
+	const now = Date.parse("2026-12-27T08:00:00Z");
+	const pi = fakePi();
+	const tracker = new feedback.PiRunFeedback(pi, { now: () => now });
+	t.after(() => tracker.stop());
+	for (const age of [599_999, -86_400_000, 600_000]) {
+		const run = await runAt(cwd);
+		run.updatedAt = new Date(now - age).toISOString();
+		if (age === 600_000) {
+			run.tasks = [
+				{
+					taskId: "approval",
+					specId: "approval",
+					status: "blocked",
+					files: {},
+				},
+				{ taskId: "work", specId: "work", status: "pending", files: {} },
+			];
+		}
+		await fs.writeFile(workflowRunPath(cwd, run.runId), JSON.stringify(run));
+	}
+	await tracker.restore(fakeCtx(cwd, { sessionId: "A" }));
+	assert.equal(pi.messages.length, 3);
+	const [future, recent, blocked] = pi.messages;
+	for (const entry of [future, recent])
+		assert.doesNotMatch(entry.message.content, /Last update:|Settled:/);
+	assert.equal(blocked.message.details.status, "blocked");
+	assert.equal(blocked.message.details.taskSummary.pending, 1);
+	assert.doesNotMatch(blocked.message.content, /Settled:/);
+	assert.ok(
+		blocked.message.content.includes(
+			"Last update: 2026-12-27T07:50:00.000Z (10 minutes ago)",
+		),
+	);
+});
+
+async function queueForAnotherOwner(cwd, writer, writerCtx, run) {
+	assert.equal(await deliver(writer, writerCtx, run), "delivered");
+	const file = feedback.feedbackReceiptPath(
+		cwd,
+		run.runId,
+		feedback.feedbackEpoch(run),
+	);
+	const receipt = JSON.parse(await fs.readFile(file, "utf8"));
+	// Sent by another live Pi process into its (still alive) queue.
+	await fs.writeFile(
+		file,
+		JSON.stringify({
+			...receipt,
+			pid: process.ppid,
+			processId: "other-owner",
+			host: hostname(),
+		}),
+	);
+}
+
+async function deliverReplacement(t, delay) {
+	const cwd = await temp(t);
+	const run = await runAt(cwd);
+	const ctx = fakeCtx(cwd, { sessionId: "A", history: [] });
+	await queueForAnotherOwner(cwd, fakePi(), ctx, run);
+	feedback.resetFeedbackDeliveryStateForTests();
+	const pi = fakePi();
+	let clock = Date.now();
+	const tracker = new feedback.PiRunFeedback(pi, { now: () => clock });
+	t.after(() => tracker.stop());
+	await tracker.restore(ctx);
+	assert.equal(pi.messages.length, 0);
+	assert.deepEqual(tracker.trackedRunIds(), [run.runId]);
+	for (const status of ["running", "completed"]) {
+		clock += 60_000;
+		const updatedAt = new Date(clock).toISOString();
+		const tasks = [{ taskId: "work", specId: "work", status, files: {} }];
+		await fs.writeFile(
+			workflowRunPath(cwd, run.runId),
+			JSON.stringify({ ...run, updatedAt, tasks }),
+		);
+		if (status === "completed") clock += delay;
+		await tracker.tick();
+		assert.equal(pi.messages.length, status === "running" ? 0 : 1);
+	}
+	assert.equal(pi.messages[0].options.triggerTurn, false);
+	return pi.messages[0].message.content;
+}
+
+test("a deferred catch-up dates only an old replacement epoch", async (t) => {
+	assert.doesNotMatch(await deliverReplacement(t, 0), /Last update:|Settled:/);
+	assert.match(
+		await deliverReplacement(t, 60 * 60_000),
+		/^Last update: .+ \(1 hour ago\)$/m,
+	);
+});
+
 test("deferred catch-up deliveries share the five-message catch-up cap", async (t) => {
 	const cwd = await temp(t);
 	const writerCtx = fakeCtx(cwd, { sessionId: "A", history: [] });
 	const writer = fakePi();
 	for (let i = 0; i < 6; i += 1) {
 		const run = await runAt(cwd);
-		assert.equal(await deliver(writer, writerCtx, run), "delivered");
-		const file = feedback.feedbackReceiptPath(
-			cwd,
-			run.runId,
-			feedback.feedbackEpoch(run),
-		);
-		const receipt = JSON.parse(await fs.readFile(file, "utf8"));
-		// Sent by another live Pi process into its (still alive) queue.
-		await fs.writeFile(
-			file,
-			JSON.stringify({
-				...receipt,
-				pid: process.ppid,
-				processId: "other-owner",
-				host: hostname(),
-			}),
-		);
+		await queueForAnotherOwner(cwd, writer, writerCtx, run);
 	}
 	feedback.resetFeedbackDeliveryStateForTests();
 	const history = [];
@@ -176,6 +311,11 @@ test("deferred catch-up deliveries share the five-message catch-up cap", async (
 		`sent ${pi.messages.length} catch-up messages, limit 5`,
 	);
 	assert.ok(pi.messages.length >= 1);
-	for (const message of pi.messages)
+	for (const message of pi.messages) {
 		assert.notEqual(message.options?.triggerTurn, true);
+		assert.match(
+			message.message.content,
+			/^Last update: .+ \(11 minutes ago\)$/m,
+		);
+	}
 });
